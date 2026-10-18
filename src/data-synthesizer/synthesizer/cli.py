@@ -135,7 +135,7 @@ def main() -> int:
                 )
             except context.ContextError as exc:
                 log.warning("%s: %s; falling back to the library", user["user_id"], exc)
-            if i % 50 == 0:
+            if i % 10 == 0:
                 log.info("per-user schedules: %d/%d", i, len(chosen))
 
     params = trajectory.parameters(cfg["trajectory.yaml"], calibration)

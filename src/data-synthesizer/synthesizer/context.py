@@ -52,10 +52,14 @@ class LLMClient:
             return f"{self.base_url} is unreachable ({type(exc).__name__})"
         return None
 
-    def complete_json(self, system: str, user: str) -> dict:
-        key = hashlib.sha256(json.dumps([self.cfg["model"], system, user]).encode()).hexdigest()
+    def complete_json(self, system: str, user: str, schema: dict | None = None) -> dict:
+        """One JSON answer. With a schema, the backend constrains generation to it (valid JSON,
+        enum values only); the answer is still validated by the caller."""
+        key = hashlib.sha256(
+            json.dumps([self.cfg["model"], system, user, schema], sort_keys=True).encode()
+        ).hexdigest()
         if key not in self.cache:
-            self.cache[key] = self._request(system, user)
+            self.cache[key] = self._request(system, user, schema)
             with self.cache_file.open("a") as stream:
                 stream.write(json.dumps({"key": key, "response": self.cache[key]}) + "\n")
         try:
@@ -63,7 +67,7 @@ class LLMClient:
         except ValueError as exc:
             raise ContextError("response is not JSON") from exc
 
-    def _request(self, system: str, user: str) -> str:
+    def _request(self, system: str, user: str, schema: dict | None) -> str:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         cfg = self.cfg
         if cfg["backend"] == "ollama":
@@ -72,7 +76,7 @@ class LLMClient:
                 "model": cfg["model"],
                 "messages": messages,
                 "stream": False,
-                "format": "json",
+                "format": schema or "json",
                 "options": {
                     "temperature": cfg["temperature"],
                     "num_predict": cfg["max_output_tokens"],
@@ -87,7 +91,11 @@ class LLMClient:
                 "messages": messages,
                 "temperature": cfg["temperature"],
                 "max_tokens": cfg["max_output_tokens"],
-                "response_format": {"type": "json_object"},
+                "response_format": (
+                    {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema}}
+                    if schema
+                    else {"type": "json_object"}
+                ),
             }
         else:
             raise ValueError(f"unknown LLM backend {cfg['backend']!r}")
@@ -107,6 +115,65 @@ def load_cache(*files: Path) -> dict[str, str]:
                 entry = json.loads(line)
                 cache[entry["key"]] = entry["response"]
     return cache
+
+
+def context_json_schema(schema: dict) -> dict:
+    low, high = schema["subjective_fatigue"]
+    return {
+        "type": "object",
+        "properties": {
+            "stress": {"type": "string", "enum": schema["stress"]},
+            "workout": {"type": "string", "enum": schema["workout"]},
+            "travel": {"type": "boolean"},
+            "illness": {"type": "boolean"},
+            "subjective_fatigue": {"type": "integer", "minimum": low, "maximum": high},
+        },
+        "required": list(FIELDS),
+        "additionalProperties": False,
+    }
+
+
+def _list_schema(key: str, item_properties: dict, max_items: int) -> dict:
+    item = {
+        "type": "object",
+        "properties": item_properties,
+        "required": list(item_properties),
+        "additionalProperties": False,
+    }
+    return {
+        "type": "object",
+        "properties": {key: {"type": "array", "items": item, "maxItems": max_items}},
+        "required": [key],
+    }
+
+
+def library_json_schema(cfg: dict) -> dict:
+    low, high = cfg["schema"]["duration_days"]
+    return _list_schema(
+        "templates",
+        {
+            "name": {"type": "string"},
+            "description": {"type": "string"},
+            "duration_days": {"type": "integer", "minimum": low, "maximum": high},
+            "weight": {"type": "number", "exclusiveMinimum": 0},
+            "context": context_json_schema(cfg["schema"]),
+        },
+        cfg["library"]["batch_size"],
+    )
+
+
+def schedule_json_schema(cfg: dict, n_days: int, max_events: int) -> dict:
+    low, high = cfg["schema"]["duration_days"]
+    return _list_schema(
+        "events",
+        {
+            "start_day": {"type": "integer", "minimum": 0, "maximum": n_days - 1},
+            "name": {"type": "string"},
+            "duration_days": {"type": "integer", "minimum": low, "maximum": high},
+            "context": context_json_schema(cfg["schema"]),
+        },
+        max_events,
+    )
 
 
 def validate_context(context: dict, schema: dict) -> dict:
@@ -164,7 +231,7 @@ def build_library(client: LLMClient | None, cfg: dict) -> tuple[list[dict], str]
             count=cfg["library"]["batch_size"], existing=", ".join(library), examples=examples
         )
         try:
-            answer = client.complete_json(prompts["library_system"], user)
+            answer = client.complete_json(prompts["library_system"], user, library_json_schema(cfg))
             items = answer["templates"] if isinstance(answer, dict) else []
         except (ContextError, KeyError, httpx.HTTPError) as exc:
             log.warning("library batch %d failed: %s", batch, exc)
@@ -187,11 +254,12 @@ def per_user_schedule(
     """Events for one user from the LLM; raises ContextError when no valid answer arrives."""
     prompts, schema = cfg["prompts"], cfg["schema"]
     expected = cfg["sampling"]["events_per_week"] * n_days / 7
+    max_events = min(cfg["per_user"]["max_events"], max(2, int(np.ceil(expected * 1.5))))
     user = prompts["per_user_user"].format(
         **prompt_fields,
         n_days=n_days,
-        min_events=max(1, int(expected * 0.5)),
-        max_events=max(2, int(np.ceil(expected * 1.5))),
+        min_events=max(1, min(max_events - 1, int(expected * 0.5))),
+        max_events=max_events,
         library_names=", ".join(t["name"] for t in library),
     )
     error: Exception | None = None
@@ -200,7 +268,9 @@ def per_user_schedule(
             "" if attempt == 0 else f"\n(Attempt {attempt + 1}.)"
         )
         try:
-            answer = client.complete_json(system, user)
+            answer = client.complete_json(
+                system, user, schedule_json_schema(cfg, n_days, max_events)
+            )
             events = []
             for item in answer["events"]:
                 start = item["start_day"]

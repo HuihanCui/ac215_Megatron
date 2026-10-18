@@ -74,7 +74,7 @@ flowchart LR
   DP --> CAN[(canonical-v0.1<br/>parquet)]
   CAN --> DS[data-synthesizer<br/>calibrate, baselines, trajectories,<br/>LLM context, device models, missingness]
   RAW -->|Synthea profiles| DS
-  LLM[Ollama qwen3:8b on the host<br/>falls back to seed library] -.->|life events only| DS
+  LLM[Ollama qwen3:4b on the host<br/>falls back to seed library] -.->|life events only| DS
   DS --> SYN[(synthetic-v0.1<br/>parquet)]
   RAW & CAN & SYN --> M[data/manifests/*.yaml<br/>hashes, configs, Git commit]
   RAW & CAN & SYN --> DVC[DVC remote<br/>.dvc pointers in Git]
