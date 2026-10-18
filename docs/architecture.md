@@ -2,35 +2,40 @@
 
 ## Repository boundaries and growth plan
 
-The implemented ingestion boundary lives in `services/ingestion-api/`. Its `src/healthops/`
-package contains API routes (`main.py`), input contracts (`schemas.py`), persistence models
-(`models.py`), transaction logic (`repository.py`), authentication and local operator tooling.
-Its migrations belong to the same service. The image recipe lives in
-`infra/docker/ingestion-api.Dockerfile`; Compose, test orchestration and dependency management
-remain at the root. This move does not change HTTP contracts or database ownership.
+The repository follows the course template (`dlops-io/project-setup-template`, branch
+`milestone2`): every container is a folder `src/<service>/` with its own `Dockerfile`,
+`pyproject.toml` + `uv.lock`, `README.md`, source and `tests/`. The implemented ingestion
+boundary lives in `src/api-service/`. Its `healthops/` package contains API routes
+(`main.py`), input contracts (`schemas.py`), persistence models (`models.py`), transaction
+logic (`repository.py`), authentication and local operator tooling. Its migrations belong to
+the same service. Compose (`docker-compose.yml`) and the `Makefile` stay at the root. The move
+into the template layout did not change HTTP contracts, migrations or database ownership.
 
 The current repository has one application service, not a deployed microservice system.
 A directory organizes code; a microservice also needs a runtime, versioned interface,
 owned state, deployment lifecycle and observability. Do not split every Python function
-into a network hop. Keep a single root Python project while only one service is implemented;
-introduce service-specific packages/lockfiles when dependency or release isolation is needed.
+into a network hop. Each container has its own dependency lock, so the data containers
+(pandas, pyarrow, Java for Synthea) do not enlarge the API image.
 
 | Boundary | Current state | Intended responsibility |
 |---|---|---|
-| `services/ingestion-api/` | Implemented, locally tested | Typed observation ingestion and user history |
-| `services/ingestion-api/src/healthops/tools/` | Implemented, locally tested | Deterministic, user-scoped history tools served by the same process |
-| `services/ingestion-api/src/healthops/assistant/` | Implemented; engineering tested with a scripted model | Single-turn tool-calling orchestration; model quality evaluated separately |
-| `ml/eval/` | Implemented (synthetic question sets, rubric, history generator) | Assistant evaluation data; raw outputs stay local |
-| `infra/docker/` | Implemented, locally tested | Local container image build |
-| `infra/cloud/`, `scripts/cloud/` | Created and exercised once (2026-10-03); stopped between sessions | One GPU development VM: Caddy HTTPS edge, API, PostgreSQL and Ollama in Compose; persistent disk; two-hour auto-stop |
-| `tests/` | Implemented | Schema, API, database and repository-policy tests |
-| `ios/HealthOpsUploader/` | Implemented; verified on a physical iPhone against the cloud deployment, including one consented upload of the owner's own HealthKit history | Consented HealthKit upload with replay-safe incremental sync, plus the Ask tab over the cards contract; old prototype is outside this repo and unchanged |
-| `services/ingestion-api/src/healthops/connectors/` | Implemented in the API process; tested against a fake Google | Google Health connector: server-side OAuth, windowed sync, per-type watermarks. A separate worker service is not justified while one tester syncs on demand |
-| `services/api-service/` | Planned; not created | Future home of orchestration and tools if a second runtime is justified; today both live in the ingestion API process |
-| `services/retrieval-service/` | Planned; not created | Knowledge ingestion, retrieval and citation metadata |
-| `services/llm-serving/` | Planned; not created | vLLM GPU inference. Development uses Ollama (Mac, and the scripted GPU VM); switching servers needs protocol tests and re-evaluation |
-| `schemas/` | Planned; not created | Versioned cross-language contracts; today the Swift adapter is checked against the Python schema by `tests/test_ios_contract.py` |
-| `infra/kubernetes/`, `infra/terraform/` | Planned; not created | Deployment/infrastructure definitions when authorized |
+| `src/api-service/` | Implemented, locally tested | Typed observation ingestion and user history |
+| `src/api-service/healthops/tools/` | Implemented, locally tested | Deterministic, user-scoped history tools served by the same process |
+| `src/api-service/healthops/assistant/` | Implemented; engineering tested with a scripted model | Single-turn tool-calling orchestration; model quality evaluated separately |
+| `src/api-service/eval/` | Implemented (synthetic question sets, rubric, history generator) | Assistant evaluation data; raw outputs stay local |
+| `src/api-service/Dockerfile` | Implemented, locally tested | Local container image build |
+| `src/deployment/cloud/`, `src/deployment/scripts/` | Created and exercised once (2026-10-03); stopped between sessions | One GPU development VM: Caddy HTTPS edge, API, PostgreSQL and Ollama in Compose; persistent disk; two-hour auto-stop |
+| `src/api-service/tests/` | Implemented | Schema, API, database and repository-policy tests |
+| `src/frontend-app/HealthOpsUploader/` | Implemented; verified on a physical iPhone against the cloud deployment, including one consented upload of the owner's own HealthKit history | Consented HealthKit upload with replay-safe incremental sync, plus the Ask tab over the cards contract; old prototype is outside this repo and unchanged |
+| `src/api-service/healthops/connectors/` | Implemented in the API process; tested against a fake Google | Google Health connector: server-side OAuth, windowed sync, per-type watermarks. A separate worker service is not justified while one tester syncs on demand |
+| `src/synthea-generator/` | Implemented; run locally with a small population | Runs the pinned Synthea JAR to create synthetic patients inside a raw data version |
+| `src/data-collector/` | Implemented; run locally against the real sources | Downloads NetHealth (Zenodo) and BIDSleep (PhysioNet), verifies published checksums, writes the raw manifest |
+| `src/data-processor/` | Implemented; run locally on the full real data | Maps a raw version onto the canonical observation schema (parquet) with provenance |
+| `src/data-synthesizer/` | Implemented; run locally with a small cohort and without an LLM | Calibrates on canonical data and generates the hybrid synthetic cohort |
+| `src/retrieval-service/` | Planned; not created | Knowledge ingestion, retrieval and citation metadata |
+| `src/model-deploy/` | Planned; not created | vLLM GPU inference. Development uses Ollama (Mac, and the scripted GPU VM); switching servers needs protocol tests and re-evaluation |
+| `schemas/` | Planned; not created | Versioned cross-language contracts; today the Swift adapter is checked against the Python schema by `src/api-service/tests/test_ios_contract.py` |
+| Kubernetes / Terraform under `src/deployment/` | Planned; not created | Deployment/infrastructure definitions when authorized |
 
 Analytics tools, the agent router and a transparent recovery indicator start as Python
 modules, not three separate network services. The first tools (availability, daily summary and
@@ -45,7 +50,7 @@ iPhone, HealthKit is the only live channel: Health Connect exists on Android onl
 third-party wearables (Fitbit, Garmin, Oura) reach an iPhone through their own apps writing
 into Apple Health. The `google_health` provider therefore stays a server-side channel concept
 for a future Android client or server-side connector; it is kept out of phone demo data
-(`scripts/seed_synthetic_user.py --healthkit-only`) and the evaluation history is unchanged so
+(`src/api-service/scripts/seed_synthetic_user.py --healthkit-only`) and the evaluation history is unchanged so
 earlier runs stay comparable. The Swift client does not imply a Python worker.
 
 The current Pydantic `schemas.py` remains service-owned. Do not duplicate it in a top-level

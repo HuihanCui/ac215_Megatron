@@ -6,7 +6,7 @@ Harvard APCOMP215 Course Project
 A single-tester development system, verified end to end on a physical iPhone against a
 single-GPU cloud VM. It is not a publicly deployable or multi-user health platform.
 
-- **Server** (`services/ingestion-api/`): FastAPI + PostgreSQL ingestion with replay-safe
+- **Server** (`src/api-service/`): FastAPI + PostgreSQL ingestion with replay-safe
   deduplication and conflict detection; three deterministic, user-scoped history tools
   (`availability`, `daily-summary`, `period-comparison`) that never fill missing data with zero
   and refuse requests above explicit limits (93-day windows, 10000 records) instead of
@@ -18,16 +18,21 @@ single-GPU cloud VM. It is not a publicly deployable or multi-user health platfo
   server-side **Google Health connector** (OAuth on the server, encrypted refresh tokens,
   user-triggered sync of Fitbit steps, resting heart rate, HRV RMSSD and sleep; continuous
   heart rate is not synced; Apple Health copies inside Google Health are skipped).
-- **iOS** (`ios/HealthOpsUploader/`): HealthKit upload with consent and replay-safe
+- **iOS** (`src/frontend-app/HealthOpsUploader/`): HealthKit upload with consent and replay-safe
   incremental sync; an Overview tab with one deterministic chart per metric and separate
   Apple Health / Google Health lines; an Ask tab that decodes only display fields and treats
   unknown statuses as unverified; a Setup tab for server, Health access, consent, sync and
   the Google Health connection.
-- **Deployment** (`infra/cloud/`, `scripts/cloud/`): one GCP L4 VM running Caddy (automatic
+- **Deployment** (`src/deployment/`): one GCP L4 VM running Caddy (automatic
   HTTPS), the API, PostgreSQL and Ollama (`qwen3:8b`) in Compose, with a dedicated network
   exposing only 443, per-user rate limits and two-hour auto-stop. Stopped between sessions.
-- **Evaluation** (`ml/eval/`): synthetic question sets and in-process evaluation runs;
-  observed numbers and failures are in [ml/eval/RESULTS.md](ml/eval/RESULTS.md).
+- **Evaluation** (`src/api-service/eval/`): synthetic question sets and in-process evaluation
+  runs; observed numbers and failures are in
+  [src/api-service/eval/RESULTS.md](src/api-service/eval/RESULTS.md).
+- **Data pipeline** (`src/synthea-generator/`, `src/data-collector/`, `src/data-processor/`,
+  `src/data-synthesizer/`, `configs/`, `data/`): real Apple Watch and Fitbit datasets mapped to
+  the canonical schema, a hybrid synthetic cohort calibrated on them, and versioned datasets
+  (manifests in Git, data in DVC). See "Data pipeline and versioning" below.
 - **Not included**: RAG, conversation storage, background or scheduled sync, deletion sync,
   production identity, vLLM or Kubernetes.
 
@@ -53,15 +58,67 @@ Google Health connector, which was verified once against the real service.
 Start with the [API contract](docs/api-contract.md) and
 [architecture and repository boundaries](docs/architecture.md).
 
+## Data pipeline and versioning
+
+```mermaid
+flowchart LR
+  subgraph sources[External sources]
+    Z[NetHealth Fitbit CSV<br/>Zenodo, CC BY 4.0]
+    P[BIDSleep Apple Watch<br/>PhysioNet, ODC-By]
+  end
+  SG[synthea-generator<br/>Synthea JAR] -->|patients, conditions, medications| RAW
+  Z --> DC[data-collector<br/>checksum-verified download]
+  P --> DC
+  DC --> RAW[(raw-v1)]
+  RAW --> DP[data-processor<br/>canonical schema]
+  DP --> CAN[(canonical-v0.1<br/>parquet)]
+  CAN --> DS[data-synthesizer<br/>calibrate, baselines, trajectories,<br/>LLM context, device models, missingness]
+  RAW -->|Synthea profiles| DS
+  LLM[Ollama qwen3:8b on the host<br/>falls back to seed library] -.->|life events only| DS
+  DS --> SYN[(synthetic-v0.1<br/>parquet)]
+  RAW & CAN & SYN --> M[data/manifests/*.yaml<br/>hashes, configs, Git commit]
+  RAW & CAN & SYN --> DVC[DVC remote<br/>.dvc pointers in Git]
+```
+
+| Container | Input version | Output version | What it does |
+|---|---|---|---|
+| `synthea-generator` | - | `raw-v1` (`synthea/`) | Runs Synthea v3.3.0 (pinned by SHA-256) for synthetic patients; settings in `configs/baseline.yaml` |
+| `data-collector` | - | `raw-v1` | Downloads NetHealth and BIDSleep, verifies each file against the publisher's checksum, writes `data/manifests/raw-v1.yaml` |
+| `data-processor` | `raw-v1` | `canonical-v0.1` | NetHealth -> provider `google_health`, BIDSleep -> provider `healthkit`; validated canonical rows in parquet |
+| `data-synthesizer` | `canonical-v0.1` | `synthetic-v0.1` | Calibrates on canonical data and generates Apple Watch, Fitbit and paired synthetic users |
+
+Run the whole pipeline with one command from the repository root (Docker with Compose v2):
+
+```bash
+cp .env.example .env    # data versions and the LLM endpoint (host Ollama by default)
+make run                # = docker compose --profile data up --build --attach-dependencies data-synthesizer
+```
+
+Every data container logs its versions on start, for example
+`[data-processor] INPUT_DATA_VERSION=raw-v1 OUTPUT_DATA_VERSION=canonical-v0.1 GIT_COMMIT=...`.
+A finished version is immutable: rerunning with the same configuration skips it, and changing
+a config without a new `OUTPUT_DATA_VERSION` stops with an error. After a run, version the
+data with DVC and commit the pointers:
+
+```bash
+make dvc-track          # dvc add each new version (+ description), then dvc push
+git add data/manifests data/**/*.dvc && git commit
+make dvc-pull           # teammates: fetch the data the committed pointers describe
+```
+
+How to get the data, the canonical schema, the version naming and what each manifest
+records are in [data/README.md](data/README.md); generator parameters are in `configs/`.
+
 ## Quick start (Mac/Linux)
 
 Prerequisites: Docker Engine/Desktop with Compose, `uv`, and Python 3.12 (uv can install it).
-Commands below run from the repository root. Ports 8000 and 55432 must be available.
+Compose commands run from the repository root; `uv` commands for the API run from
+`src/api-service/`. Ports 8000 and 55432 must be available.
 
 ```bash
-uv sync --locked
-docker compose up -d --build
+docker compose up -d --build api
 docker compose ps
+(cd src/api-service && uv sync --locked)
 ```
 
 Compose starts PostgreSQL, runs `alembic upgrade head` as a one-shot migration, then starts
@@ -75,7 +132,8 @@ in Compose is local-only; never expose this stack on the internet or a shared ne
 Bootstrap one local demo user (no public registration endpoint):
 
 ```bash
-PYTHONPATH=services/ingestion-api/src uv run healthops create-user --name demo --output .local/demo-credentials.json
+cd src/api-service
+PYTHONPATH=. uv run healthops create-user --name demo --output .local/demo-credentials.json
 uv run python scripts/smoke.py
 ```
 
@@ -90,7 +148,7 @@ The seven-day expiry is our local development policy, **not** Google's OAuth tok
 After expiry, issue a new token for the same `user_id` to retain access to existing history:
 
 ```bash
-PYTHONPATH=services/ingestion-api/src uv run healthops issue-token --user-id YOUR_LOCAL_USER_UUID --output .local/renewed-credentials.json
+PYTHONPATH=. uv run healthops issue-token --user-id YOUR_LOCAL_USER_UUID --output .local/renewed-credentials.json
 uv run python scripts/smoke.py --credentials .local/renewed-credentials.json
 ```
 
@@ -99,13 +157,13 @@ not a production login or token-refresh endpoint.
 Revoke a token using the `token_id` from that file:
 
 ```bash
-PYTHONPATH=services/ingestion-api/src uv run healthops revoke-token --token-id YOUR_LOCAL_TOKEN_UUID
+PYTHONPATH=. uv run healthops revoke-token --token-id YOUR_LOCAL_TOKEN_UUID
 ```
 
 The host-side CLI defaults to `localhost:55432`; containers use `db:5432`. Optional local
 overrides are described in `.env.example`. `.env` is never committed or copied into the image.
 
-Host commands explicitly set `PYTHONPATH=services/ingestion-api/src`: on this Mac, the generated editable-install
+Host commands run from `src/api-service/` and explicitly set `PYTHONPATH=.`: on this Mac, the generated editable-install
 `.pth` file was repeatedly marked hidden, which made Python ignore it. This local workaround
 loads the checked-out source without relying on that file. Pytest config sets the same path.
 The Linux container installation was verified independently and does not need this workaround.
@@ -121,21 +179,30 @@ ignore rules and the policy tests apply.
 | Goal | What you need | Steps |
 |---|---|---|
 | Server, tools and tests | Docker with Compose, `uv` | Quick start above; then "Tests and checks" (host suite, Docker suite). |
-| Assistant with a real model | Ollama with `qwen3:8b` on your machine | Set the assistant variables from `.env.example`; run `scripts/eval_assistant.py --set protocol` to see the orchestrator work on synthetic data; read `ml/eval/RESULTS.md` for what to expect. |
-| iOS app in the Simulator | Xcode 26, optional XcodeGen | `ios/HealthOpsUploader/README.md`; debug builds seed synthetic HealthKit samples; the Simulator talks to the local stack on `127.0.0.1:8000`. |
+| Assistant with a real model | Ollama with `qwen3:8b` on your machine | Set the assistant variables from `.env.example`; run `src/api-service/scripts/eval_assistant.py --set protocol` to see the orchestrator work on synthetic data; read `src/api-service/eval/RESULTS.md` for what to expect. |
+| iOS app in the Simulator | Xcode 26, optional XcodeGen | `src/frontend-app/HealthOpsUploader/README.md`; debug builds seed synthetic HealthKit samples; the Simulator talks to the local stack on `127.0.0.1:8000`. |
 | iOS app on a phone | An Apple developer account (a free personal team works for seven days), a phone in Developer Mode | Pass your own `DEVELOPMENT_TEAM` to `xcodebuild`; nothing about teams is committed. |
-| Cloud GPU deployment | Your own Google Cloud project with billing, GPU quota and, for Fitbit, a Google Health API OAuth client | `docs/cloud-dev-deployment.md`, section "First-time setup"; copy `infra/cloud/vm.env.example` to `.local/cloud/vm.env`. Costs money; the scripts refuse billable actions without `--yes`. |
+| Data pipeline | Docker with Compose, about 1 GB free disk (more with motion data) | "Data pipeline and versioning" above; `data/README.md`. |
+| Cloud GPU deployment | Your own Google Cloud project with billing, GPU quota and, for Fitbit, a Google Health API OAuth client | `docs/cloud-dev-deployment.md`, section "First-time setup"; copy `src/deployment/cloud/vm.env.example` to `.local/cloud/vm.env`. Costs money; the scripts refuse billable actions without `--yes`. |
 
 Expected results are documented, not promised: test counts are in this file, model behaviour in
-`ml/eval/RESULTS.md`, and the deployment's observed numbers in the deployment document.
+`src/api-service/eval/RESULTS.md`, and the deployment's observed numbers in the deployment document.
 
 ## Tests and checks
 
 ```bash
-# Fast schema/tool/unit tests, no database required:
-uv run pytest -q tests/test_schema.py tests/test_tools.py tests/test_period_comparison.py tests/test_assistant.py tests/test_assistant_model.py tests/test_assistant_toolbox.py tests/test_assistant_cards.py tests/test_assistant_limits.py tests/test_assistant_fixtures.py tests/test_debug_page_dom.py tests/test_eval_sets.py tests/test_ios_contract.py tests/test_public_content.py
-uv run ruff check .
-uv run ruff format --check .
+# Fast schema/tool/unit tests, no database required (from src/api-service/):
+cd src/api-service
+uv run pytest -q tests/test_schema.py tests/test_tools.py tests/test_period_comparison.py tests/test_assistant.py tests/test_assistant_model.py tests/test_assistant_toolbox.py tests/test_assistant_cards.py tests/test_assistant_limits.py tests/test_assistant_fixtures.py tests/test_debug_page_dom.py tests/test_eval_sets.py tests/test_ios_contract.py
+uv run ruff check . && uv run ruff format --check .
+cd ../..
+
+# Data containers (each has its own environment):
+(cd src/data-processor && uv run pytest -q)
+(cd src/data-synthesizer && uv run pytest -q)
+
+# Repository policy (host, needs Git):
+uv run --directory src/api-service pytest -q ../../scripts/tests
 python3 scripts/check_public_content.py
 
 # Application suite against a separate real PostgreSQL database:
@@ -164,13 +231,15 @@ one retry on invalid arguments, unknown tools, a wall-clock deadline that includ
 whole-request context budget, evidence budget, per-tool insufficient-data judgement, decline
 handling, model errors and the today override; the HTTP adapter has protocol tests with a mock
 transport; the evaluation sets are checked against the time semantics and the synthetic
-history; the integration test runs real tools under the token identity. `tests/test_ios_contract.py` validates the Swift adapter's encoded output against the Python
+history; the integration test runs real tools under the token identity. `src/api-service/tests/test_ios_contract.py` validates the Swift adapter's encoded output against the Python
 schema; on a host with Swift it regenerates the fixture, elsewhere that half is skipped.
-The Swift package has its own tests (`cd ios/HealthOpsUploader && swift test`) for mapping and
+The Swift package has its own tests (`cd src/frontend-app/HealthOpsUploader && swift test`) for mapping and
 the sync engine (first sync, no-op incremental sync, replay, failure with retained pending page,
 lost response, conflict, consent filter, deletions, scope isolation).
 Repository-policy tests run on the host with Git, separately from the application tests in
-the container (counts at the time of writing: host 181 passed, container 221 passed, Swift 51).
+the container (counts before the template migration: host 181 passed, container 221 passed,
+Swift 51; after it, on 2026-10-18: api-service host 177 passed and 49 database tests skipped,
+repository policy 8 passed; the container and Swift suites were not re-run).
 The application image does not install Git for repository checks.
 
 ## Local development without rebuilding the API
@@ -178,8 +247,9 @@ The application image does not install Git for repository checks.
 ```bash
 # Stop only the container API to free port 8000; keep the database running.
 docker compose stop api
-PYTHONPATH=services/ingestion-api/src uv run alembic upgrade head
-PYTHONPATH=services/ingestion-api/src uv run uvicorn healthops.main:app --host 127.0.0.1 --port 8000 --reload --no-access-log
+cd src/api-service
+PYTHONPATH=. uv run alembic upgrade head
+PYTHONPATH=. uv run uvicorn healthops.main:app --host 127.0.0.1 --port 8000 --reload --no-access-log
 ```
 
 Use the same database URL for the migration, CLI and API. Schema changes require a reviewed
@@ -202,27 +272,34 @@ until the security/deployment milestone is complete.
 ## Repository layout
 
 ```text
-services/
-  ingestion-api/
-    src/healthops/    Python API, validation, authentication, storage, operator CLI, tools
-    migrations/      Service-owned PostgreSQL schema history
-ios/HealthOpsUploader/  Swift package (core + tests), SwiftUI app, XcodeGen spec and project
-infra/docker/        Container build definition
-infra/cloud/         Compose, Caddy, startup and env templates for the single-GPU development VM
-tests/               Unit and real-PostgreSQL integration tests
-examples/            Synthetic request fixture and tool response examples
-ml/eval/             Synthetic assistant evaluation sets, rubric and history generator
-scripts/             Local HTTP smoke test, publication checks, assistant evaluation, cloud VM wrappers
-docs/                Public English API contract and architecture decisions
-compose.yaml         Local database, migration, API, isolated test services
-pyproject.toml       One Python package/environment for this first service
-uv.lock              Resolved dependency versions
+src/
+  api-service/          FastAPI ingestion, tools, assistant, operator CLI (Dockerfile, pyproject, tests)
+    healthops/            Python package (import name healthops.*)
+    migrations/           Service-owned PostgreSQL schema history (Alembic)
+    eval/                 Synthetic assistant evaluation sets, rubric and history generator
+    examples/             Synthetic request fixture and tool response examples
+    scripts/              Local smoke test, assistant evaluation, synthetic seeding
+  frontend-app/
+    HealthOpsUploader/    Swift package (core + tests), SwiftUI app, XcodeGen spec and project
+  deployment/
+    cloud/                Compose, Caddy, startup and env templates for the single-GPU VM
+    scripts/              gcloud wrapper (vm.sh) and on-VM helper (remote.sh)
+  synthea-generator/    Synthea run for synthetic patients (raw data version)
+  data-collector/       Real dataset download and checksum verification (raw data version)
+  data-processor/       Raw -> canonical parquet
+  data-synthesizer/     Canonical -> hybrid synthetic cohort
+configs/                Synthetic generator configuration (baseline, trajectory, devices, ...)
+data/                   README, manifests and DVC pointers; dataset contents live in DVC
+scripts/                Publication check (+ its tests) and DVC tracking helper
+docs/                   Public English API contract, architecture and deployment notes
+docker-compose.yml      API stack, isolated test services and the data pipeline (profile data)
+Makefile                make run / dvc-track / dvc-pull
 ```
 
-All commands run from the repository root. Python imports remain `healthops.*`;
-`services/ingestion-api` is a repository directory, not a Python import name.
-Future service/client boundaries are documented in the architecture plan; empty services
-are not presented as implemented components.
+Each `src/<service>/` follows the template layout: `Dockerfile`, `pyproject.toml` + `uv.lock`,
+`README.md`, source and `tests/`. Python imports in the API remain `healthops.*`. Template
+folders without code yet (mcp-service, model-training, ml-workflow, model-deploy) are not
+created, so nothing empty is presented as implemented.
 
 ## Publication policy
 
@@ -245,5 +322,5 @@ conversation storage, vLLM serving, Kubernetes or Terraform. To try the assistan
 `.env.example` (native Ollama backend with thinking off is the verified configuration; the
 OpenAI-compatible endpoint ignores the thinking flag and Qwen3's reasoning then exhausts the
 output budget). Observed results and the exact configuration are in
-[ml/eval/RESULTS.md](ml/eval/RESULTS.md); they are small-sample numbers for a local Q4 model,
+[src/api-service/eval/RESULTS.md](src/api-service/eval/RESULTS.md); they are small-sample numbers for a local Q4 model,
 not deployment measurements.

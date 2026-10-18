@@ -1,8 +1,8 @@
 # Canonical observation API v1
 
 Status: local-development contract, not a deployed wearable integration.
-OpenAPI at `/docs` is generated from [schemas.py](../services/ingestion-api/src/healthops/schemas.py) and
-[main.py](../services/ingestion-api/src/healthops/main.py). Dates in this document are illustrative.
+OpenAPI at `/docs` is generated from [schemas.py](../src/api-service/healthops/schemas.py) and
+[main.py](../src/api-service/healthops/main.py). Dates in this document are illustrative.
 
 ## Authentication and ownership
 
@@ -31,7 +31,7 @@ list-all endpoint. SQL row-level security is not implemented; isolation is in ap
 
 ## Input
 
-See the complete [synthetic JSON request](../examples/observations.synthetic.json).
+See the complete [synthetic JSON request](../src/api-service/examples/observations.synthetic.json).
 
 | Field | Contract |
 |---|---|
@@ -175,7 +175,7 @@ provider that has at least one record; days without data carry counts of 0 and `
   per-day `warnings`, aggregated `warnings` (including `no_records_in_window`), and `definitions`,
   a dictionary explaining every statistic and warning code for downstream interpretation.
 
-Synthetic example response: [daily-summary.synthetic.json](../examples/daily-summary.synthetic.json).
+Synthetic example response: [daily-summary.synthetic.json](../src/api-service/examples/daily-summary.synthetic.json).
 Values are JSON strings carrying decimal precision. Zones with a DST transition exactly at local
 midnight follow Python's `fold=0` rule and are not specially handled.
 
@@ -227,12 +227,12 @@ the window length and warning `provider_missing_in_window`, and the difference i
   performed. `details` carries both full daily-summary results for traceability, and
   `definitions` explains every statistic and warning code.
 
-Synthetic example response: [period-comparison.synthetic.json](../examples/period-comparison.synthetic.json).
+Synthetic example response: [period-comparison.synthetic.json](../src/api-service/examples/period-comparison.synthetic.json).
 
 ## Assistant v0 (single-turn question answering over the tools)
 
 Status: engineering implemented and tested with a scripted model; **model quality is measured
-separately** by `scripts/eval_assistant.py` against a local model and reported as observed.
+separately** by `src/api-service/scripts/eval_assistant.py` against a local model and reported as observed.
 Disabled unless `HEALTHOPS_ASSISTANT_MODEL_BASE_URL` is set. Two adapters exist behind one
 `ChatModel` interface, selected by `HEALTHOPS_ASSISTANT_MODEL_BACKEND`: `ollama` (default) uses
 Ollama's native `/api/chat`, the only backend with verified reasoning control
@@ -329,13 +329,13 @@ the `cards` and explanation contract are independent of it so a SwiftUI client c
 and `disclaimer` only; `model_text`, `tool_calls`, `evidence`, `model` and `limits` are debug
 fields that the phone does not decode. Unknown enum values decode as "unknown" and are shown as
 unverified, never as success. The response fixtures the Swift tests decode are generated from
-the orchestrator by `tests/test_assistant_fixtures.py`. The route answers `429` with
+the orchestrator by `src/api-service/tests/test_assistant_fixtures.py`. The route answers `429` with
 `Retry-After` when a user exceeds `assistant_rate_limit_per_minute`.
 
 `claims` lists each finding with its parsed claim (null when the string was unparseable, with
 the raw string kept), validity and reason. The debug page renders each section independently,
 so a malformed section never removes the cards from the page; a Node-based DOM test replays a
-synthetic response with an unparseable finding (`tests/test_debug_page_dom.py`).
+synthetic response with an unparseable finding (`src/api-service/tests/test_debug_page_dom.py`).
 `tool_calls` lists name, the executed arguments (after validation and server adjustments),
 `model_arguments` exactly as the model wrote them, status, tool warnings and duration, so an
 adjustment is always visible as a before/after pair. `evidence`
@@ -353,7 +353,7 @@ setting actually sent to the backend (`false`/`true` for the Ollama adapter) or 
 adapter does not control it (the OpenAI-compatible adapter, which refuses a non-empty setting). Logs record tool names and durations,
 never questions or health data.
 
-**Evaluation.** Synthetic development and held-out sets live in `ml/eval/`, generated from one
+**Evaluation.** Synthetic development and held-out sets live in `src/api-service/eval/`, generated from one
 source of truth (`build_sets.py`) so that every expected window comes from the same time
 semantics and every data condition is computed from the synthetic history; a test fails on
 drift. Metrics and the manual rubric are described there. Numbers from a local quantized model are small-sample
@@ -393,7 +393,7 @@ null; the channel label in the app is "Google Health", never a guessed device.
 
 ## iOS upload adapter (implemented; Simulator-verified with synthetic data, then used on a physical iPhone)
 
-[ios/HealthOpsUploader](../ios/HealthOpsUploader/README.md) is the first client of this
+[src/frontend-app/HealthOpsUploader](../src/frontend-app/HealthOpsUploader/README.md) is the first client of this
 contract. It maps HealthKit samples to canonical observations and uploads them with
 replay-safe incremental sync. No server behavior changed for it.
 
@@ -431,6 +431,6 @@ replay-safe incremental sync. No server behavior changed for it.
   accounts, then the owner's own data under explicit consent). Google Health data arrives
   through the server-side connector above, not through the phone.
 
-The cross-language test `tests/test_ios_contract.py` validates the adapter's actual encoding
-([ios-upload.synthetic.json](../examples/ios-upload.synthetic.json)) with this schema and, where
+The cross-language test `src/api-service/tests/test_ios_contract.py` validates the adapter's actual encoding
+([ios-upload.synthetic.json](../src/api-service/examples/ios-upload.synthetic.json)) with this schema and, where
 the Swift toolchain exists, regenerates it to catch drift.

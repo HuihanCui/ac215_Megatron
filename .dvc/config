@@ -1,0 +1,11 @@
+[core]
+    remote = local
+    autostage = true
+# Default remote: a folder next to the repository (offline; nothing leaves the machine).
+# Relative paths are resolved from this .dvc/ directory. Point it elsewhere without editing
+# this file:  dvc remote modify --local local url /path/to/healthops-dvc-store
+['remote "local"']
+    url = ../../healthops-dvc-store
+# Later: a GCS bucket in the team's GCP project (needs credentials; costs a little).
+# ['remote "gcs"']
+#     url = gs://<bucket>/healthops-dvc-store

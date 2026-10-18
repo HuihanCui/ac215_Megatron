@@ -1,0 +1,28 @@
+# Fitbit observation model (data-synthesizer). Provider label matches the real Fitbit
+# source (NetHealth canonical rows, labelled google_health): daily totals and summaries.
+
+provider: google_health
+source_device: "Fitbit (synthetic)"
+
+# Statistics estimated from the real Fitbit data (NetHealth, canonical google_health rows).
+calibration:
+  dataset: nethealth
+  min_days_per_user: 30
+  min_daily_steps: 500          # days below this are treated as barely worn
+  sleep_minutes_range: [180, 960]
+  exercise_day_threshold_minutes: 30
+  max_gap_days: 14              # longer gaps are study dropouts, not wear behaviour
+
+metrics:
+  steps:
+    noise_log_sd: 0.05
+  heart_rate:                   # daily mean heart rate, as in the NetHealth export
+    noise_sd_bpm: 1.0
+  resting_heart_rate:
+    noise_sd_bpm: 1.0
+  hrv_rmssd:
+    noise_log_sd: 0.10
+  exercise_duration:
+    noise_sd_minutes: 3
+  sleep_duration:
+    noise_sd_minutes: 15

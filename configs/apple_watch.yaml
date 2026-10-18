@@ -1,0 +1,36 @@
+# Apple Watch observation model (data-synthesizer). Mirrors what the iOS HealthKit adapter
+# uploads: heart_rate / resting_heart_rate / hrv_sdnn as samples, steps / exercise / sleep as
+# interval totals.
+
+provider: healthkit
+source_device: "Apple Watch (synthetic)"
+
+# Statistics estimated from the real Apple Watch data (BIDSleep, canonical healthkit rows).
+calibration:
+  dataset: bidsleep
+  min_nights_per_user: 2
+  rhr_percentile: 10            # nightly HR percentile used as the resting HR proxy
+  hr_gap_seconds: 60            # spacing above this counts as missing HR coverage
+
+metrics:
+  heart_rate:
+    awake_interval_minutes: 10  # prior: background sampling, not BIDSleep's 5 s recording
+    asleep_interval_minutes: 15
+    noise_sd_bpm: calibrated    # SD around a rolling median of real overnight HR
+    asleep_offset_bpm: 2.0      # overnight samples sit this far above resting HR
+    exercise_increase_bpm: {moderate: 35, hard: 55}
+  resting_heart_rate:
+    noise_sd_bpm: 1.0
+    hour: 8                     # local hour the daily value is recorded
+  hrv_sdnn:
+    samples_per_night: 2
+    sdnn_per_rmssd: 1.3         # prior conversion from latent RMSSD to reported SDNN
+    noise_log_sd: 0.15
+  steps:
+    interval_minutes: 60
+    hourly_concentration: 2.0   # Dirichlet concentration of steps across awake hours
+    noise_log_sd: 0.05
+  exercise_duration:
+    noise_sd_minutes: 3
+  sleep_duration:
+    noise_sd_minutes: 15

@@ -1,0 +1,143 @@
+name: healthops-local
+
+# Application stack (api-service + PostgreSQL): `docker compose up --build api`.
+# Data pipeline (profile "data"): `make run`, or
+#   docker compose --profile data up --build --attach-dependencies data-synthesizer
+# Data versions come from .env (see .env.example) and are logged by every data container.
+
+x-app: &app
+  build: ./src/api-service
+  environment:
+    HEALTHOPS_DATABASE_URL: postgresql+psycopg://healthops:local-only-password@db:5432/healthops
+    HEALTHOPS_ENVIRONMENT: local
+
+x-data: &data
+  profiles: ["data"]
+  # Write files as the host user so ./data stays editable and DVC can read it.
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  volumes:
+    - ./data:/data
+    - ./configs:/configs:ro
+
+x-data-env: &data-env
+  DATA_ROOT: /data
+  CONFIG_DIR: /configs
+  GIT_COMMIT: ${GIT_COMMIT:-unknown}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: healthops
+      POSTGRES_PASSWORD: local-only-password
+      POSTGRES_DB: healthops
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U healthops -d healthops"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Separate ephemeral database: integration tests cannot erase the demo database.
+  test-db:
+    image: postgres:17-bookworm
+    profiles: ["test"]
+    environment:
+      POSTGRES_USER: healthops
+      POSTGRES_PASSWORD: test-only-password
+      POSTGRES_DB: healthops_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U healthops -d healthops_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  test:
+    <<: *app
+    profiles: ["test"]
+    environment:
+      HEALTHOPS_TEST_DATABASE_URL: postgresql+psycopg://healthops:test-only-password@test-db:5432/healthops_test
+    command: ["pytest", "-q", "-p", "no:cacheprovider", "tests"]
+    # Contract tests compare against the iOS fixtures of the frontend-app service.
+    volumes:
+      - ./src/frontend-app:/frontend-app:ro
+    depends_on:
+      test-db:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------------------------------
+  # Data pipeline: synthea-generator -> data-collector -> data-processor -> data-synthesizer.
+  # One-shot containers; each starts only after the previous one exited successfully.
+  synthea-generator:
+    <<: *data
+    build: ./src/synthea-generator
+    environment:
+      <<: *data-env
+      OUTPUT_DATA_VERSION: ${RAW_DATA_VERSION:-raw-v1}
+
+  data-collector:
+    <<: *data
+    build: ./src/data-collector
+    environment:
+      <<: *data-env
+      OUTPUT_DATA_VERSION: ${RAW_DATA_VERSION:-raw-v1}
+      BIDSLEEP_INCLUDE_MOTION: ${BIDSLEEP_INCLUDE_MOTION:-false}
+    depends_on:
+      synthea-generator:
+        condition: service_completed_successfully
+
+  data-processor:
+    <<: *data
+    build: ./src/data-processor
+    environment:
+      <<: *data-env
+      INPUT_DATA_VERSION: ${RAW_DATA_VERSION:-raw-v1}
+      OUTPUT_DATA_VERSION: ${CANONICAL_DATA_VERSION:-canonical-v0.1}
+    depends_on:
+      data-collector:
+        condition: service_completed_successfully
+
+  data-synthesizer:
+    <<: *data
+    build: ./src/data-synthesizer
+    environment:
+      <<: *data-env
+      INPUT_DATA_VERSION: ${CANONICAL_DATA_VERSION:-canonical-v0.1}
+      OUTPUT_DATA_VERSION: ${SYNTHETIC_DATA_VERSION:-synthetic-v0.1}
+      # LLM for context generation: Ollama on the host by default. If it is not running or the
+      # model is not pulled, the run logs why and uses the seed event library. "off" disables it.
+      CONTEXT_LLM_BASE_URL: ${CONTEXT_LLM_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # reach an Ollama running on the host
+    depends_on:
+      data-processor:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:
