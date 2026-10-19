@@ -103,11 +103,12 @@ data with DVC and commit the pointers:
 ```bash
 make dvc-track          # dvc add each new version (+ description), then dvc push
 git add data/manifests data/**/*.dvc && git commit
-make dvc-pull           # teammates: fetch the data the committed pointers describe
+make dvc-pull           # restore the data the committed pointers describe from the DVC remote
 ```
 
 How to get the data, the canonical schema, the version naming and what each manifest
 records are in [data/README.md](data/README.md); generator parameters are in `configs/`.
+The committed versions are `raw-v1`, `canonical-v0.1` and `synthetic-v0.1` (5000 synthetic users).
 
 ## Quick start (Mac/Linux)
 
@@ -182,7 +183,7 @@ ignore rules and the policy tests apply.
 | Assistant with a real model | Ollama with `qwen3:8b` on your machine | Set the assistant variables from `.env.example`; run `src/api-service/scripts/eval_assistant.py --set protocol` to see the orchestrator work on synthetic data; read `src/api-service/eval/RESULTS.md` for what to expect. |
 | iOS app in the Simulator | Xcode 26, optional XcodeGen | `src/frontend-app/HealthOpsUploader/README.md`; debug builds seed synthetic HealthKit samples; the Simulator talks to the local stack on `127.0.0.1:8000`. |
 | iOS app on a phone | An Apple developer account (a free personal team works for seven days), a phone in Developer Mode | Pass your own `DEVELOPMENT_TEAM` to `xcodebuild`; nothing about teams is committed. |
-| Data pipeline | Docker with Compose, about 1 GB free disk (more with motion data) | "Data pipeline and versioning" above; `data/README.md`. |
+| Data pipeline | Docker with Compose; about 2 GB free disk for the three versions and their DVC copy (more with motion data); Ollama with `qwen3:4b` for LLM context | "Data pipeline and versioning" above; `data/README.md`. |
 | Cloud GPU deployment | Your own Google Cloud project with billing, GPU quota and, for Fitbit, a Google Health API OAuth client | `docs/cloud-dev-deployment.md`, section "First-time setup"; copy `src/deployment/cloud/vm.env.example` to `.local/cloud/vm.env`. Costs money; the scripts refuse billable actions without `--yes`. |
 
 Expected results are documented, not promised: test counts are in this file, model behaviour in

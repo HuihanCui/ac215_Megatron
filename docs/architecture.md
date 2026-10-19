@@ -28,10 +28,10 @@ into a network hop. Each container has its own dependency lock, so the data cont
 | `src/api-service/tests/` | Implemented | Schema, API, database and repository-policy tests |
 | `src/frontend-app/HealthOpsUploader/` | Implemented; verified on a physical iPhone against the cloud deployment, including one consented upload of the owner's own HealthKit history | Consented HealthKit upload with replay-safe incremental sync, plus the Ask tab over the cards contract; old prototype is outside this repo and unchanged |
 | `src/api-service/healthops/connectors/` | Implemented in the API process; tested against a fake Google | Google Health connector: server-side OAuth, windowed sync, per-type watermarks. A separate worker service is not justified while one tester syncs on demand |
-| `src/synthea-generator/` | Implemented; run locally with a small population | Runs the pinned Synthea JAR to create synthetic patients inside a raw data version |
-| `src/data-collector/` | Implemented; run locally against the real sources | Downloads NetHealth (Zenodo) and BIDSleep (PhysioNet), verifies published checksums, writes the raw manifest |
-| `src/data-processor/` | Implemented; run locally on the full real data | Maps a raw version onto the canonical observation schema (parquet) with provenance |
-| `src/data-synthesizer/` | Implemented; run locally with a small cohort and without an LLM | Calibrates on canonical data and generates the hybrid synthetic cohort |
+| `src/synthea-generator/` | Implemented; built `raw-v1` (5000 patients) | Runs the pinned Synthea JAR to create synthetic patients inside a raw data version |
+| `src/data-collector/` | Implemented; built `raw-v1` from the real sources | Downloads NetHealth (Zenodo) and BIDSleep (PhysioNet), verifies published checksums, writes the raw manifest |
+| `src/data-processor/` | Implemented; built `canonical-v0.1` from the full real data | Maps a raw version onto the canonical observation schema (parquet) with provenance |
+| `src/data-synthesizer/` | Implemented; built `synthetic-v0.1` (5000 users, LLM context with `qwen3:4b`) | Calibrates on canonical data and generates the hybrid synthetic cohort |
 | `src/retrieval-service/` | Planned; not created | Knowledge ingestion, retrieval and citation metadata |
 | `src/model-deploy/` | Planned; not created | vLLM GPU inference. Development uses Ollama (Mac, and the scripted GPU VM); switching servers needs protocol tests and re-evaluation |
 | `schemas/` | Planned; not created | Versioned cross-language contracts; today the Swift adapter is checked against the Python schema by `src/api-service/tests/test_ios_contract.py` |

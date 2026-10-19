@@ -17,8 +17,9 @@ data/
 
 Two ways, from the repository root:
 
-1. **Pull a version someone already built** (needs access to the DVC remote; the default remote
-   is a local folder `../healthops-dvc-store`, see `.dvc/config`):
+1. **Pull a version someone already built** (needs access to the DVC remote; the remote is the
+   local folder `../healthops-dvc-store` next to the repository, see `.dvc/config`, so this works
+   on the machine that built the data or with a copy of that folder):
    `make dvc-pull`
 2. **Rebuild from the public sources** (Docker with Compose; downloads about 95 MB):
    `cp .env.example .env && make run`
@@ -42,9 +43,20 @@ The data-collector verifies every downloaded file against the checksum its publi
 | `canonical-vX.Y` | canonical | data-processor | `nethealth.parquet`, `bidsleep.parquet`, `users.parquet` |
 | `synthetic-vX.Y` | synthetic | data-synthesizer | `observations_healthkit.parquet`, `observations_google_health.parquet`, `users.parquet`, `latent_daily.parquet`, `context_events.parquet`, `missingness_events.parquet`, `calibration.json`, `context_library.json`, `llm_cache.jsonl` |
 
-Current version names (set in `.env`): `raw-v1`, `canonical-v0.1`, `synthetic-v0.1`.
-They are defined but not yet committed: build them with `make run`, then `make dvc-track`,
-and commit `data/manifests/` with the new `.dvc` files.
+`raw` counts snapshots of external data (`v1`, `v2`, ...). `canonical` and `synthetic` are outputs
+of our own code and configuration, numbered major.minor: a minor step for new content with the
+same schema, `v1.0` once the schema is frozen for downstream use.
+
+Committed versions (all built from Git commit `e3bc4ea`; details in `manifests/`):
+
+| Version | Built | Files | Size | Contents |
+|---|---|---|---|---|
+| `raw-v1` | 2026-10-18 | 515 | 227 MB | NetHealth Fitbit CSVs, BIDSleep `hr.csv` + `labels.mat` for 253 nights (47 subjects, no motion), Synthea tables for 5000 patients |
+| `canonical-v0.1` | 2026-10-18 | 3 | 49 MB | NetHealth 1,399,623 rows (623 users), BIDSleep 1,603,981 rows (47 users) |
+| `synthetic-v0.1` | 2026-10-19 | 9 | 610 MB | 5000 users (2000 Apple Watch only, 2000 Fitbit only, 1000 paired); LLM context with `qwen3:4b`: 500 personal schedules and a 38-template event library; no rows dropped by validation |
+
+To add a version: set a new name in `.env`, run `make run`, then `make dvc-track`, and commit
+`data/manifests/` with the new `.dvc` files.
 
 Rules:
 

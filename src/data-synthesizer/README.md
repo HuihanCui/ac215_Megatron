@@ -42,8 +42,12 @@ The LLM client mirrors the API assistant's backends (Ollama native `/api/chat` w
 `think: false`, or an OpenAI-compatible endpoint); a host Ollama is reachable from the container
 at `http://host.docker.internal:11434`.
 
-Observed locally (2026-10-18, no LLM): 200 users in about 60 s before optimization; the
-observation step now takes about 0.05 s per Apple Watch user.
+Observed on `synthetic-v0.1` (2026-10-19, `qwen3:4b` through Ollama): all 500 personal schedules
+passed validation; the event library reached 38 templates (8 seed + 30 generated) of the 60
+requested: a generated template is kept only under a name not yet in the library, and
+`build_library` stops after twice the needed number of calls. After the LLM step, generating
+all 5000 users took about 2.5 minutes. Counts per metric and missingness mechanism are in
+`data/manifests/synthetic-v0.1.yaml`.
 
 ```bash
 docker compose --profile data run --rm data-synthesizer      # from the repository root
