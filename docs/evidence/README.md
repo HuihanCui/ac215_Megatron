@@ -1,0 +1,21 @@
+# Evidence that the containerized pipeline works end to end
+
+Milestone 2 deliverable 2: "Evidence it works end-to-end (logs + a small sample input →
+output artifact)". One row per container. Every log here is the unedited output of the command
+shown at the top of the file (only blank lines and Docker build progress lines are removed);
+every sample is synthetic or public data.
+
+| Container (`src/<service>/`) | Role in the pipeline | Run log | Sample input → output |
+|---|---|---|---|
+| `api-service` + `db` (`pgvector/pgvector:pg17`) | Ingestion API, deterministic tools, assistant, migrations | [api-compose-up.log](api-compose-up.log): `docker compose up -d --build api` from an empty volume, the four Alembic revisions running, the API becoming healthy, and what the run left in the database | [api-sample/](api-sample/): `0-upload-request.json` (the committed synthetic batch) → `1-upload-response.json` (2 inserted) → `2-replay-response.json` (same batch again: 2 duplicates, 0 inserted) → `3-history-response.json` → `4-availability-response.json`, `5-daily-summary-response.json`, `6-period-comparison-response.json` (the three tools over that data). [api-smoke-run.log](api-smoke-run.log): `scripts/smoke.py` doing the same through the client script. |
+| `rag-ingest` (same image as the API, Compose profile `rag`) | RAG pipeline: fetch and verify sources, chunk, embed, store in pgvector | [rag-ingest-run.log](rag-ingest-run.log): `make rag` into the empty database; one line per source with its licence and quotation limit, totals at the end | Input: [`knowledge/sources.yaml`](../../knowledge/sources.yaml) and [`knowledge/own/`](../../knowledge/own/). Output: the `reference_chunks` count at the end of `api-compose-up.log`, and one complete retrieval (question → query → passages → verified answer) in [../rag-retrieval-example.md](../rag-retrieval-example.md) with the raw response in [`src/api-service/examples/reference-lookup.synthetic.json`](../../src/api-service/examples/reference-lookup.synthetic.json) |
+| `test` (same image, Compose profile `test`, ephemeral `test-db`) | Application test suite inside the container against a real PostgreSQL | [docker-test-suite.log](docker-test-suite.log): `docker compose --profile test run --rm test` | The suite's own fixtures (synthetic users and records created and checked in the test database) |
+| `synthea-generator` | Synthetic patients (clinical background), first step of the data pipeline | `pipeline-run-*.log` (data pipeline runs, to be added by the data-pipeline authors) | `data/manifests/raw-v1.yaml` (Synthea parameters and file hashes) |
+| `data-collector` | Downloads NetHealth and BIDSleep, verifies every file against the publisher's checksum | same pipeline logs | Input: the public datasets listed in [`data/README.md`](../../data/README.md). Output: `data/manifests/raw-v1.yaml` |
+| `data-processor` | Raw → canonical parquet | same pipeline logs | A small sample of raw rows and the canonical rows they became (to be added under `data-sample/` by the data-pipeline authors); `data/manifests/canonical-v0.1.yaml` records row counts and hashes |
+| `data-synthesizer` | Canonical → hybrid synthetic cohort (statistical generator, `qwen3:4b` for event labels only) | same pipeline logs | A few synthetic users' rows next to their ground-truth rows (to be added under `data-sample/`); `data/manifests/synthetic-v0.1.yaml` |
+
+How the application rows were produced (repository root, Docker Compose v2, an Ollama on the
+host with `nomic-embed-text`): a separate Compose project name was used so the run starts from an
+empty PostgreSQL volume and the local demo database is untouched; the project and its volume are
+removed afterwards. The commands are the ones printed in each log.
