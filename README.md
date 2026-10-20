@@ -212,7 +212,7 @@ What runs when the system is used (`make app`), and what each block is responsib
 - **iOS app** (`src/frontend-app/`): three tabs. *Setup* stores the operator-issued token,
   starts the Google consent flow and syncs HealthKit samples; *Overview* draws one chart per
   metric; *Ask* sends one question and shows the data cards with the verified answer. The app
-  talks only to the API over HTTPS with its bearer token; it never holds a Google token.
+  talks only to the API over HTTP on 127.0.0.1 with its bearer token; it never holds a Google token.
 - **api-service** (`src/api-service/`, port 8000): one FastAPI process. Every route requires
   a bearer token and identity is taken from that token, never from the request body.
   *Ingestion* stores uploaded samples, deduplicates replays and rejects conflicting values.

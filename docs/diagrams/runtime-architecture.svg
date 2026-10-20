@@ -80,7 +80,7 @@
 <text x="1078.0" y="496" font-family="Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#333">nomic-embed-text  ·  embeddings</text>
 <text x="1078.0" y="512" font-family="Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#333">local open-weight models</text>
 <line x1="278" y1="210" x2="278" y2="288" stroke="#4a4a4a" stroke-width="1.6" marker-end="url(#arrow)"/>
-<text x="290" y="240" font-family="Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" text-anchor="start" fill="#333">HTTPS · bearer token</text>
+<text x="290" y="240" font-family="Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" text-anchor="start" fill="#333">HTTP · bearer token</text>
 <text x="290" y="256" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="normal" text-anchor="start" fill="#333">upload samples · load charts · ask questions</text>
 <line x1="584" y1="173" x2="978" y2="173" stroke="#888" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
 <text x="782.0" y="165" font-family="Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#333">OAuth consent in the browser</text>
