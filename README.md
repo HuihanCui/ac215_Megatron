@@ -1,6 +1,26 @@
 # HealthOps
 Harvard APCOMP215 Course Project
 
+## Milestone 2 deliverables, where to find each one
+
+| Deliverable (course page) | Where it is in this repository |
+|---|---|
+| 1. Screenshot of running instances | [docs/screenshots/](docs/screenshots/README.md): local Compose stack, `make rag` run, API docs page |
+| 1. Setup documentation | "Quick start" and "Reproducing this project" below; [data/README.md](data/README.md); [src/frontend-app/HealthOpsUploader/README.md](src/frontend-app/HealthOpsUploader/README.md) |
+| 2. Dockerfiles and build instructions | `src/<service>/Dockerfile` for api-service, synthea-generator, data-collector, data-processor, data-synthesizer; build through [docker-compose.yml](docker-compose.yml) |
+| 2. `pyproject.toml` (uv) per container | `src/<service>/pyproject.toml` + `uv.lock` in each of the five service folders |
+| 2. Compose and one-command run | [docker-compose.yml](docker-compose.yml), [Makefile](Makefile): `make run` (data pipeline), `make rag` (RAG ingest), `docker compose up -d --build api` (application) |
+| 2. Pipeline documentation and exact run instructions | "Data pipeline and versioning" below, [data/README.md](data/README.md), the README in each `src/<service>/` |
+| 2. Data/version tracking | DVC pointers and manifests under [data/](data/README.md) (`raw-v1`, `canonical-v0.1`, `synthetic-v0.1`); every container logs its input and output versions |
+| 2. Evidence the pipeline works end to end (logs + sample input → output) | `docs/evidence/` (data pipeline run logs) and [src/api-service/examples/](src/api-service/examples/) (API request/response samples) |
+| 3. Containerized RAG pipeline (chunking, vectorization, DB) | `rag-ingest` service in [docker-compose.yml](docker-compose.yml); code in [src/api-service/healthops/knowledge/](src/api-service/healthops/knowledge/); scripts in `src/api-service/scripts/knowledge/`; corpus manifest in [knowledge/](knowledge/README.md); migration `0004_reference_chunks` (pgvector) |
+| 3. RAG design and usage documentation | "Reference library (RAG)" below; [knowledge/README.md](knowledge/README.md); [docs/api-contract.md](docs/api-contract.md) (tool and card contract) |
+| 3. Logs of RAG pipeline runs | [src/api-service/examples/rag-ingest-run.log](src/api-service/examples/rag-ingest-run.log) |
+| 3. One end-to-end retrieval example | [docs/rag-retrieval-example.md](docs/rag-retrieval-example.md) (readable) and [src/api-service/examples/reference-lookup.synthetic.json](src/api-service/examples/reference-lookup.synthetic.json) (raw API response); evaluation in [src/api-service/eval/RESULTS.md](src/api-service/eval/RESULTS.md) |
+| 5. Application mock-up / wireframe | [docs/app-mockup/wireframe.svg](docs/app-mockup/wireframe.svg) |
+| 5. Minimal working app skeleton (UI + back end) | [docs/app-mockup/README.md](docs/app-mockup/README.md): Simulator screenshots of the three tabs against the local API, and the changes since the Milestone 1 design; code in [src/frontend-app/](src/frontend-app/README.md) and [src/api-service/](src/api-service/README.md) |
+| Tests and checks | "Tests and checks" below (host suite, Docker suite, Swift, repository policy) |
+
 ## Current status (2026-10-19)
 
 A single-tester development system, verified end to end on a physical iPhone against a
