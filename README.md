@@ -84,16 +84,9 @@ PYTHONPATH=. uv run healthops create-user --name demo --output .local/demo-crede
 uv run python scripts/smoke.py
 ```
 
-**6. Ask the assistant** (optional). The containerized API has no model configured, so
-`POST /v1/assistant/ask` answers 503 there. Run the API on the host with the model settings:
-
-```bash
-cd ../..                         # back to the repository root
-docker compose stop api          # the database keeps running
-cd src/api-service
-HEALTHOPS_ASSISTANT_MODEL_BASE_URL=http://127.0.0.1:11434 HEALTHOPS_ASSISTANT_THINKING=false \
-  PYTHONPATH=. uv run uvicorn healthops.main:app --host 127.0.0.1 --port 8000 --no-access-log
-```
+**6. Ask the assistant.** The API started by `make app` uses `qwen3:8b` on the host's Ollama
+(`ASSISTANT_MODEL_BASE_URL` in `.env` points it elsewhere). Without Ollama the API still runs and
+`POST /v1/assistant/ask` answers with status `model_error`.
 
 Then ask through Swagger (`http://127.0.0.1:8000/docs`, paste the `token` from
 `.local/demo-credentials.json` into **Authorize**) or the iOS app in the Simulator
