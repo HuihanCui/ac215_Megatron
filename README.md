@@ -5,7 +5,7 @@ Harvard APCOMP215 Course Project
 
 | Deliverable (course page) | Where it is in this repository |
 |---|---|
-| 1. Screenshot of running instances | [docs/screenshots/](docs/screenshots/README.md): local Compose stack, `make rag` run, API docs page |
+| 1. Screenshot of running instances | [docs/screenshots/](docs/screenshots/README.md): local Compose stack, `make rag` run, API docs page, data pipeline `make run` |
 | 1. Setup documentation | "Quick start" and "Reproducing this project" below; [data/README.md](data/README.md); [src/frontend-app/HealthOpsUploader/README.md](src/frontend-app/HealthOpsUploader/README.md) |
 | 2. Dockerfiles and build instructions | `src/<service>/Dockerfile` for api-service, synthea-generator, data-collector, data-processor, data-synthesizer; build through [docker-compose.yml](docker-compose.yml) |
 | 2. `pyproject.toml` (uv) per container | `src/<service>/pyproject.toml` + `uv.lock` in each of the five service folders |
