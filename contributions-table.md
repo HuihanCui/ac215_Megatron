@@ -1,26 +1,24 @@
 ## Contributions
 
-Milestone 2. Every member is prepared to explain all parts of the system; the owner column says
-who built and tested each piece. Paths are relative to the repository root.
 
 | Area | Work item | Where | Owner(s) |
 |---|---|---|---|
-| Project | Course template migration (`src/<service>/` layout, Makefile, root Compose) | `docker-compose.yml`, `Makefile`, `src/` | |
-| Project | One-command setup: `make app` (application) and `make all` (first-time setup: DVC pull → data → RAG → app); README quick start for a new machine and "Running the pipelines" | `Makefile`, `README.md` | |
-| Data | Dataset selection and licence review (NetHealth Fitbit, BIDSleep Apple Watch, Synthea) | `data/README.md` | |
-| Data | Data pipeline orchestration: Compose `data` profile, `make run`, data versions in `.env`, every container logging `INPUT_DATA_VERSION` / `OUTPUT_DATA_VERSION` and the Git commit | `docker-compose.yml` (profile `data`), `Makefile`, `.env.example` | |
-| Data | `synthea-generator` container (pinned Synthea run, patient tables) | `src/synthea-generator/` | |
-| Data | `data-collector` container (checksum-verified downloads, raw manifest) | `src/data-collector/` | |
-| Data | `data-processor` container (raw → canonical schema, time zones, sleep dating, validation) | `src/data-processor/` | |
-| Data | Canonical schema and shared versioning helpers, kept identical across the data services | `src/*/…/schema.py`, `src/*/…/versioning.py` | |
-| Data | `data-synthesizer`: calibration on real data, baselines, day-to-day trajectory | `src/data-synthesizer/synthesizer/{calibrate,baseline,trajectory}.py` | |
-| Data | `data-synthesizer`: LLM life-event context with `qwen3:4b`, JSON-schema constraints, caching | `src/data-synthesizer/synthesizer/context.py`, `configs/context_generation.yaml` | |
-| Data | `data-synthesizer`: Synthea clinical profiles, Apple Watch and Fitbit observation models, missingness | `src/data-synthesizer/synthesizer/{clinical,observe,missingness}.py` | |
-| Data | Generator configuration: cohort and baselines, trajectory effects, device models, missingness, calibration settings | `configs/*.yaml` | |
-| Data | Data pipeline tests (NetHealth mapping edge cases, offline end-to-end synthesizer run) | `src/data-processor/tests/`, `src/data-synthesizer/tests/` | |
-| Data | Versioning: manifests, immutable versions, DVC pointers and local remote, `make dvc-track` / `dvc-pull`; built and committed `raw-v1`, `canonical-v0.1`, `synthetic-v0.1` (5000 users) | `data/manifests/`, `data/**/*.dvc`, `.dvc/config`, `.gitignore`, `scripts/dvc_track.sh` | |
-| Data | Data pipeline documentation and design-choice write-up | `data/README.md`, service READMEs, `README.md` ("Data pipeline and versioning"), `docs/architecture.md` (data rows) | |
-| Data | Pipeline run logs, rerun log, screenshot and sample input → output artifacts | `docs/evidence/pipeline-run-*.log`, `docs/evidence/pipeline-rerun-*.log`, `docs/evidence/data-sample/`, `docs/screenshots/data-pipeline-run.png` | |
+| Project | Course template migration (`src/<service>/` layout, Makefile, root Compose) | `docker-compose.yml`, `Makefile`, `src/` | Helena Li |
+| Project | One-command setup: `make app` (application) and `make all` (first-time setup: DVC pull → data → RAG → app); README quick start for a new machine and "Running the pipelines" | `Makefile`, `README.md` | Huihan Cui, Helena Li |
+| Data | Dataset selection and licence review (NetHealth Fitbit, BIDSleep Apple Watch, Synthea) | `data/README.md` | Huihan Cui, Helena Li, Zhentian Wu |
+| Data | Data pipeline orchestration: Compose `data` profile, `make run`, data versions in `.env`, every container logging `INPUT_DATA_VERSION` / `OUTPUT_DATA_VERSION` and the Git commit | `docker-compose.yml` (profile `data`), `Makefile`, `.env.example` | Helena Li |
+| Data | `synthea-generator` container (pinned Synthea run, patient tables) | `src/synthea-generator/` | Huihan Cui |
+| Data | `data-collector` container (checksum-verified downloads, raw manifest) | `src/data-collector/` | Huihan Cui |
+| Data | `data-processor` container (raw → canonical schema, time zones, sleep dating, validation) | `src/data-processor/` | Huihan Cui|
+| Data | Canonical schema and shared versioning helpers, kept identical across the data services | `src/*/…/schema.py`, `src/*/…/versioning.py` | Helena Li |
+| Data | `data-synthesizer`: calibration on real data, baselines, day-to-day trajectory | `src/data-synthesizer/synthesizer/{calibrate,baseline,trajectory}.py` | Huihan Cui |
+| Data | `data-synthesizer`: LLM life-event context with `qwen3:4b`, JSON-schema constraints, caching | `src/data-synthesizer/synthesizer/context.py`, `configs/context_generation.yaml` | Helena Li |
+| Data | `data-synthesizer`: Synthea clinical profiles, Apple Watch and Fitbit observation models, missingness | `src/data-synthesizer/synthesizer/{clinical,observe,missingness}.py` | Huihan Cui|
+| Data | Generator configuration: cohort and baselines, trajectory effects, device models, missingness, calibration settings | `configs/*.yaml` | Huihan Cui|
+| Data | Data pipeline tests (NetHealth mapping edge cases, offline end-to-end synthesizer run) | `src/data-processor/tests/`, `src/data-synthesizer/tests/` | Helena Li |
+| Data | Versioning: manifests, immutable versions, DVC pointers and local remote, `make dvc-track` / `dvc-pull`; built and committed `raw-v1`, `canonical-v0.1`, `synthetic-v0.1` (5000 users) | `data/manifests/`, `data/**/*.dvc`, `.dvc/config`, `.gitignore`, `scripts/dvc_track.sh` | Helena Li |
+| Data | Data pipeline documentation and design-choice write-up | `data/README.md`, service READMEs, `README.md` ("Data pipeline and versioning"), `docs/architecture.md` (data rows) | Helena Li |
+| Data | Pipeline run logs, rerun log, screenshot and sample input → output artifacts | `docs/evidence/pipeline-run-*.log`, `docs/evidence/pipeline-rerun-*.log`, `docs/evidence/data-sample/`, `docs/screenshots/data-pipeline-run.png` | Huihan Cui |
 | Application | Ingestion API: canonical observation contract, token auth, replay-safe deduplication, conflict reporting, Alembic migrations | `src/api-service/healthops/{main,schemas,repository,auth,models}.py`, `migrations/` | Zhentian Wu |
 | Application | Deterministic history tools (availability, daily summary, period comparison) with explicit limits | `src/api-service/healthops/tools/` | Zhentian Wu |
 | Application | Assistant: tool-using orchestration, cards and claims verification, fixed refusals, budgets and rate limits | `src/api-service/healthops/assistant/` | Zhentian Wu |
