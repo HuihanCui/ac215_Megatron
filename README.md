@@ -203,6 +203,35 @@ source and the totals. Why pgvector and not a separate vector database: the corp
 container less to secure and back up, and migrations and the Docker test suite cover the vector
 table like any other table.
 
+## Application at run time
+
+![HealthOps runtime application: iOS app, api-service, PostgreSQL, Ollama on the host, Google Health API](docs/diagrams/runtime-architecture.svg)
+
+What runs when the system is used (`make app`), and what each block is responsible for:
+
+- **iOS app** (`src/frontend-app/`): three tabs. *Setup* stores the operator-issued token,
+  starts the Google consent flow and syncs HealthKit samples; *Overview* draws one chart per
+  metric; *Ask* sends one question and shows the data cards with the verified answer. The app
+  talks only to the API over HTTPS with its bearer token; it never holds a Google token.
+- **api-service** (`src/api-service/`, port 8000): one FastAPI process. Every route requires
+  a bearer token and identity is taken from that token, never from the request body.
+  *Ingestion* stores uploaded samples, deduplicates replays and rejects conflicting values.
+  *Deterministic tools* compute daily statistics per metric in SQL, and a missing day stays
+  missing rather than becoming zero. The *Google Health connector* exchanges the OAuth code
+  on the server and syncs Fitbit data on demand.
+- **Assistant** (inside api-service): one question becomes one answer in three steps. The model
+  may only pick one of the deterministic tools or the reference lookup (1); the server runs it
+  with the caller's identity and date range and builds the data cards (2); the server checks
+  every numeric claim against those cards before the answer is returned (3).
+- **db** (port 5432): PostgreSQL 17 with pgvector holding health observations, users and
+  tokens, Google connections and the `reference_chunks` table used by the RAG lookup.
+  The one-shot **migrate** container applies the Alembic migrations before the API starts.
+- **Ollama** (on the Mac, port 11434): `qwen3:8b` for chat and tool selection,
+  `nomic-embed-text` for embeddings. Both are local open-weight models; no data leaves the machine
+  except the Google Health sync that the user explicitly connects.
+- **Google Health API** (external): the only external service, used through OAuth for Fitbit
+  steps, resting heart rate, HRV and sleep.
+
 ## Tests
 
 ```bash
@@ -250,7 +279,7 @@ src/
 configs/                Synthetic generator configuration
 data/                   README, manifests and DVC pointers; dataset contents live in DVC
 knowledge/              RAG source manifest (licences, sha256) and the project's own notes
-docs/                   API contract, architecture, evidence, screenshots, mock-up, RAG example
+docs/                   API contract, architecture, runtime diagram, evidence, screenshots, mock-up, RAG example
 scripts/                Publication check and DVC tracking helper
 docker-compose.yml      Application, tests, RAG ingest (profile rag), data pipeline (profile data)
 Makefile                make all / run / rag / app / dvc-track / dvc-pull
