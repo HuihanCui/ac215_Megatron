@@ -1,7 +1,7 @@
 # HealthOps
 Harvard APCOMP215 Course Project
 
-## Current status (2026-10-05)
+## Current status (2026-10-19)
 
 A single-tester development system, verified end to end on a physical iPhone against a
 single-GPU cloud VM. It is not a publicly deployable or multi-user health platform.
@@ -33,7 +33,16 @@ single-GPU cloud VM. It is not a publicly deployable or multi-user health platfo
   `src/data-synthesizer/`, `configs/`, `data/`): real Apple Watch and Fitbit datasets mapped to
   the canonical schema, a hybrid synthetic cohort calibrated on them, and versioned datasets
   (manifests in Git, data in DVC). See "Data pipeline and versioning" below.
-- **Not included**: RAG, conversation storage, background or scheduled sync, deletion sync,
+- **Reference library (RAG)** (`knowledge/`, `src/api-service/healthops/knowledge/`,
+  `src/api-service/scripts/knowledge/`): nine licence-checked public sources plus three project
+  notes, fetched by manifest with sha256 verification, chunked at sentence boundaries, embedded
+  with `nomic-embed-text` through Ollama and stored in **pgvector** (PostgreSQL 17 with an HNSW
+  cosine index, in the same database as the health records; no separate vector-database
+  container). The assistant's `lookup_reference` tool retrieves the top passages above a
+  similarity threshold; answers quote the retrieved chunk verbatim within each source's
+  quotation limit and are labelled as general reference material, never as an assessment of the
+  person's values. See "Reference library (RAG)" below.
+- **Not included**: conversation storage, background or scheduled sync, deletion sync,
   production identity, vLLM or Kubernetes.
 
 The debug page `GET /debug/assistant` is a local verification interface, not the iOS feature.
@@ -109,6 +118,38 @@ make dvc-pull           # restore the data the committed pointers describe from 
 How to get the data, the canonical schema, the version naming and what each manifest
 records are in [data/README.md](data/README.md); generator parameters are in `configs/`.
 The committed versions are `raw-v1`, `canonical-v0.1` and `synthetic-v0.1` (5000 synthetic users).
+
+## Reference library (RAG)
+
+```mermaid
+flowchart LR
+  M[knowledge/sources.yaml<br/>licence-checked manifest, sha256] --> F[fetch_sources.py<br/>download + verify]
+  O[knowledge/own/*.md<br/>project notes] --> C
+  F --> R[(src/api-service/.local/knowledge/raw<br/>never committed)] --> C[text.py<br/>HTML / PDF / Markdown / JSON extraction,<br/>chunks 400-1800 chars at sentence boundaries]
+  C --> E[embeddings.py<br/>nomic-embed-text 768-d via Ollama /api/embed] --> V[(pgvector<br/>reference_chunks, HNSW cosine)]
+  Q[question] --> T[lookup_reference tool<br/>top 3, cosine >= 0.55] --> V
+  T --> K[reference cards] --> A[verified answer:<br/>verbatim quote within the source's limit + link]
+```
+
+Run the whole RAG pipeline with one command from the repository root. It needs an Ollama on
+the host with the embedding model (`ollama pull nomic-embed-text`) and the API stack's database
+(started on demand by Compose):
+
+```bash
+make rag                # = docker compose --profile rag run --rm --build rag-ingest
+```
+
+The container prints one line per source (`ingested <id>: <n> chunks (<licence>; quote limit
+<chars>)`) and the totals; the committed run log and a complete retrieval example (question,
+retrieved passages with similarity, final answer) are in `src/api-service/examples/`. The same
+two scripts run on the host from `src/api-service/` (`uv run python scripts/knowledge/fetch_sources.py`,
+then `... ingest.py`) and on the cloud VM (`remote.sh knowledge`). Third-party texts are never
+committed; `knowledge/README.md` lists every source with its licence and quotation limit, and
+`src/api-service/eval/RESULTS.md` has the reference evaluation set (8 questions) results on
+the Mac and on the L4 VM. Why pgvector and not a separate vector database: the corpus is small
+(12 sources, 570 chunks), the health records, users and tokens already live in PostgreSQL, one
+container less to secure and back up, and migrations and the Docker test suite cover the
+vector table like any other table.
 
 ## Quick start (Mac/Linux)
 
@@ -194,7 +235,7 @@ Expected results are documented, not promised: test counts are in this file, mod
 ```bash
 # Fast schema/tool/unit tests, no database required (from src/api-service/):
 cd src/api-service
-uv run pytest -q tests/test_schema.py tests/test_tools.py tests/test_period_comparison.py tests/test_assistant.py tests/test_assistant_model.py tests/test_assistant_toolbox.py tests/test_assistant_cards.py tests/test_assistant_limits.py tests/test_assistant_fixtures.py tests/test_debug_page_dom.py tests/test_eval_sets.py tests/test_ios_contract.py
+uv run pytest -q tests/test_schema.py tests/test_tools.py tests/test_period_comparison.py tests/test_assistant.py tests/test_assistant_model.py tests/test_assistant_toolbox.py tests/test_assistant_cards.py tests/test_assistant_limits.py tests/test_assistant_fixtures.py tests/test_knowledge.py tests/test_knowledge_manifest.py tests/test_debug_page_dom.py tests/test_eval_sets.py tests/test_ios_contract.py
 uv run ruff check . && uv run ruff format --check .
 cd ../..
 
@@ -240,7 +281,9 @@ lost response, conflict, consent filter, deletions, scope isolation).
 Repository-policy tests run on the host with Git, separately from the application tests in
 the container (counts before the template migration: host 181 passed, container 221 passed,
 Swift 51; after it, on 2026-10-18: api-service host 177 passed and 49 database tests skipped,
-repository policy 8 passed; the container and Swift suites were not re-run).
+repository policy 8 passed; the container and Swift suites were not re-run; after adding the
+reference library on 2026-10-19: api-service host 188 passed and 2 skipped, container 238 passed
+and 5 skipped against the pgvector test database, Swift 52, repository policy 8).
 The application image does not install Git for repository checks.
 
 ## Local development without rebuilding the API
@@ -279,7 +322,7 @@ src/
     migrations/           Service-owned PostgreSQL schema history (Alembic)
     eval/                 Synthetic assistant evaluation sets, rubric and history generator
     examples/             Synthetic request fixture and tool response examples
-    scripts/              Local smoke test, assistant evaluation, synthetic seeding
+    scripts/              Local smoke test, assistant evaluation, synthetic seeding, RAG fetch + ingest (scripts/knowledge/)
   frontend-app/
     HealthOpsUploader/    Swift package (core + tests), SwiftUI app, XcodeGen spec and project
   deployment/
@@ -291,10 +334,11 @@ src/
   data-synthesizer/     Canonical -> hybrid synthetic cohort
 configs/                Synthetic generator configuration (baseline, trajectory, devices, ...)
 data/                   README, manifests and DVC pointers; dataset contents live in DVC
+knowledge/              RAG corpus description: source manifest (licences, sha256) and the project's own notes
 scripts/                Publication check (+ its tests) and DVC tracking helper
 docs/                   Public English API contract, architecture and deployment notes
-docker-compose.yml      API stack, isolated test services and the data pipeline (profile data)
-Makefile                make run / dvc-track / dvc-pull
+docker-compose.yml      API stack, isolated test services, the RAG ingest (profile rag) and the data pipeline (profile data)
+Makefile                make run / rag / dvc-track / dvc-pull
 ```
 
 Each `src/<service>/` follows the template layout: `Dockerfile`, `pyproject.toml` + `uv.lock`,
@@ -318,7 +362,7 @@ tracked when this policy was introduced. This language/path check is not a secre
 or a full English-language detector; manually review the staged diff before pushing.
 
 Planned, not implemented: background or scheduled sync, deletion sync, further tools (workout
-history, window averages as a claim type), user default timezones, production identity, RAG,
+history, window averages as a claim type), user default timezones, production identity,
 conversation storage, vLLM serving, Kubernetes or Terraform. To try the assistant locally, run Ollama with `qwen3:8b` and set the assistant variables from
 `.env.example` (native Ollama backend with thinking off is the verified configuration; the
 OpenAI-compatible endpoint ignores the thinking flag and Qwen3's reasoning then exhausts the

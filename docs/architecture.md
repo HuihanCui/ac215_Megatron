@@ -32,7 +32,7 @@ into a network hop. Each container has its own dependency lock, so the data cont
 | `src/data-collector/` | Implemented; built `raw-v1` from the real sources | Downloads NetHealth (Zenodo) and BIDSleep (PhysioNet), verifies published checksums, writes the raw manifest |
 | `src/data-processor/` | Implemented; built `canonical-v0.1` from the full real data | Maps a raw version onto the canonical observation schema (parquet) with provenance |
 | `src/data-synthesizer/` | Implemented; built `synthetic-v0.1` (5000 users, LLM context with `qwen3:4b`) | Calibrates on canonical data and generates the hybrid synthetic cohort |
-| `src/retrieval-service/` | Planned; not created | Knowledge ingestion, retrieval and citation metadata |
+| `src/api-service/healthops/knowledge/`, `knowledge/` | Implemented in the API process; pgvector in the same PostgreSQL | Licence-checked reference corpus, chunking, nomic-embed-text embeddings, cosine retrieval, quotation limits per source; a separate retrieval service is not justified for one tester |
 | `src/model-deploy/` | Planned; not created | vLLM GPU inference. Development uses Ollama (Mac, and the scripted GPU VM); switching servers needs protocol tests and re-evaluation |
 | `schemas/` | Planned; not created | Versioned cross-language contracts; today the Swift adapter is checked against the Python schema by `src/api-service/tests/test_ios_contract.py` |
 | Kubernetes / Terraform under `src/deployment/` | Planned; not created | Deployment/infrastructure definitions when authorized |
@@ -135,10 +135,11 @@ VM; Cloud SQL/GCS provisioning; backups and full account deletion (only the Goog
 has a per-user delete action); background workers and scheduled or automatic sync (both
 channels sync on user action); source update/delete sync (upstream revisions are reported as
 conflicts, not applied); structured workouts/check-ins; further analytics (workout history,
-window averages as a claim type); user default timezone settings; RAG/pgvector; conversation
+window averages as a claim type); user default timezone settings; conversation
 storage; streaming answers; vLLM serving; GKE/Terraform; Bayesian models.
 
-Implemented since the earlier version of this list and documented elsewhere: external HTTPS
+Implemented since the earlier version of this list and documented elsewhere: the reference
+library (pgvector retrieval with verbatim, licence-limited quotation), external HTTPS
 exposure on the development VM (Caddy, Let's Encrypt), per-user rate limits and request-body
 limits at the edge, physical-device networking, the Google Health connector with server-side
 OAuth and refresh-token handling.

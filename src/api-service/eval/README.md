@@ -7,6 +7,7 @@ Two question sets for the single-turn assistant. All questions, users and data a
 | `assistant_dev.synthetic.jsonl` | Development set: used while writing prompts and the orchestrator. |
 | `assistant_heldout2.synthetic.jsonl` | Second held-out batch written after the first became a regression set (includes clarification cases). Run once on 2026-10-02 and read to decide two verification-rule fixes, so it is now a regression set too. |
 | `assistant_test.synthetic.jsonl` | Former held-out set. Its outputs were read to decide fixes after the 2026-10-02 run, so it is now a regression set; a new unseen batch is needed to report generalisation again. |
+| `assistant_reference.synthetic.jsonl` | Reference-library set (8 definitional and guideline questions whose expected tool is `lookup_reference`); results on the Mac and the L4 VM are in `RESULTS.md`. |
 | `synthetic_history.py` | Deterministic history for a dedicated synthetic evaluation user. |
 | `build_sets.py` | Single source of truth: regenerates both JSONL files from the server's time semantics and the synthetic history (`expected_data_days`). `tests/test_eval_sets.py` (in `src/api-service/`) fails on drift. |
 | `rubric.md` | Manual grading sheet for answer correctness. |

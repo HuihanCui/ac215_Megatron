@@ -4,6 +4,9 @@ name: healthops-local
 # Data pipeline (profile "data"): `make run`, or
 #   docker compose --profile data up --build --attach-dependencies data-synthesizer
 # Data versions come from .env (see .env.example) and are logged by every data container.
+# RAG corpus (profile "rag"): `make rag` = docker compose --profile rag run --rm --build rag-ingest
+#   fetches the licence-checked reference sources, chunks and embeds them (nomic-embed-text through
+#   an Ollama on the host) and stores them in pgvector inside the same PostgreSQL as the API.
 
 x-app: &app
   build: ./src/api-service
@@ -27,7 +30,7 @@ x-data-env: &data-env
 
 services:
   db:
-    image: postgres:17-bookworm
+    image: pgvector/pgvector:pg17  # PostgreSQL 17 with the pgvector extension (vector database)
     environment:
       POSTGRES_USER: healthops
       POSTGRES_PASSWORD: local-only-password
@@ -64,7 +67,7 @@ services:
 
   # Separate ephemeral database: integration tests cannot erase the demo database.
   test-db:
-    image: postgres:17-bookworm
+    image: pgvector/pgvector:pg17  # PostgreSQL 17 with the pgvector extension (vector database)
     profiles: ["test"]
     environment:
       POSTGRES_USER: healthops
@@ -83,13 +86,40 @@ services:
     profiles: ["test"]
     environment:
       HEALTHOPS_TEST_DATABASE_URL: postgresql+psycopg://healthops:test-only-password@test-db:5432/healthops_test
+      HEALTHOPS_KNOWLEDGE_DIR: /knowledge
     command: ["pytest", "-q", "-p", "no:cacheprovider", "tests"]
-    # Contract tests compare against the iOS fixtures of the frontend-app service.
+    # Contract tests compare against the iOS fixtures of the frontend-app service; knowledge
+    # tests read the corpus manifest and the project's own notes from the repository root.
     volumes:
       - ./src/frontend-app:/frontend-app:ro
+      - ./knowledge:/knowledge:ro
     depends_on:
       test-db:
         condition: service_healthy
+
+  # ---------------------------------------------------------------------------------------
+  # RAG pipeline (one-shot): collect sources -> chunk -> embed -> pgvector. Same image as the API,
+  # so the chunker and the store are exactly what the assistant's lookup_reference tool uses.
+  rag-ingest:
+    <<: *app
+    profiles: ["rag"]
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"  # downloaded texts stay editable on the host
+    environment:
+      HEALTHOPS_DATABASE_URL: postgresql+psycopg://healthops:local-only-password@db:5432/healthops
+      HEALTHOPS_ENVIRONMENT: local
+      HEALTHOPS_KNOWLEDGE_DIR: /knowledge
+      HEALTHOPS_KNOWLEDGE_RAW_DIR: /knowledge-raw/raw
+      # Embeddings: nomic-embed-text on an Ollama running on the host (ollama pull nomic-embed-text).
+      HEALTHOPS_ASSISTANT_MODEL_BASE_URL: ${KNOWLEDGE_EMBEDDING_BASE_URL:-http://host.docker.internal:11434}
+    volumes:
+      - ./knowledge:/knowledge:ro                       # manifest + the project's own notes (Git)
+      - ./src/api-service/.local/knowledge:/knowledge-raw  # third-party texts (never committed)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["sh", "-c", "python scripts/knowledge/fetch_sources.py && python scripts/knowledge/ingest.py"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
   # ---------------------------------------------------------------------------------------
   # Data pipeline: synthea-generator -> data-collector -> data-processor -> data-synthesizer.
