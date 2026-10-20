@@ -151,8 +151,8 @@ the Mac and on the L4 VM. Why pgvector and not a separate vector database: the c
 container less to secure and back up, and migrations and the Docker test suite cover the
 vector table like any other table.
 
-Screenshots of the running cloud instance (VM status, the four containers, the L4 with the
-model loaded, HTTPS health checks) are in [docs/screenshots/](docs/screenshots/README.md).
+Screenshots of the running local stack, the `make rag` run and the API documentation page are
+in [docs/screenshots/](docs/screenshots/README.md).
 
 ## Quick start (Mac/Linux)
 
