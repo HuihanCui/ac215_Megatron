@@ -151,6 +151,9 @@ the Mac and on the L4 VM. Why pgvector and not a separate vector database: the c
 container less to secure and back up, and migrations and the Docker test suite cover the
 vector table like any other table.
 
+Screenshots of the running cloud instance (VM status, the four containers, the L4 with the
+model loaded, HTTPS health checks) are in [docs/screenshots/](docs/screenshots/README.md).
+
 ## Quick start (Mac/Linux)
 
 Prerequisites: Docker Engine/Desktop with Compose, `uv`, and Python 3.12 (uv can install it).
