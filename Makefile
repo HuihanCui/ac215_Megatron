@@ -1,8 +1,12 @@
-# HealthOps data pipeline shortcuts. Run from the repository root.
-#   make run        whole data pipeline in containers (raw -> canonical -> synthetic)
+# HealthOps shortcuts. Run from the repository root. One command per pipeline:
+#   make run        data pipeline in containers (raw -> canonical -> synthetic)
+#   make rag        RAG corpus: fetch sources, chunk, embed (host Ollama) and store in pgvector
+#   make app        application: PostgreSQL, migrations and the API on 127.0.0.1:8000
+# First-time setup on a new machine, all three in order:
+#   make all        dvc-pull -> run -> rag -> app
+# Data versioning:
 #   make dvc-track  version every built dataset with DVC and push it to the DVC remote
 #   make dvc-pull   fetch the datasets that the committed .dvc pointers describe
-#   make rag        RAG corpus: fetch sources, chunk, embed (host Ollama) and store in pgvector
 
 # The commit (with -dirty when there are uncommitted changes) is written into every manifest.
 GIT_COMMIT := $(shell git describe --always --dirty 2>/dev/null || echo unknown)
@@ -11,7 +15,7 @@ HOST_GID := $(shell id -g)
 export GIT_COMMIT HOST_UID HOST_GID
 DVC ?= uvx --from dvc==3.67.1 dvc
 
-.PHONY: run data rag dvc-track dvc-pull
+.PHONY: run data rag app all dvc-track dvc-pull
 
 run: data
 
@@ -21,6 +25,24 @@ data:
 rag:
 	mkdir -p src/api-service/.local/knowledge/raw
 	docker compose --profile rag run --rm --build rag-ingest
+
+app:
+	docker compose up -d --build api
+	@for i in $$(seq 60); do \
+	  curl -fsS http://127.0.0.1:8000/health/ready >/dev/null 2>&1 && \
+	    { echo "API ready: http://127.0.0.1:8000/docs"; exit 0; }; \
+	  sleep 2; \
+	done; echo "API not ready after 120 s; see: docker compose logs api"; exit 1
+
+# Committed data versions are pulled, never rebuilt under the same names (the run refuses it).
+all:
+	@$(MAKE) --no-print-directory dvc-pull || { \
+	  echo "make all needs the committed data versions: put a copy of healthops-dvc-store next to"; \
+	  echo "the repository (see data/README.md), or build new versions with new names in .env"; \
+	  echo "and make run, then run make rag and make app."; exit 1; }
+	$(MAKE) --no-print-directory run
+	$(MAKE) --no-print-directory rag
+	$(MAKE) --no-print-directory app
 
 dvc-track:
 	DVC="$(DVC)" ./scripts/dvc_track.sh

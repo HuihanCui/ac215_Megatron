@@ -9,7 +9,7 @@ Harvard APCOMP215 Course Project
 | 1. Setup documentation | "Quick start" and "Reproducing this project" below; [data/README.md](data/README.md); [src/frontend-app/HealthOpsUploader/README.md](src/frontend-app/HealthOpsUploader/README.md) |
 | 2. Dockerfiles and build instructions | `src/<service>/Dockerfile` for api-service, synthea-generator, data-collector, data-processor, data-synthesizer; build through [docker-compose.yml](docker-compose.yml) |
 | 2. `pyproject.toml` (uv) per container | `src/<service>/pyproject.toml` + `uv.lock` in each of the five service folders |
-| 2. Compose and one-command run | [docker-compose.yml](docker-compose.yml), [Makefile](Makefile): `make run` (data pipeline), `make rag` (RAG ingest), `docker compose up -d --build api` (application) |
+| 2. Compose and one-command run | [docker-compose.yml](docker-compose.yml), [Makefile](Makefile): `make all` (first-time setup, all three pipelines in order); one command per pipeline: `make run` (data), `make rag` (RAG ingest), `make app` (application). See "Running the system" below |
 | 2. Pipeline documentation and exact run instructions | "Data pipeline and versioning" below, [data/README.md](data/README.md), the README in each `src/<service>/` |
 | 2. Data/version tracking | DVC pointers and manifests under [data/](data/README.md) (`raw-v1`, `canonical-v0.1`, `synthetic-v0.1`); every container logs its input and output versions |
 | 2. Evidence the pipeline works end to end (logs + sample input → output) | [docs/evidence/](docs/evidence/README.md): one row per container with its run log and a sample input → output artifact (API upload, replay and the three tools; RAG ingest; container test suite; data pipeline run logs and one synthetic user's rows from true daily state to device observations) |
@@ -86,6 +86,57 @@ Google Health connector, which was verified once against the real service.
 
 Start with the [API contract](docs/api-contract.md) and
 [architecture and repository boundaries](docs/architecture.md).
+
+## Running the system: three pipelines, one command each
+
+HealthOps has three containerized pipelines with different lifecycles. Each runs with one
+command from the repository root, and `make all` runs all three in order for a first-time setup.
+
+| Pipeline | Command | What it runs | When to run it |
+|---|---|---|---|
+| Data | `make run` | synthea-generator → data-collector → data-processor → data-synthesizer: versioned raw, canonical and synthetic datasets with manifests | Only when the data or `configs/` change, under new version names in `.env`. On the committed versions it only checks their hashes and exits ("already built") |
+| RAG | `make rag` | Fetch and verify the sources in `knowledge/sources.yaml`, chunk, embed with `nomic-embed-text`, store in pgvector | When `knowledge/sources.yaml` or `knowledge/own/` change; re-ingesting replaces each source's rows |
+| Application | `make app` | PostgreSQL (pgvector), Alembic migrations and the API on `127.0.0.1:8000`; waits until `/health/ready` answers | Every time the system is used |
+
+At run time only `make app` is needed. Data versions are immutable: they are pulled with DVC and
+never regenerated under the same name, and the RAG vectors persist in the database volume
+between restarts.
+
+### First-time setup (one command)
+
+Prerequisites:
+
+- Docker with Compose v2, `make`, `curl` and [uv](https://docs.astral.sh/uv/) (DVC runs through
+  `uvx`; nothing else to install).
+- [Ollama](https://ollama.com) on the host with `nomic-embed-text` (`ollama pull nomic-embed-text`,
+  for RAG). Building new data versions also needs `qwen3:4b`. On Linux and WSL the containers reach
+  Ollama at `host.docker.internal:11434`, so Ollama must listen there (`OLLAMA_HOST=0.0.0.0`, or
+  run Ollama in Docker with `-p 11434:11434`).
+- A copy of the DVC store `healthops-dvc-store/` next to the repository folder (see
+  [data/README.md](data/README.md)).
+- About 2 GB of free disk plus the Docker images.
+
+```bash
+cp .env.example .env    # once: data versions and optional local settings
+make all
+```
+
+`make all` runs four steps and stops at the first failure:
+
+1. `make dvc-pull`: restores `raw-v1`, `canonical-v0.1` and `synthetic-v0.1` from the DVC store,
+   checked against the hashes committed in Git. Committed versions are pulled, not rebuilt: a
+   rebuild under the same names is refused, and the LLM-written context would differ.
+2. `make run`: each data container logs its input and output versions and the Git commit, finds
+   its version already built and exits with code 0 (seconds).
+3. `make rag`: downloads only missing sources, checks each against its sha256, and ingests
+   12 sources (570 chunks) into pgvector.
+4. `make app`: starts the API and prints `API ready: http://127.0.0.1:8000/docs`.
+
+Afterwards, day to day: `make app` to start, `docker compose stop` to stop (data and vectors
+stay). Asking the assistant (`POST /v1/assistant/ask`) also needs Ollama with `qwen3:8b` and the
+assistant settings described under "Reproducing this project"; without them the API runs and
+that endpoint answers 503. To build new data versions instead of pulling them, set new names in
+`.env`, run `make run` with Ollama serving `qwen3:4b`, then `make dvc-track` (see below).
 
 ## Data pipeline and versioning
 
