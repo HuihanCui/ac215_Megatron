@@ -15,12 +15,17 @@ HOST_GID := $(shell id -g)
 export GIT_COMMIT HOST_UID HOST_GID
 DVC ?= uvx --from dvc==3.67.1 dvc
 
-.PHONY: run data rag app all dvc-track dvc-pull
+.PHONY: run data rag app all dvc-track dvc-pull synthetic-import
 
 run: data
 
 data:
 	docker compose --profile data up --build --attach-dependencies data-synthesizer
+
+# Requires the versioned synthetic parquet files (see docs/synthetic-import.md).
+synthetic-import:
+	mkdir -p src/api-service/.local/synthetic-import
+	docker compose --profile synthetic run --rm --build synthetic-import
 
 rag:
 	mkdir -p src/api-service/.local/knowledge/raw

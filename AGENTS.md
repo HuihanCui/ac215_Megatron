@@ -47,3 +47,14 @@
   `src/deployment/scripts/vm.sh` refuses billable actions without `--yes`; never pass it on the user's behalf.
 - Cloud files: `src/deployment/`; the filled `.env.cloud` and `.local/cloud/` never enter Git.
 - Assistant evaluation (`src/api-service/scripts/eval_assistant.py`) runs only against synthetic users; raw outputs stay in `src/api-service/.local/eval/`. Report model results as observed; never weaken tests to pass.
+
+## Teaching and implementation handoff
+
+- For every implementation change and its verification, explain the important concrete code
+  so the user can present the project and code to instructors. Explain the problem, real
+  file/function, key mechanism, input/output, and why the change is needed.
+- Include concrete synthetic examples when useful, especially account identity, record flow,
+  failure/retry behavior, and test isolation. Distinguish illustrative fixtures from observed runs.
+- Explain each meaningful test's setup, action, assertions, result, and limits rather than only
+  reporting a pass count. Maintain the detailed Chinese lesson in ignored `docs/learning/`
+  and give a focused code-grounded walkthrough in the handoff.

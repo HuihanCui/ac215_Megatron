@@ -9,6 +9,14 @@ library (RAG) supplies quoted public guidance. A data pipeline maps real Apple W
 datasets to one canonical schema and generates a versioned synthetic cohort calibrated on them.
 Milestone 2 runs locally with Docker Compose; all committed sample data is synthetic or public.
 
+## Milestone 3 changes
+
+Step 1 connects the versioned synthetic cohort to the local application's observations and
+authenticated tools. `make synthetic-import` imports one user per cohort, creates separate
+synthetic accounts, and supports replay without duplicate observations. Preview, credentials,
+historical-date queries and HTTP verification: [synthetic import](docs/synthetic-import.md).
+Cloud migration, a new model evaluation set and fine-tuning are not part of this increment.
+
 ## Milestone 2 deliverables, where to find each one
 
 | Deliverable (course page) | Where it is in this repository |
@@ -57,12 +65,12 @@ ollama pull qwen3:8b            # the assistant (needed to ask questions)
 ollama pull qwen3:4b            # only to build new data versions
 ```
 
-**3. Get the code and the data store.** Clone the `milestone2` branch and put the DVC store
+**3. Get the code and the data store.** Clone the `milestone3` branch and put the DVC store
 `healthops-dvc-store/` (shared by the team as a copy; the data never goes into Git) next to the
 repository folder:
 
 ```bash
-git clone -b milestone2 https://github.com/HuihanCui/ac215_Megatron.git
+git clone -b milestone3 https://github.com/HuihanCui/ac215_Megatron.git
 tar -xf healthops-dvc-store.tar -C .     # or copy the folder: ./healthops-dvc-store beside ./ac215_Megatron
 cd ac215_Megatron
 ```

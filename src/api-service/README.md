@@ -15,3 +15,9 @@ tools, the single-turn assistant and the Google Health connector. Runs on port 8
 From the repository root: `docker compose up -d --build api` (database, migration, API).
 Host commands run in this folder, e.g. `uv run pytest -q`. Contracts and run instructions are
 in the root `README.md` and `docs/api-contract.md`.
+
+The optional `synthetic` extra adds the operator cohort importer (`healthops.synthetic_import`)
+and its parquet dependencies. Run `make synthetic-import` from the root or preview with
+`uv run --extra synthetic python -m healthops.synthetic_import --help` in this folder.
+See [synthetic import](../../docs/synthetic-import.md) for dry-run, identity mapping, replay,
+local credentials and authenticated HTTP verification. API-only images omit the extra.
