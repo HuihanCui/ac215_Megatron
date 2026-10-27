@@ -21,3 +21,7 @@ and its parquet dependencies. Run `make synthetic-import` from the root or previ
 `uv run --extra synthetic python -m healthops.synthetic_import --help` in this folder.
 See [synthetic import](../../docs/synthetic-import.md) for dry-run, identity mapping, replay,
 local credentials and authenticated HTTP verification. API-only images omit the extra.
+
+For the three-account diagnostic evaluation snapshot and deterministic gold preparation, see
+[cohort baseline preparation](../../docs/cohort-baseline.md). Model evaluation has not run as
+part of this preparation step.
