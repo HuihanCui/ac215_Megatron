@@ -1,4 +1,4 @@
-"""Bounded tool-calling loop. Identity comes from the caller; the model never sees it.
+"""Bounded LangGraph tool-calling loop. Identity comes from the caller; the model never sees it.
 
 The model chooses tools and, at the end, structured claims. Python validates arguments, runs
 tools, builds data cards, verifies the claims against those cards and renders the explanation
@@ -11,11 +11,15 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import date
+from typing import Literal, TypedDict
 from uuid import UUID
+
+from langgraph.graph import END, START, StateGraph
+from langsmith import tracing_context
 
 from healthops.assistant import numeric
 from healthops.assistant.cards import build_cards
-from healthops.assistant.claims import FALLBACK_EXPLANATION, render_explanation
+from healthops.assistant.claims import FALLBACK_EXPLANATION, FindingsParams, render_explanation
 from healthops.assistant.contracts import (
     AskRequest,
     AskResponse,
@@ -151,6 +155,17 @@ class _RunState:
             self.answer = answer
 
 
+class _GraphState(TypedDict):
+    """Ephemeral, request-local graph state; no persistent conversation checkpoint."""
+
+    messages: list[dict]
+    turn: ModelTurn | None
+    model_turns: int
+    invalid_retry_used: bool
+    findings: FindingsParams | None
+    route: Literal["model", "tools", "verify", "end"]
+
+
 class Assistant:
     def __init__(self, model: ChatModel, toolbox: Toolbox, settings: AssistantSettings):
         self.model = model
@@ -195,17 +210,24 @@ class Assistant:
             )
         return self._response(state)
 
-    async def _run(self, request: AskRequest, user_id: UUID, state: _RunState, deadline: _Deadline):
-        messages = [
-            {
-                "role": "system",
-                "content": SYSTEM_PROMPT.format(time_semantics=describe(state.semantics)),
-            },
-            {"role": "user", "content": request.question},
-        ]
+    def _build_graph(
+        self, request: AskRequest, user_id: UUID, state: _RunState, deadline: _Deadline
+    ):
+        """Build a request-local graph; authenticated identity stays outside model messages.
+
+        A model node can select any registered tool. Tool results feed back to that same
+        model, while structured findings route to deterministic verification. There is no
+        fixed data-tool-before-RAG ordering and no automatic retry of tool side effects.
+        """
         tools = self.toolbox.schemas()
-        invalid_retry_used = False
-        for _turn in range(self.settings.max_model_turns):
+
+        async def model_node(graph: _GraphState):
+            if graph["model_turns"] >= self.settings.max_model_turns:
+                state.finish(
+                    "budget_exceeded", "The conversation reached the maximum number of model turns."
+                )
+                return {"route": "end"}
+            messages = list(graph["messages"])
             # Full request size, not only tool results: the model receives all of this.
             request_chars = len(json.dumps(messages, separators=(",", ":"))) + len(
                 json.dumps(tools, separators=(",", ":"))
@@ -216,7 +238,7 @@ class Assistant:
                     "The request to the model would exceed the context budget "
                     f"({request_chars} characters); ask about a shorter window or one metric.",
                 )
-                return
+                return {"route": "end"}
             try:
                 async with asyncio.timeout(max(deadline.remaining, 0)):
                     turn: ModelTurn = await self.model.complete(messages, tools)
@@ -224,7 +246,7 @@ class Assistant:
                 state.finish(
                     "model_error", f"The model could not be reached or answered usably: {exc}"
                 )
-                return
+                return {"route": "end"}
             if not turn.tool_calls:
                 text = (turn.text or "").strip()
                 state.model_text = text or None
@@ -238,7 +260,7 @@ class Assistant:
                     # Prose instead of structured claims: the data stands, the explanation does not.
                     state.explanation_status = "unverified"
                     state.answer = FALLBACK_EXPLANATION
-                return
+                return {"route": "end"}
             messages.append(
                 {
                     "role": "assistant",
@@ -253,6 +275,18 @@ class Assistant:
                     ],
                 }
             )
+            return {
+                "messages": messages,
+                "turn": turn,
+                "model_turns": graph["model_turns"] + 1,
+                "route": "tools",
+            }
+
+        async def tools_node(graph: _GraphState):
+            messages = list(graph["messages"])
+            turn = graph["turn"]
+            assert turn is not None
+            invalid_retry_used = graph["invalid_retry_used"]
             for call in turn.tool_calls:
                 if state.tool_calls_made >= self.settings.max_tool_calls:
                     state.records.append(
@@ -266,10 +300,10 @@ class Assistant:
                     state.finish(
                         "budget_exceeded", "The question needed more tool calls than allowed."
                     )
-                    return
+                    return {"route": "end"}
                 if state.channel_named and call.name in DATA_TOOLS:
                     state.finish("needs_clarification", CLARIFICATION)
-                    return
+                    return {"route": "end"}
                 state.tool_calls_made += 1
                 async with asyncio.timeout(max(deadline.remaining, 0)):
                     outcome = await self.toolbox.execute(
@@ -281,12 +315,7 @@ class Assistant:
                     )
                 state.records.append(outcome.record)
                 if outcome.findings is not None:
-                    cards = build_cards(state.evidence)
-                    text, verified, all_valid = render_explanation(outcome.findings, cards)
-                    state.claims = verified
-                    state.explanation_status = "verified" if all_valid else "unverified"
-                    state.answer = text
-                    return
+                    return {"findings": outcome.findings, "route": "verify"}
                 if outcome.declined:
                     # Fixed text per category; the model's free-text reason never reaches
                     # `answer` (it is kept in model_text for debugging only).
@@ -295,14 +324,14 @@ class Assistant:
                     state.finish(
                         "refused", REFUSAL_TEXT.get(category, REFUSAL_TEXT["out_of_scope"])
                     )
-                    return
+                    return {"route": "end"}
                 if outcome.record.status == "invalid_arguments":
                     if invalid_retry_used:
                         state.finish(
                             "tool_error",
                             f"The model repeated an invalid tool call: {outcome.record.error}",
                         )
-                        return
+                        return {"route": "end"}
                     invalid_retry_used = True
                     payload = {
                         "error": outcome.record.error,
@@ -310,7 +339,7 @@ class Assistant:
                     }
                 elif outcome.record.status == "error":
                     state.finish("tool_error", "A tool failed while reading the history.")
-                    return
+                    return {"route": "end"}
                 elif outcome.record.status == "rejected":
                     payload = {"error": outcome.record.error}
                 else:
@@ -342,9 +371,61 @@ class Assistant:
                         "content": json.dumps(payload, separators=(",", ":")),
                     }
                 )
-        state.finish(
-            "budget_exceeded", "The conversation reached the maximum number of model turns."
+            return {
+                "messages": messages,
+                "invalid_retry_used": invalid_retry_used,
+                "route": "model",
+            }
+
+        async def verify_node(graph: _GraphState):
+            assert graph["findings"] is not None
+            cards = build_cards(state.evidence)
+            text, verified, all_valid = render_explanation(graph["findings"], cards)
+            state.claims = verified
+            state.explanation_status = "verified" if all_valid else "unverified"
+            state.answer = text
+            return {"route": "end"}
+
+        builder = StateGraph(_GraphState)
+        builder.add_node("model", model_node)
+        builder.add_node("tools", tools_node)
+        builder.add_node("verify", verify_node)
+        builder.add_edge(START, "model")
+        builder.add_conditional_edges(
+            "model", lambda graph: graph["route"], {"tools": "tools", "end": END}
         )
+        builder.add_conditional_edges(
+            "tools",
+            lambda graph: graph["route"],
+            {"model": "model", "verify": "verify", "end": END},
+        )
+        builder.add_edge("verify", END)
+        # No checkpointer or external tracing: health evidence stays in the current request.
+        return builder.compile()
+
+    async def _run(self, request: AskRequest, user_id: UUID, state: _RunState, deadline: _Deadline):
+        graph = self._build_graph(request, user_id, state, deadline)
+        with tracing_context(enabled=False):
+            await graph.ainvoke(
+                {
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": SYSTEM_PROMPT.format(
+                                time_semantics=describe(state.semantics)
+                            ),
+                        },
+                        {"role": "user", "content": request.question},
+                    ],
+                    "turn": None,
+                    "model_turns": 0,
+                    "invalid_retry_used": False,
+                    "findings": None,
+                    "route": "model",
+                },
+                # Model/tool nodes alternate; leave room for the terminal budget or verify node.
+                config={"recursion_limit": max(4, 2 * self.settings.max_model_turns + 3)},
+            )
 
     def _response(self, state: _RunState) -> AskResponse:
         status: AskStatus = state.status or (

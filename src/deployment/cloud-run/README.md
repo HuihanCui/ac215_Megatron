@@ -1,0 +1,194 @@
+# Cloud Run API with a separate synthetic Cloud SQL database
+
+The development backend is deployed in GCP `us-east4`. This environment contains only
+three synthetic accounts; the previous VM's personal-history database was not copied or queried.
+See [deployment evidence](../../../docs/evidence/cloud-run-synthetic.md) for observed checks and limits.
+
+## Architecture
+
+```text
+Authorized operator / client
+  -> HTTPS + Cloud Run IAM identity + application account token
+  -> Cloud Run CPU API (healthops-ms3-api)
+       -> private TLS -> Cloud SQL PostgreSQL 17 + pgvector
+       -> private HTTP -> Ollama on a dedicated L4 GPU VM
+```
+
+Cloud Run executes the existing FastAPI application, including tools and the assistant loop.
+Cloud SQL is a separate managed database service, not a database inside Cloud Run. The model VM
+stores model weights; health observations and reference chunks live in Cloud SQL. The application
+and database are independently available when the model VM is stopped, but assistant requests
+cannot complete inference then. Readiness checks the database, not model availability.
+
+Provisioned resources:
+
+| Resource | Configuration |
+| --- | --- |
+| Project | `ac215-project-509705` |
+| API | `healthops-ms3-api`, `us-east4`, 1 CPU / 1 GiB, min 0 / max 1, concurrency 4 |
+| Database instance | `healthops-ms3-synthetic`, PostgreSQL 17 Enterprise, `db-g1-small`, single zone, 10 GB SSD |
+| Database | `healthops_synthetic`, private IP only, TLS required by client URL |
+| Model VM | `healthops-ms3-model`, `us-east4-c`, `g2-standard-4`, one NVIDIA L4, 100 GB boot disk |
+| Model endpoint | `10.150.0.3:11434`, bound only to the VM private interface |
+| VPC | `healthops-net`; Cloud Run subnet `healthops-run` (`10.20.0.0/26`) |
+| Private service access | `healthops-sql-range`, Service Networking peering |
+| Registry | `us-east4-docker.pkg.dev/ac215-project-509705/healthops` |
+| Runtime identity | `healthops-run`; secret access on its database secret only |
+| Build identity | `healthops-build`; registry writer, build-source reader, log writer |
+| Secret | `healthops-ms3-database-url`, pinned version `1` |
+
+The old `healthops-gpu` in `us-east4-a` could not start because that zone lacked L4 capacity.
+It remains stopped. The new VM uses a clean Deep Learning VM image, not a copy of the old disk.
+Both the new and old disks remain billable while their VMs are stopped. The new VM has a two-hour
+maximum run duration with termination action STOP. Starting it again can still fail due to capacity.
+Cloud SQL continues running and billing independently; API scale-to-zero is not a total cost cap.
+
+## Build and redeploy
+
+`cloudbuild.yaml` builds from the API service directory, publishes the image and writes Cloud Logging
+logs. `.gcloudignore` excludes `.local`, `.env`, virtual environments and caches from the source upload.
+The runtime image is unchanged; deployment scripts do not change assistant behavior.
+
+```bash
+gcloud builds submit src/api-service \
+  --config=src/deployment/cloud-run/cloudbuild.yaml \
+  --substitutions=_IMAGE=us-east4-docker.pkg.dev/ac215-project-509705/healthops/api:YOUR_VERSION \
+  --service-account=projects/ac215-project-509705/serviceAccounts/healthops-build@ac215-project-509705.iam.gserviceaccount.com \
+  --project=ac215-project-509705
+```
+
+Copy `config.example.json` to ignored `.local/cloud/run.json` and configure the actual resource
+names, private model address and immutable image digest returned by Cloud Build. Do not put a DB URL
+or password in this JSON. Render first, then apply:
+
+```bash
+python3 src/deployment/cloud-run/deploy.py --config .local/cloud/run.json
+python3 src/deployment/cloud-run/deploy.py --config .local/cloud/run.json --apply
+```
+
+The API listens on port 8000. Direct VPC egress reaches the private database and model. The
+`healthops-run-model` firewall rule allows port 11434 from the Cloud Run network tag only.
+The bootstrap script installs Docker on a driver-ready VM; `compose.model.yml` requires
+`MODEL_PRIVATE_IP`. Run it only on the dedicated model VM, not against the old personal stack.
+
+Database initialization used the existing Alembic migrations through an IAP SSH tunnel. The
+`healthops_migrator` operator role owns the schema. The separate `healthops_api` runtime role has
+CONNECT, schema USAGE and table SELECT/INSERT/UPDATE/DELETE, plus sequence privileges and matching
+default privileges. It has no superuser, role-creation or database-creation privileges. Credentials
+were generated randomly and kept in mode-0600 ignored local files; no service-account key was made.
+Provisioning and initial role grants were operator actions, not an automated ML pipeline.
+
+## Synthetic import and replay
+
+The original local importer remains local-only. `seed_synthetic.py` is an explicit cloud operator
+path: checksum/provenance validation -> account creation -> authenticated HTTP ingestion in batches
+of at most 500. It reuses `prepare()` and `provision()` from `healthops.synthetic_import`.
+It refuses a DB name other than `healthops_synthetic`, a different tunnel address/port, non-TLS
+connections, untrusted API URLs, and databases containing identities outside the selected cohort.
+Credentials and reports belong in ignored `.local/`, never Git.
+
+Prerequisites: the API service Python environment with the `synthetic` extra; restored DVC dataset;
+Google identity with Cloud Run invocation rights; a mode-0600 migration URL file targeting the
+following tunnel. Keep this command running in a separate terminal:
+
+```bash
+gcloud compute ssh healthops-ms3-model --zone=us-east4-c \
+  --project=ac215-project-509705 --tunnel-through-iap -- \
+  -N -L 127.0.0.1:15433:10.51.0.3:5432 -o ExitOnForwardFailure=yes
+```
+
+The URL file uses PostgreSQL/psycopg, `127.0.0.1:15433`, database `healthops_synthetic` and
+`?sslmode=require`. `PGGSSENCMODE=disable` avoids an observed local GSS negotiation delay while
+retaining TLS. Run from the repo root; omit `--apply` for source validation without DB/API writes:
+
+```bash
+PGGSSENCMODE=disable PYTHONPATH=src/api-service \
+  src/api-service/.venv/bin/python src/deployment/cloud-run/seed_synthetic.py \
+  --dataset data/synthetic/synthetic-v0.1 \
+  --manifest data/manifests/synthetic-v0.1.yaml \
+  --database-url-file .local/cloud/ms3/migrator-url \
+  --api-url https://healthops-ms3-api-799925593771.us-east4.run.app \
+  --output-dir .local/cloud/ms3/synthetic --apply
+```
+
+Partial failures preserve completed batches. Fix the cause and rerun with the same source and
+credentials directory: source-record uniqueness produces duplicates instead of extra observations.
+Conflicting payloads fail instead of overwriting. Application tokens expire after seven days;
+renew them with the operator CLI when needed. Reports are not a credential backup.
+
+The licensed reference corpus was separately ingested with the existing knowledge ingestion script
+and the cloud `nomic-embed-text` endpoint. This is reference material, not additional user accounts.
+
+## Access, logs and lifecycle
+
+Service URL: `https://healthops-ms3-api-799925593771.us-east4.run.app`.
+Unauthenticated visitors receive 403. Authorized requests need two separate headers:
+
+- `X-Serverless-Authorization: Bearer <Google identity token>` for Cloud Run IAM.
+- `Authorization: Bearer <synthetic account token>` for HealthOps user identity.
+
+Reviewer identities have not been granted access because their emails are not specified. Grant
+`roles/run.invoker` on this service to the intended reviewer, and share a synthetic account credential
+privately. The existing iOS client does not implement Cloud Run IAM login; changing its base URL
+alone is insufficient. Production user login and token lifecycle remain separate implementation work.
+
+```bash
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="healthops-ms3-api"' \
+  --project=ac215-project-509705 --limit=20
+
+gcloud compute instances stop healthops-ms3-model --zone=us-east4-c --project=ac215-project-509705
+gcloud compute instances start healthops-ms3-model --zone=us-east4-c --project=ac215-project-509705
+```
+
+Stopping the VM does not delete the model disk. To stop Cloud SQL compute when the demo is inactive,
+use `gcloud sql instances patch healthops-ms3-synthetic --activation-policy=NEVER
+--project=ac215-project-509705`; this makes API database operations unavailable and storage charges
+remain. Resume with `--activation-policy=ALWAYS`. Neither shutdown command was run during verification.
+Full deletion is a separate explicit action; the SQL instance has deletion protection.
+
+For production, create a separate project/environment, database, secrets and runtime identity;
+keep synthetic evaluation data separate. Add real user authentication, client integration, account
+lifecycle, backup/restore checks, availability planning, monitoring and load testing. No real records
+were migrated into this development environment. No fine-tuning, Vertex Pipeline or W&B experiment
+was implemented by this deployment.
+
+## Local verification
+
+```bash
+cd src/api-service
+.venv/bin/python -m pytest -q ../../scripts/tests
+```
+
+Tests cover deployment flags, explicit import targets, two independent authentication headers,
+account-separated batches and maximum batch size. They do not prove cloud networking or model
+accuracy; those require the separately recorded live checks.
+
+References: [Cloud SQL creation](https://docs.cloud.google.com/sql/docs/postgres/create-instance),
+[Cloud Run Direct VPC egress](https://docs.cloud.google.com/run/docs/configuring/vpc-direct-vpc).
+
+## Frozen 30+6 cloud evaluation
+
+The LangGraph image was deployed and evaluated on 2026-10-30. See the
+[36-question report](../../../docs/evidence/cloud-langgraph-evaluation.md) for all results,
+comparison limits and failed examples. `evaluate_http.py` checks frozen artifact, prompt and tool
+schema hashes, verifies the three `/v1/me` identities, sends the original questions through HTTP,
+and reuses the original `grade()` function. Raw results remain in ignored local storage.
+
+Relative questions need the original per-account `today`. Use a separate IAM-protected tagged
+revision with no default traffic and `HEALTHOPS_ASSISTANT_ALLOW_TODAY_OVERRIDE=true` for evaluation.
+Keep normal traffic on the date-override-disabled revision, and remove the tag and evaluation
+revision afterwards. Never enable frozen dates on the normal app endpoint just to run the set.
+
+```bash
+PYTHONPATH=src/api-service:src/api-service/scripts \
+  src/api-service/.venv/bin/python src/deployment/cloud-run/evaluate_http.py \
+  --dataset src/api-service/.local/eval/cohort-baseline-v2 \
+  --probes src/api-service/.local/eval/natural-probes-v1.jsonl \
+  --credentials .local/cloud/ms3/synthetic \
+  --output src/api-service/.local/eval/NEW_RUN_DIRECTORY \
+  --url https://YOUR_EVALUATION_TAG_URL.run.app \
+  --revision YOUR_EVALUATION_REVISION
+```
+
+The original local run disabled retrieval; cloud evaluation enables the reference corpus. Results
+must not be presented as an isolated LangGraph improvement or an overall answer-accuracy score.

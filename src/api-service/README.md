@@ -25,3 +25,29 @@ local credentials and authenticated HTTP verification. API-only images omit the 
 For the three-account diagnostic evaluation snapshot and deterministic gold preparation, see
 [cohort baseline preparation](../../docs/cohort-baseline.md). Model evaluation has not run as
 part of this preparation step.
+
+## LangGraph assistant orchestration
+
+`healthops/assistant/orchestrator.py` executes a request-local LangGraph `StateGraph`:
+`model -> tools -> model`, with `state_findings` routed to a separate deterministic `verify`
+node. The same chat model chooses both deterministic tools and `lookup_reference`; RAG is not
+restricted to a fallback after data tools. Registered schemas, authenticated identity injection,
+context/tool/turn budgets, deadlines and claim verification remain authoritative.
+
+Graph state holds messages, the latest model turn, model-turn count, invalid-argument retry state,
+pending findings and the next route. Evidence and response state remain in a request-local
+`_RunState` captured by the graph; this is intentionally not a durable/serializable checkpoint.
+Each request gets its own graph and identity closure. No cross-request memory or automatic
+re-execution of failed tool side effects is enabled. `tracing_context(enabled=False)` prevents
+LangSmith tracing even when the host enables it. LangSmith is a dependency for this control,
+not an external service configured for the application.
+
+A malformed tool call still receives one correction opportunity; timeouts/errors terminate with
+existing response statuses. Cancelling a request releases its concurrency slot. Final user-visible
+sentences still come from verified claim templates. This migration does not implement free-form
+answer rewriting, multi-turn clarification persistence, crash recovery or better model accuracy.
+
+Dependency versions are pinned in `uv.lock`. Regression checks include concurrent account requests,
+cancellation, graph routing, existing tool/claim/timeout tests and the isolated Compose test DB.
+Cloud deployments require a new image and revision; editing this code does not change an already
+running Cloud Run service. See [LangGraph's graph API](https://docs.langchain.com/oss/python/langgraph/graph-api).
