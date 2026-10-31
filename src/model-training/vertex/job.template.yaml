@@ -2,6 +2,7 @@
 # Data: Vertex mounts every bucket the job's service account can read at /gcs/<bucket>, so the
 # container reads DATA_ROOT=/gcs/${BUCKET}/data (plain copies of the versioned folders) and
 # writes its outputs to /gcs/${BUCKET}/training/runs/${JOB_NAME}.
+serviceAccount: ${SERVICE_ACCOUNT}
 workerPoolSpecs:
   - machineSpec:
       machineType: ${MACHINE_TYPE}

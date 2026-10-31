@@ -66,10 +66,12 @@ gsutil -m rsync -r data/synthetic/synthetic-v0.2 gs://ac215-project-509705-healt
 gsutil cp data/manifests/synthetic-v0.2.yaml gs://ac215-project-509705-healthops-data/data/manifests/
 ```
 
-The job runs as the project's default compute service account, which needs read and write on
-the bucket (`roles/storage.objectAdmin`) and, for the submitter, `roles/aiplatform.user`,
-`roles/cloudbuild.builds.editor`, `roles/artifactregistry.writer` and
-`roles/secretmanager.secretAccessor`.
+The job runs as `healthops-vertex-training@<project>.iam.gserviceaccount.com` (override with
+`SERVICE_ACCOUNT`), which needs read and write on the bucket (`roles/storage.objectAdmin`). The
+image is built by `healthops-build@<project>.iam.gserviceaccount.com` (override or empty
+`BUILD_SERVICE_ACCOUNT` for the Cloud Build default), which needs Artifact Registry writer and
+log writer. The submitter needs `roles/iam.serviceAccountUser` on both accounts,
+`roles/aiplatform.user`, `roles/cloudbuild.builds.editor` and `roles/secretmanager.secretAccessor`.
 
 Runs, cheapest first:
 

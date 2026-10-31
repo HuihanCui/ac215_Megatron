@@ -28,6 +28,11 @@ MODELS="${MODELS:-lightgbm,transformer,diffusion}"
 USERS="${USERS:-0}"
 SMOKE="${SMOKE:-false}"
 MACHINE_TYPE="${MACHINE_TYPE:-n1-highcpu-16}"
+# The job runs as this service account: it must read and write the bucket, and the submitter
+# needs roles/iam.serviceAccountUser on it. The build identity needs Artifact Registry writer
+# and log writer; leave it empty to use the project's Cloud Build default.
+SERVICE_ACCOUNT="${SERVICE_ACCOUNT:-healthops-vertex-training@${PROJECT}.iam.gserviceaccount.com}"
+BUILD_SERVICE_ACCOUNT="${BUILD_SERVICE_ACCOUNT:-healthops-build@${PROJECT}.iam.gserviceaccount.com}"
 WANDB_PROJECT="${WANDB_PROJECT:-healthops-m3}"
 WANDB_ENTITY="${WANDB_ENTITY:-}"
 WANDB_SECRET="${WANDB_SECRET:-wandb-api-key}"
@@ -39,6 +44,7 @@ IMAGE="${IMAGE:-${REGION}-docker.pkg.dev/${PROJECT}/${REPOSITORY}/model-training
 echo "project=$PROJECT region=$REGION bucket=$BUCKET"
 echo "job=$JOB_NAME image=$IMAGE"
 echo "version=$DATA_VERSION models=$MODELS users=$USERS smoke=$SMOKE machine=$MACHINE_TYPE"
+echo "job account=$SERVICE_ACCOUNT build account=${BUILD_SERVICE_ACCOUNT:-default}"
 gcloud config set project "$PROJECT" >/dev/null
 
 # Refuse to start a billable job when the data is not where the container will look for it.
@@ -60,13 +66,17 @@ fi
 # Build once per commit; a rebuild of an existing tag is skipped.
 if ! gcloud artifacts docker images describe "$IMAGE" >/dev/null 2>&1; then
   echo "building $IMAGE with Cloud Build"
-  gcloud builds submit "$ROOT/src/model-training" --tag "$IMAGE" --quiet
+  BUILD_ARGS=(--config "$ROOT/src/model-training/vertex/cloudbuild.yaml" --substitutions "_IMAGE=$IMAGE" --quiet)
+  if [ -n "$BUILD_SERVICE_ACCOUNT" ]; then
+    BUILD_ARGS+=(--service-account "projects/${PROJECT}/serviceAccounts/${BUILD_SERVICE_ACCOUNT}")
+  fi
+  gcloud builds submit "$ROOT/src/model-training" "${BUILD_ARGS[@]}"
 else
   echo "image exists, skipping build"
 fi
 
 SPEC="$(mktemp)"
-export BUCKET DATA_VERSION MODELS USERS SMOKE JOB_NAME IMAGE GIT_COMMIT MACHINE_TYPE \
+export BUCKET DATA_VERSION MODELS USERS SMOKE JOB_NAME IMAGE GIT_COMMIT MACHINE_TYPE SERVICE_ACCOUNT \
   WANDB_PROJECT WANDB_ENTITY WANDB_API_KEY WANDB_DIR
 # Fill the template from the environment (python3 ships with gcloud; envsubst does not everywhere).
 python3 - "$ROOT/src/model-training/vertex/job.template.yaml" > "$SPEC" <<'PY'
