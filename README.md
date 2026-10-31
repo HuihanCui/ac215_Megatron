@@ -278,6 +278,7 @@ src/
   data-collector/       Real dataset download and checksum verification (raw data version)
   data-processor/       Raw -> canonical parquet
   data-synthesizer/     Canonical -> hybrid synthetic cohort
+  model-training/       Cross-device reconciliation models (LightGBM, Transformer, Diffusion), W&B, same image for Vertex AI
   deployment/           Optional single-GPU VM files (not needed for Milestone 2)
 configs/                Synthetic generator configuration
 data/                   README, manifests and DVC pointers; dataset contents live in DVC
@@ -285,11 +286,11 @@ knowledge/              RAG source manifest (licences, sha256) and the project's
 docs/                   API contract, architecture, runtime diagram, evidence, screenshots, mock-up, RAG example
 scripts/                Publication check and DVC tracking helper
 docker-compose.yml      Application, tests, RAG ingest (profile rag), data pipeline (profile data)
-Makefile                make all / run / rag / app / dvc-track / dvc-pull
+Makefile                make all / run / rag / app / train-smoke / train / dvc-track / dvc-pull
 ```
 
 Each `src/<service>/` follows the course template: `Dockerfile`, `pyproject.toml` + `uv.lock`,
 `README.md`, source and `tests/` (the iOS app is built with Xcode, not a container). Template
-folders without code (mcp-service, model-training, ml-workflow, model-deploy) are not created.
+folders without code (mcp-service, ml-workflow, model-deploy) are not created.
 Public files are English; run `python3 scripts/check_public_content.py` before committing, and
 never commit `.env`, `.local/` or credentials.

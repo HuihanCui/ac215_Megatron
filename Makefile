@@ -2,6 +2,8 @@
 #   make run        data pipeline in containers (raw -> canonical -> synthetic)
 #   make rag        RAG corpus: fetch sources, chunk, embed (host Ollama) and store in pgvector
 #   make app        application: PostgreSQL, migrations and the API on 127.0.0.1:8000
+#   make train-smoke  reconciliation models on 20 synthetic users (local check before Vertex AI)
+#   make train      the same on the whole synthetic version
 # First-time setup on a new machine, all three in order:
 #   make all        dvc-pull -> run -> rag -> app
 # Data versioning:
@@ -15,7 +17,7 @@ HOST_GID := $(shell id -g)
 export GIT_COMMIT HOST_UID HOST_GID
 DVC ?= uvx --from "dvc[gs]==3.67.1" dvc
 
-.PHONY: run data rag app all dvc-track dvc-pull synthetic-import
+.PHONY: run data rag app all dvc-track dvc-pull synthetic-import train-smoke train
 
 run: data
 
@@ -26,6 +28,14 @@ data:
 synthetic-import:
 	mkdir -p src/api-service/.local/synthetic-import
 	docker compose --profile synthetic run --rm --build synthetic-import
+
+train-smoke:
+	mkdir -p src/model-training/.local
+	TRAIN_USERS=20 TRAIN_SMOKE=true docker compose --profile train run --rm --build model-training
+
+train:
+	mkdir -p src/model-training/.local
+	docker compose --profile train run --rm --build model-training
 
 rag:
 	mkdir -p src/api-service/.local/knowledge/raw

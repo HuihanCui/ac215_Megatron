@@ -1,0 +1,72 @@
+# Model Training
+
+Cross-device reconciliation: estimate the true daily sleep, steps and resting heart rate behind
+one or two device readings, with a 90% interval. Three model families are trained and compared
+on the same held-out users of a synthetic version; the synthetic ground truth
+(`latent_daily`, `device_bias_daily`) is what they are scored against.
+
+| | |
+|---|---|
+| Input | `DATA_ROOT/synthetic/<version>/` (`latent_daily`, `observations_*`, `users`, `device_bias_daily`) and its manifest |
+| Output | `--out` (default `.local/runs/<timestamp>-<version>`): `prepared/daily.parquet`, `models/<name>/`, `predictions.parquet`, `metrics.json`, `RESULTS.md`, `run.json`; W&B runs |
+| Environment | `DATA_ROOT`, `TRAIN_DATA_VERSION`, `TRAIN_MODELS`, `TRAIN_USERS`, `TRAIN_SMOKE`, `TRAIN_OUT`, `WANDB_*`, `GIT_COMMIT` |
+| Image | `python:3.12-slim` + CPU torch, LightGBM, W&B; the same image runs locally, in Compose and as the Vertex AI custom job |
+
+## Pipeline inside one run
+
+| Step | Module | What happens |
+|---|---|---|
+| prepare | `data.py` | Observations are aggregated the way the API sees them (Fitbit daily totals and summaries by local day; Apple Watch hourly steps summed by day, the resting-heart-rate sample of the day, sleep segments summed per night and attached to the latent night). One row per user-day with both readings (NaN when a device recorded nothing), the truth, the applied bias, context flags, day of week, and history features: rolling 7/14/30-day means of past readings, count of past days, and the past gap between the two devices. Users are split 70/15/15 by a hash of their id; the split hash is recorded. |
+| lightgbm | `lightgbm_model.py` | One booster per metric and quantile (q05, q50, q95), pinball loss, early stopping on the validation users. NaN readings stay NaN: a missing device is a branch at every split, never an imputed zero. |
+| transformer | `transformer_model.py` | Encoder on 14-day windows of day features (standardised readings, masks, context, day of week), quantile heads for the last day, stride 1. |
+| diffusion | `diffusion_model.py` | One conditional DDPM over the nine channels [truth, Apple, Fitbit] × 3 metrics on 14-day windows, conditioned on masks, context and day of week (cosine schedule, EMA, stride 7). Inference is inpainting: observed device channels are held fixed, truth channels are sampled with DDIM; the quantiles of the samples on the last day are the estimate and the interval. |
+| evaluate | `evaluate.py` | On test users, after the rule "no estimate on a day without any reading": MAE, 90% coverage and width by metric, cohort and history length; structure recovery (slope of reading − estimate on the applied bias, correlation of the implied per-user offset with the drawn one); attribution on paired days (does the model move away from the device with the larger true error); rule-based baselines (one device, device average, global constant correction). |
+
+`train.py` runs the steps in sequence, one W&B run per model plus a comparison run, and prints
+`RESULTS.md`.
+
+## Local smoke test (before any cloud job)
+
+From the repository root, with a built synthetic version under `data/` (see `data/README.md`):
+
+```bash
+make train-smoke          # 20 random users, tiny model settings, all three models, about a minute
+```
+
+This is `TRAIN_USERS=20 TRAIN_SMOKE=true docker compose --profile train run --rm --build model-training`.
+Outputs land in `src/model-training/.local/runs/`. Without Docker, in this folder:
+
+```bash
+uv sync
+uv run healthops-train --data-root ../../data --version synthetic-v0.2 --users 20 --smoke
+```
+
+Smoke settings (`train.py: SMOKE`) only prove that the pipeline runs end to end; their numbers
+mean nothing. `make train` (or the command without `--users`/`--smoke`) is the real run.
+Per-model overrides: `--config '{"diffusion": {"epochs": 60}}'`.
+
+## Weights & Biases
+
+- With `WANDB_API_KEY` in `.env` (or exported) runs are logged online to `WANDB_PROJECT`
+  (default `healthops-m3`) under `WANDB_ENTITY`.
+- Without a key, runs are written offline under `src/model-training/.local/wandb/` and can be
+  uploaded later with `uv run wandb sync .local/wandb/offline-run-*`.
+- `WANDB_MODE=disabled` turns tracking off (used by the tests).
+- Every run carries the data version and its manifest sha256, the split hash, the Git commit,
+  the model configuration, training curves, the test metrics, the structure-recovery table and
+  the saved model as an artifact.
+
+## Tests
+
+```bash
+uv run pytest -q          # tiny generated cohort: data assembly, every model, evaluation
+uv run ruff check . && uv run ruff format --check .
+```
+
+## Limits
+
+- Ground truth is the synthesizer's; the evaluation proves that known structure is recovered
+  with calibrated uncertainty, not real-device accuracy (`docs/device-bias.md`).
+- A single-device user's personal offset is not identifiable from one channel; intervals are
+  wider there by design and reported per cohort.
+- Daily values only; intra-day samples are not modelled.

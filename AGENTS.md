@@ -23,7 +23,7 @@
   in `src/frontend-app/HealthOpsUploader/` (Swift sources English, no tokens, Team IDs or health
   exports). Keep ingestion database migrations in `src/api-service/migrations/`.
 - Data pipeline: `src/synthea-generator/`, `src/data-collector/`, `src/data-processor/`,
-  `src/data-synthesizer/`; generator configuration in `configs/`; manifests and `.dvc` pointers
+  `src/data-synthesizer/`; model training: `src/model-training/` (reads a synthetic version, writes under its `.local/`); generator configuration in `configs/`; manifests and `.dvc` pointers
   in `data/`. Dataset contents (real or synthetic) never enter Git; they are versioned with DVC.
   `versioning.py` and `schema.py` are kept identical across the data services.
 - Do not create empty runnable services or claim planned work exists.
@@ -34,7 +34,8 @@
 
 - Unit tests (in `src/api-service/`): `uv run pytest -q tests/test_schema.py tests/test_tools.py tests/test_period_comparison.py tests/test_assistant.py tests/test_assistant_model.py tests/test_assistant_toolbox.py tests/test_assistant_cards.py tests/test_assistant_limits.py tests/test_assistant_fixtures.py tests/test_knowledge.py tests/test_knowledge_manifest.py tests/test_eval_sets.py tests/test_ios_contract.py`;
   repository policy: `uv run --directory src/api-service pytest -q ../../scripts/tests`;
-  data services: `uv run pytest -q` in `src/data-processor/` and `src/data-synthesizer/`.
+  data services: `uv run pytest -q` in `src/data-processor/` and `src/data-synthesizer/`;
+  model training: `uv run pytest -q` in `src/model-training/` (W&B disabled by the tests).
 - Knowledge base (RAG): third-party texts stay in `src/api-service/.local/knowledge/raw/` (fetched by manifest);
   only `knowledge/sources.yaml` and `knowledge/own/` are committed. Quotation limits per source are enforced in
   code, never relaxed for a demo. `make rag` fetches and ingests the corpus into pgvector in Compose.
