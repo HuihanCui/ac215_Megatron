@@ -17,6 +17,10 @@ class Tracker:
     def __init__(
         self, name: str, config: dict, group: str | None = None, tags: list[str] | None = None
     ):
+        # Compose passes unset variables as empty strings; W&B rejects "" as a mode or entity.
+        for key in ("WANDB_MODE", "WANDB_API_KEY", "WANDB_ENTITY", "WANDB_PROJECT"):
+            if os.environ.get(key) == "":
+                del os.environ[key]
         self.enabled = os.environ.get("WANDB_MODE", "").lower() != "disabled"
         self.run = None
         if not self.enabled:

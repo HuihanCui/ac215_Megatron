@@ -299,3 +299,17 @@ def test_baselines_and_structure(daily):
         evaluate.apply_rule(base["apple_only"], truth), truth, "test"
     )
     assert all(np.isnan(v["residual_on_bias_slope"]) for v in structure.values())  # nothing removed
+
+
+def test_tracker_ignores_empty_wandb_variables(tmp_path, monkeypatch):
+    """Compose passes unset WANDB_* variables as "": the tracker must still start (offline)."""
+    from training.tracking import Tracker
+
+    for key in ("WANDB_MODE", "WANDB_API_KEY", "WANDB_ENTITY"):
+        monkeypatch.setenv(key, "")
+    monkeypatch.setenv("WANDB_DIR", str(tmp_path))
+    tracker = Tracker("test", {"a": 1})
+    assert tracker.run is not None and tracker.mode == "offline"
+    tracker.log({"x": 1.0})
+    tracker.finish()
+    assert any(tmp_path.rglob("offline-run-*"))
