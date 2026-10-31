@@ -229,7 +229,7 @@ the window length and warning `provider_missing_in_window`, and the difference i
 
 Synthetic example response: [period-comparison.synthetic.json](../src/api-service/examples/period-comparison.synthetic.json).
 
-## Assistant v0 (single-turn question answering over the tools)
+## Assistant (intent routing, clarification and bounded tool execution)
 
 Status: engineering implemented and tested with a scripted model; **model quality is measured
 separately** by `src/api-service/scripts/eval_assistant.py` against a local model and reported as observed.
@@ -245,7 +245,14 @@ tests and the evaluation.
 
 | Method / route | Meaning |
 |---|---|
-| POST `/v1/assistant/ask` | One question, bounded tool-calling loop, one structured answer; 503 when no model is configured |
+| POST `/v1/assistant/ask` | One question or clarification reply; structured response; 503 when no model is configured |
+
+**Clarification.** The endpoint first routes the request to `ready`, `needs_clarification`, or
+`unsupported`. Responses add nullable `routing_status`, `request_spec`, `conversation_id` and
+`conversation_version`. To reply, send both continuation fields along with the new question
+and unchanged timezone/provider. Missing, foreign, expired or stale versions return 409.
+An authenticated `cancel: true` with both fields closes the pending state. See
+[resumption semantics and limits](assistant-clarification.md).
 
 **Input.** `question` (1-2000 characters), `timezone` (required IANA name; the server injects it
 into every tool call and the model cannot choose another), optional `today` (evaluation mode
@@ -259,18 +266,19 @@ the model; the model never computes dates. Supported phrases: today, yesterday, 
 weeks ago (calendar weeks), past 7 and past 30 days (ending today, inclusive), the previous
 7 and previous 30 days (immediately before those), and "last night" for sleep (yesterday,
 because sleep intervals are assigned to their start day). Dates written in the question are
-used as written. Any other relative phrase is unsupported and must be declined, not guessed. The
-response returns the resolved dates.
+used as written. The intake router also supports past 15 days. Ambiguous or unrecognized
+time phrases produce a clarification instead of guessed dates. On resume, the original
+reference date and timezone are retained. The response returns the resolved dates.
 
-**Tool calls.** The model may call only `availability`, `daily_summary`, `period_comparison`
+**Tool calls.** Intake uses only the structured `route_request` decision. The execution model may call `availability`, `daily_summary`, `period_comparison`
 (schemas generated from the tool parameter models, with no identity, timezone or provider
-field) and `decline_request`. A provider filter written by the model is dropped and reported
+field), `lookup_reference`, `state_findings`, and `decline_request`. A provider filter written by the model is dropped and reported
 as `provider_filter_ignored`; results are grouped per provider anyway. Comparison windows given
 in reverse order are reordered so that baseline is the earlier window, reported as
 `windows_reordered_baseline_is_earlier`, and the model is told. Arguments are validated with the same Pydantic models, the
 authenticated `user_id` and the request `timezone` are injected, and the tool's own limits
 (date range, window overlap, record budget) still apply. Tools run in a worker thread with a
-short-lived database session. Budgets: at most 4 tool calls and 6 model turns; a wall-clock
+short-lived database session. Execution budgets: at most 4 tool calls and 6 model turns, plus one intake model call; a wall-clock
 deadline that covers queueing behind the concurrency gate, every model call and every tool
 call (a tool already running in a worker thread finishes on its own, its result is discarded);
 a character budget checked against the **whole** request sent to the model before every call

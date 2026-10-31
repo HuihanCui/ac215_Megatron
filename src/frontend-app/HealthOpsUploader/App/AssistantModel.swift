@@ -2,10 +2,8 @@ import Foundation
 import HealthOpsCore
 import SwiftUI
 
-/// Chat state for the phone. Every question is one independent `/v1/assistant/ask` request
-/// under the verified identity; the history lives only in memory. Server, token or account
-/// changes call `reset(reason:)`, which drops the history, cancels the running request and makes
-/// any late response stale. Nothing here reads the debug fields: the decoded response has none.
+/// Phone chat state. Clarification replies carry a server-issued continuation.
+/// Reset on server, token, account or provider changes to discard stale replies.
 @MainActor
 final class AssistantModel: ObservableObject {
     enum ProviderChoice: String, CaseIterable, Identifiable {
@@ -20,7 +18,9 @@ final class AssistantModel: ObservableObject {
 
     @Published private(set) var conversation = AssistantConversation()
     @Published var questionDraft = ""
-    @Published var provider: ProviderChoice = .all
+    @Published var provider: ProviderChoice = .all {
+        didSet { if oldValue != provider { reset(reason: "data source changed") } }
+    }
     @Published private(set) var busy = false
     @Published private(set) var notice: String?
 
@@ -34,7 +34,7 @@ final class AssistantModel: ObservableObject {
         task = nil
         conversation.reset()
         busy = false
-        notice = "History cleared (\(reason)). Questions are answered one at a time; nothing was stored."
+        notice = "History cleared (\(reason)). Pending server clarification state expires within one hour."
     }
 
     func ask(serverURL: URL, token: String) {
@@ -44,7 +44,9 @@ final class AssistantModel: ObservableObject {
         notice = nil
         let ticket = conversation.begin(question: question, provider: provider.requestValue)
         let request = AskRequest(
-            question: question, timezone: TimeZone.current.identifier, provider: provider.requestValue)
+            question: question, timezone: TimeZone.current.identifier, provider: provider.requestValue,
+            conversationID: conversation.conversationID,
+            conversationVersion: conversation.conversationVersion)
         let client = APIClient(baseURL: serverURL, token: token)
         busy = true
         task = Task { [weak self] in

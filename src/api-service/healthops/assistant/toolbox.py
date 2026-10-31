@@ -308,7 +308,9 @@ def build_registry(knowledge: KnowledgeContext | None = None) -> dict[str, ToolS
             name="state_findings",
             description="Finish the answer. Pass findings as plain strings, one per item, in the "
             "form '<type> <evidence_id> [<ISO date>]'. Types: value_on_date (date required), "
-            "window_difference (no date), missing_data (date optional). Example: "
+            "window_difference (no date), missing_data (date optional), window_summary "
+            "(whole daily table; no date), available_series (inventory; no date), "
+            "reference (no date). Example: "
             "['value_on_date e1.healthkit 2026-10-01', 'missing_data e1.healthkit 2026-10-02']. "
             "The server reads the numbers and writes the sentences.",
             params=FindingsParams,

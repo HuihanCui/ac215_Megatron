@@ -99,9 +99,11 @@ describe this as a live wearable integration.
 
 ## Ask tab rules
 
-- Every question is one independent `POST /v1/assistant/ask` under the verified identity; no
-  history is sent and none is stored. The screen keeps the turns in memory only.
-- Changing the server URL, saving a token or connecting as a different user clears the history,
+- Each question or clarification reply is a separate `POST /v1/assistant/ask`. A pending
+  reply sends the server-issued conversation ID and version. PostgreSQL retains clarification
+  context for a one-hour continuation window; completed execution is not conversational memory.
+  The screen history stays in memory. "New question" drops the local continuation.
+- Changing the server URL, saving a token, selecting another data source or connecting as a different user clears the history,
   cancels the running request and makes a late response stale (`AssistantConversation`).
 - The data status and the explanation status are shown as two separate chips. The "verified"
   chip appears only for a known `answered` + `verified` pair; unknown statuses decode as

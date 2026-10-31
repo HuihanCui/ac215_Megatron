@@ -77,6 +77,8 @@ struct ChatView: View {
                 if assistant.busy {
                     Button("Cancel", role: .cancel) { assistant.cancel() }
                 } else {
+                    Button("New question") { assistant.reset(reason: "new question") }
+                        .disabled(assistant.busy)
                     Button("Send", action: send)
                         .buttonStyle(.borderedProminent)
                         .disabled(!canSend)

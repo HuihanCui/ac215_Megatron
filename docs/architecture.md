@@ -135,8 +135,8 @@ VM; Cloud SQL/GCS provisioning; backups and full account deletion (only the Goog
 has a per-user delete action); background workers and scheduled or automatic sync (both
 channels sync on user action); source update/delete sync (upstream revisions are reported as
 conflicts, not applied); structured workouts/check-ins; further analytics (workout history,
-window averages as a claim type); user default timezone settings; conversation
-storage; streaming answers; vLLM serving; GKE/Terraform; Bayesian models.
+window averages as a claim type); user default timezone settings; general conversation
+memory beyond pending clarification; streaming answers; vLLM serving; GKE/Terraform; Bayesian models.
 
 Implemented since the earlier version of this list and documented elsewhere: the reference
 library (pgvector retrieval with verbatim, licence-limited quotation), external HTTPS
@@ -147,3 +147,9 @@ OAuth and refresh-token handling.
 An eight-metric observation schema is not a complete health-domain model. Subjective check-ins,
 sleep stages, workouts and sets will have their own contracts when implemented. The Swift
 upload adapter now connects to this boundary without changing it.
+
+
+As of the 2026-10-30 clarification increment, the HTTP assistant has a LangGraph intake graph
+before tool execution. PostgreSQL stores only pending clarification dialogue, confirmed scope,
+owner, expiry and optimistic version. This is application-level resumption between requests,
+not a LangGraph execution checkpointer. See [clarification](assistant-clarification.md).

@@ -1,7 +1,7 @@
 # API Service
 
 FastAPI + PostgreSQL ingestion of canonical health observations, three deterministic history
-tools, the single-turn assistant and the Google Health connector. Runs on port 8000.
+tools, the assistant with resumable clarification and the Google Health connector. Runs on port 8000.
 
 | Path | Contents |
 |---|---|
@@ -37,17 +37,36 @@ context/tool/turn budgets, deadlines and claim verification remain authoritative
 Graph state holds messages, the latest model turn, model-turn count, invalid-argument retry state,
 pending findings and the next route. Evidence and response state remain in a request-local
 `_RunState` captured by the graph; this is intentionally not a durable/serializable checkpoint.
-Each request gets its own graph and identity closure. No cross-request memory or automatic
-re-execution of failed tool side effects is enabled. `tracing_context(enabled=False)` prevents
+Each execution gets its own graph and identity closure. Tool evidence is not carried across
+requests and failed tool side effects are not automatically re-executed. The separate intake
+graph persists pending clarification dialogue, as described below. `tracing_context(enabled=False)` prevents
 LangSmith tracing even when the host enables it. LangSmith is a dependency for this control,
 not an external service configured for the application.
 
 A malformed tool call still receives one correction opportunity; timeouts/errors terminate with
 existing response statuses. Cancelling a request releases its concurrency slot. Final user-visible
 sentences still come from verified claim templates. This migration does not implement free-form
-answer rewriting, multi-turn clarification persistence, crash recovery or better model accuracy.
+answer rewriting or in-flight execution crash recovery. It does not establish better model accuracy.
 
 Dependency versions are pinned in `uv.lock`. Regression checks include concurrent account requests,
 cancellation, graph routing, existing tool/claim/timeout tests and the isolated Compose test DB.
 Cloud deployments require a new image and revision; editing this code does not change an already
 running Cloud Run service. See [LangGraph's graph API](https://docs.langchain.com/oss/python/langgraph/graph-api).
+
+
+### Intent routing and resumable clarification
+
+The HTTP endpoint now runs `assistant/routed.py` before the evidence graph. Its LangGraph
+intake routes `ready` to execution and ends `needs_clarification` / `unsupported` requests.
+`routing.py` validates typed intent, metrics and grounded time phrases, resolves dates in
+Python, and returns `request_spec`. A model proposal cannot turn `recently` into seven days.
+See [the clarification contract](../../docs/assistant-clarification.md).
+
+Migration `0005` adds PostgreSQL clarification state. The same authenticated user can resume
+on another API instance with `conversation_id` and `conversation_version`. State expires after
+one hour; three clarification prompts are allowed. This stores user questions/replies and
+scope, not tool evidence or model reasoning. Execution is still request-local. The router
+adds one model call; the overall HTTP deadline includes intake and execution.
+
+This increment requires a migration and a new deployment image. It has not been deployed by
+editing these files, and scripted tests do not measure real Qwen routing accuracy.
