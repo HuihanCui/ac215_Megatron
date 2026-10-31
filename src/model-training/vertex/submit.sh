@@ -79,9 +79,23 @@ SPEC="$(mktemp)"
 export BUCKET DATA_VERSION MODELS USERS SMOKE JOB_NAME IMAGE GIT_COMMIT MACHINE_TYPE SERVICE_ACCOUNT \
   WANDB_PROJECT WANDB_ENTITY WANDB_API_KEY WANDB_DIR
 # Fill the template from the environment (python3 ships with gcloud; envsubst does not everywhere).
+# Vertex rejects an env entry with an empty value, so entries whose variable is unset are dropped
+# (WANDB_ENTITY by default, WANDB_API_KEY without the secret).
 python3 - "$ROOT/src/model-training/vertex/job.template.yaml" > "$SPEC" <<'PY'
-import os, string, sys
-print(string.Template(open(sys.argv[1]).read()).safe_substitute(os.environ))
+import os, re, string, sys
+text = string.Template(open(sys.argv[1]).read()).safe_substitute(os.environ)
+lines = text.splitlines()
+out = []
+i = 0
+while i < len(lines):
+    line = lines[i]
+    nxt = lines[i + 1] if i + 1 < len(lines) else ""
+    if re.match(r"\s*- name: ", line) and re.match(r'\s*value: *(""|\'\')? *$', nxt):
+        i += 2
+        continue
+    out.append(line)
+    i += 1
+print("\n".join(out))
 PY
 gcloud ai custom-jobs create --region="$REGION" --display-name="$JOB_NAME" --config="$SPEC"
 rm -f "$SPEC"
