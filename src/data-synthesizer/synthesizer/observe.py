@@ -4,7 +4,9 @@ Apple Watch (healthkit) mirrors the iOS HealthKit adapter: heart_rate, resting_h
 hrv_sdnn are samples; steps (hourly), exercise and asleep segments are interval totals whose
 value equals the segment length for sleep. Fitbit (google_health) mirrors the NetHealth export
 and the Google Health connector: daily totals and daily summaries, one sleep log per night
-spanning time in bed. Both apply their own noise and their own missingness plan.
+spanning time in bed. Both apply their own noise and their own missingness plan, and, since
+synthetic-v0.2, the systematic device bias computed by device_bias.py (`bias`: metric -> value
+per day, added between the latent value and the noise; None or a missing metric means 0).
 
 Times are handled as int64 nanoseconds since the epoch (UTC).
 """
@@ -103,15 +105,23 @@ def _cut(plan: dict, tl: dict, d: int) -> int:
     )
 
 
-def _asleep_minutes(latent: pd.Series, noise_sd: float, rng: np.random.Generator) -> float:
+def _bias(bias: dict | None, metric: str, d: int) -> float:
+    return float(bias[metric][d]) if bias and metric in bias else 0.0
+
+
+def _asleep_minutes(
+    latent: pd.Series, noise_sd: float, rng: np.random.Generator, bias: float = 0.0
+) -> float:
     return float(
         np.clip(
-            latent["sleep_minutes"] + rng.normal(0, noise_sd), 60, latent["time_in_bed_minutes"]
+            latent["sleep_minutes"] + bias + rng.normal(0, noise_sd),
+            60,
+            latent["time_in_bed_minutes"],
         )
     )
 
 
-def apple_watch(user, latent, plan, cfg, calibration, version, rng) -> pd.DataFrame:
+def apple_watch(user, latent, plan, cfg, calibration, version, rng, bias=None) -> pd.DataFrame:
     m, rows, tl = (
         cfg["metrics"],
         Rows(user, cfg["provider"], cfg["source_device"], version, "apple_watch_model"),
@@ -144,7 +154,11 @@ def apple_watch(user, latent, plan, cfg, calibration, version, rng) -> pd.DataFr
 
             if not drop.get("resting_heart_rate", np.zeros(len(latent), bool))[d]:
                 at = tl["midnight"][d] + m["resting_heart_rate"]["hour"] * HOUR
-                value = day.resting_hr + rng.normal(0, m["resting_heart_rate"]["noise_sd_bpm"])
+                value = (
+                    day.resting_hr
+                    + _bias(bias, "resting_heart_rate", d)
+                    + rng.normal(0, m["resting_heart_rate"]["noise_sd_bpm"])
+                )
                 rows.add("resting_heart_rate", "bpm", "sample", at, at, value)
 
             step_cfg = m["steps"]
@@ -152,7 +166,9 @@ def apple_watch(user, latent, plan, cfg, calibration, version, rng) -> pd.DataFr
             starts = np.arange(tl["awake_start"][d] // width * width, cut, width)
             if starts.size:
                 share = rng.dirichlet(np.full(starts.size, step_cfg["hourly_concentration"]))
-                total = day.steps * np.exp(rng.normal(0, step_cfg["noise_log_sd"]))
+                total = day.steps * np.exp(
+                    _bias(bias, "steps", d) + rng.normal(0, step_cfg["noise_log_sd"])
+                )
                 counts = np.round(total * share)
                 positive = counts > 0
                 rows.add(
@@ -197,7 +213,12 @@ def apple_watch(user, latent, plan, cfg, calibration, version, rng) -> pd.DataFr
                 np.clip(values[keep], 35, 220),
             )
 
-            asleep = _asleep_minutes(latent.iloc[d], m["sleep_duration"]["noise_sd_minutes"], rng)
+            asleep = _asleep_minutes(
+                latent.iloc[d],
+                m["sleep_duration"]["noise_sd_minutes"],
+                rng,
+                _bias(bias, "sleep_duration", d),
+            )
             awake = (day.time_in_bed_minutes - asleep) / 2  # sleep latency and one awakening
             half = int(asleep / 2 * MINUTE)
             first = bed + int(awake * MINUTE)
@@ -224,7 +245,7 @@ def apple_watch(user, latent, plan, cfg, calibration, version, rng) -> pd.DataFr
     return rows.frame()
 
 
-def fitbit(user, latent, plan, cfg, calibration, version, rng) -> pd.DataFrame:
+def fitbit(user, latent, plan, cfg, calibration, version, rng, bias=None) -> pd.DataFrame:
     m, rows, tl = (
         cfg["metrics"],
         Rows(user, cfg["provider"], cfg["source_device"], version, "fitbit_model"),
@@ -241,7 +262,11 @@ def fitbit(user, latent, plan, cfg, calibration, version, rng) -> pd.DataFrame:
                 if awake > 0
                 else 1.0
             )
-            steps = round(day.steps * worn * np.exp(rng.normal(0, m["steps"]["noise_log_sd"])))
+            steps = round(
+                day.steps
+                * worn
+                * np.exp(_bias(bias, "steps", d) + rng.normal(0, m["steps"]["noise_log_sd"]))
+            )
             rows.add(
                 "steps",
                 "count",
@@ -263,7 +288,11 @@ def fitbit(user, latent, plan, cfg, calibration, version, rng) -> pd.DataFrame:
                     [f"synthetic:daily-mean-heart-rate:{date}"],
                 )
             if not drop.get("resting_heart_rate", never)[d]:
-                value = day.resting_hr + rng.normal(0, m["resting_heart_rate"]["noise_sd_bpm"])
+                value = (
+                    day.resting_hr
+                    + _bias(bias, "resting_heart_rate", d)
+                    + rng.normal(0, m["resting_heart_rate"]["noise_sd_bpm"])
+                )
                 rows.add(
                     "resting_heart_rate",
                     "bpm",
@@ -300,7 +329,12 @@ def fitbit(user, latent, plan, cfg, calibration, version, rng) -> pd.DataFrame:
                 [f"synthetic:daily-active-minutes:{date}"],
             )
         if not plan["night_missing"][d]:
-            asleep = _asleep_minutes(latent.iloc[d], m["sleep_duration"]["noise_sd_minutes"], rng)
+            asleep = _asleep_minutes(
+                latent.iloc[d],
+                m["sleep_duration"]["noise_sd_minutes"],
+                rng,
+                _bias(bias, "sleep_duration", d),
+            )
             rows.add(
                 "sleep_duration",
                 "s",

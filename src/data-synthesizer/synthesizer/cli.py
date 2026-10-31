@@ -9,11 +9,13 @@ Output : DATA_ROOT/synthetic/<OUTPUT_DATA_VERSION>/
            latent_daily.parquet                 true daily state and context (ground truth)
            context_events.parquet               events with their source (llm or library)
            missingness_events.parquet           every missing-data decision (ground truth)
+           device_bias_daily.parquet            systematic device error applied per day (v0.2+)
            calibration.json, context_library.json, llm_cache.jsonl (when an LLM was used)
          DATA_ROOT/manifests/<OUTPUT_DATA_VERSION>.yaml
 
 Pipeline: calibrate -> Synthea profiles -> baselines -> context (LLM) -> latent trajectory
-          -> Apple Watch / Fitbit observation models with provider-specific missingness.
+          -> device bias -> Apple Watch / Fitbit observation models with provider-specific
+          missingness.
 """
 
 import json
@@ -25,7 +27,16 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
-from synthesizer import baseline, calibrate, clinical, context, missingness, observe, trajectory
+from synthesizer import (
+    baseline,
+    calibrate,
+    clinical,
+    context,
+    device_bias,
+    missingness,
+    observe,
+    trajectory,
+)
 from synthesizer.schema import ARROW_SCHEMA, to_table, validate
 from synthesizer.versioning import (
     already_built,
@@ -119,6 +130,12 @@ def main() -> int:
     )
     users = baseline.build_users(rng, profiles, calibration, cfg["baseline.yaml"])
     log.info("%d users from %d Synthea profiles", len(users), len(profiles))
+    device_cfg = {"healthkit": cfg["apple_watch.yaml"], "google_health": cfg["fitbit.yaml"]}
+    # Per-user device offsets come from a stream of their own (a three-element seed can never
+    # equal a user's [seed, i] stream), so every other column stays identical to synthetic-v0.1.
+    users = users.assign(
+        **device_bias.user_offsets(np.random.default_rng([seed, 0, 2]), len(users), device_cfg)
+    )
 
     library, library_source = context.build_library(client, ctx_cfg)
     (out / "context_library.json").write_text(json.dumps(library, indent=2))
@@ -139,7 +156,6 @@ def main() -> int:
                 log.info("per-user schedules: %d/%d", i, len(chosen))
 
     params = trajectory.parameters(cfg["trajectory.yaml"], calibration)
-    device_cfg = {"healthkit": cfg["apple_watch.yaml"], "google_health": cfg["fitbit.yaml"]}
     plans_cfg = {
         p: missingness.resolve(cfg["missingness.yaml"], p, calibration) for p in device_cfg
     }
@@ -148,6 +164,7 @@ def main() -> int:
     }
     buffers = {p: [] for p in device_cfg}
     latent_parts, event_rows, missing_rows, context_sources = [], [], [], []
+    bias_parts = []
     stats = {
         "rows": Counter(),
         "dropped": Counter(),
@@ -192,10 +209,19 @@ def main() -> int:
                     }
                 )
                 stats["missingness"][f"{provider}/{event['mechanism']}"] += 1
+            bias = device_bias.daily(user, latent, device_cfg[provider], provider)
+            bias_parts.append(bias)
             model = observe.MODELS[provider]
             buffers[provider].append(
                 model(
-                    user, latent, plan, device_cfg[provider], calibration, output_version, user_rng
+                    user,
+                    latent,
+                    plan,
+                    device_cfg[provider],
+                    calibration,
+                    output_version,
+                    user_rng,
+                    bias=device_bias.arrays(bias),
                 )
             )
         if (i + 1) % WRITE_EVERY == 0:
@@ -210,12 +236,21 @@ def main() -> int:
     pd.concat(latent_parts, ignore_index=True).to_parquet(out / "latent_daily.parquet", index=False)
     pd.DataFrame(event_rows).to_parquet(out / "context_events.parquet", index=False)
     pd.DataFrame(missing_rows).to_parquet(out / "missingness_events.parquet", index=False)
+    bias_daily = pd.concat(bias_parts, ignore_index=True)
+    bias_daily.to_parquet(out / "device_bias_daily.parquet", index=False)
+    bias_summary = {
+        f"{provider}/{metric}": round(float(value), 4)
+        for (provider, metric), value in bias_daily.groupby(["provider", "metric"])["bias_total"]
+        .mean()
+        .items()
+    }
 
     write_manifest(
         output_version,
         "data-synthesizer",
         "Hybrid synthetic cohort: calibrated baselines, longitudinal trajectories, LLM context, "
-        "Synthea profiles, Apple Watch and Fitbit observation models, realistic missingness.",
+        "Synthea profiles, Apple Watch and Fitbit observation models with systematic device "
+        "bias (priors), realistic missingness.",
         input=input_reference(input_version),
         raw_input=input_reference(raw_version),
         configs=config_hashes(CONFIGS),
@@ -229,6 +264,7 @@ def main() -> int:
             "rows_by_metric": dict(sorted(stats["rows"].items())),
             "dropped_by_validation": dict(stats["dropped"]),
             "missingness_events": dict(sorted(stats["missingness"].items())),
+            "mean_device_bias": bias_summary,
             "calibration_users": {
                 "fitbit": calibration["fitbit"]["steps_log"]["users"],
                 "apple_watch": calibration["apple_watch"]["resting_hr_proxy"]["users"],

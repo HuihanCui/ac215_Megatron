@@ -21,7 +21,7 @@ llm:
   max_attempts: 3               # per request, on invalid JSON or schema errors
   # Reuse LLM responses cached by an earlier synthetic version (e.g. synthetic-v0.1) so a
   # rebuild is reproducible without calling the model again. null = no reuse.
-  reuse_cache_from: null
+  reuse_cache_from: synthetic-v0.1
 
 library:
   size: 60                      # templates requested

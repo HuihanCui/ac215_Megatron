@@ -19,7 +19,8 @@ and Synthea adds clinical background.
 | B. Trajectory | `trajectory.py` | `trajectory.yaml` | Day by day: baseline + AR(1) deviation + sleep debt + training load + context effects. Consecutive short nights raise resting HR and lower HRV gradually. |
 | C. Context | `context.py` | `context_generation.yaml` | An LLM writes an event library once, and personal event schedules for a subset of users (default: paired users, up to 500). Events are structured (`stress`, `workout`, `travel`, `illness`, `subjective_fatigue`) and validated against a schema. Before any call the endpoint is probed (`/api/tags`, model pulled?); if Ollama is not running, the model is missing or the variable is `off`, the run logs why and uses the seed library in the config, and the manifest records `context_llm_enabled: false`. |
 | D. Synthea | `clinical.py` | `baseline.yaml` | Active conditions and medications at the reference date become flags and prompt context. |
-| E. Devices | `observe.py` | `apple_watch.yaml`, `fitbit.yaml` | The same latent day is observed separately: Apple Watch as HealthKit samples (HR every 10/15 min, daily RHR, nightly SDNN) and interval totals (hourly steps, exercise, asleep segments); Fitbit as daily totals and summaries (steps, mean HR, RHR, RMSSD, active minutes) and one sleep log per night. |
+| E. Devices | `observe.py` | `apple_watch.yaml`, `fitbit.yaml` | The same latent day is observed separately: Apple Watch as HealthKit samples (HR every 10/15 min, daily RHR, nightly SDNN) and interval totals (hourly steps, exercise, asleep segments); Fitbit as daily totals and summaries (steps, mean HR, RHR, RMSSD, active minutes) and one sleep log per night. Since synthetic-v0.2 each model reports `latent + device bias + noise`. |
+| Device bias | `device_bias.py` | `apple_watch.yaml`, `fitbit.yaml` (`bias`) | Systematic device error from literature priors: a device constant, a per-user offset drawn once from its own random stream, and a context term (illness or travel nights, hard workouts, low-activity days) for sleep, steps and resting HR. Every applied value is saved; without a `bias` block the output equals synthetic-v0.1 ([docs/device-bias.md](../../docs/device-bias.md)). |
 | Missingness | `missingness.py` | `missingness.yaml` | Per provider: not worn, multi-day gaps, sync failure, battery depletion, nights not worn, metric dropout, HR sample dropout. Fitbit rates are calibrated on NetHealth; Apple Watch rates are priors except HR sample dropout. |
 
 `calibrated` in a config means the value is estimated from canonical real data; numbers are
@@ -34,10 +35,14 @@ priors chosen by hand and must be reviewed before they are reported as findings.
 | `latent_daily.parquet` | True daily state and context per user (ground truth for evaluation) |
 | `context_events.parquet` | Every event with its source (`llm_per_user`, `library`) |
 | `missingness_events.parquet` | Every missing-data decision (ground truth for "not enough data" answers) |
+| `device_bias_daily.parquet` | The device bias applied to every user, day, provider and metric (`bias_constant`, `bias_user`, `bias_context`, `bias_total`); ground truth for reconciliation models |
 | `calibration.json`, `context_library.json`, `llm_cache.jsonl` | Fitted statistics, the event library, raw LLM answers |
 
 Reproducibility: one seed (`baseline.yaml`), a separate random stream per user, and cached LLM
-answers (`llm.reuse_cache_from` reuses an earlier version's cache without calling the model).
+answers (`llm.reuse_cache_from` reuses an earlier version's cache without calling the model;
+it is set to `synthetic-v0.1`, so a rebuild under a new version name replays the 500 personal
+schedules and the event library from `data/synthetic/synthetic-v0.1/llm_cache.jsonl` and makes
+no LLM call as long as the users table is unchanged).
 The LLM client mirrors the API assistant's backends (Ollama native `/api/chat` with
 `think: false`, or an OpenAI-compatible endpoint); a host Ollama is reachable from the container
 at `http://host.docker.internal:11434`.
