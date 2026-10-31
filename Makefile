@@ -4,6 +4,7 @@
 #   make app        application: PostgreSQL, migrations and the API on 127.0.0.1:8000
 #   make train-smoke  reconciliation models on 20 synthetic users (local check before Vertex AI)
 #   make train      the same on the whole synthetic version
+#   make train-vertex  the same as a Vertex AI custom job (image via Cloud Build; see src/model-training/README.md)
 # First-time setup on a new machine, all three in order:
 #   make all        dvc-pull -> run -> rag -> app
 # Data versioning:
@@ -17,7 +18,7 @@ HOST_GID := $(shell id -g)
 export GIT_COMMIT HOST_UID HOST_GID
 DVC ?= uvx --from "dvc[gs]==3.67.1" dvc
 
-.PHONY: run data rag app all dvc-track dvc-pull synthetic-import train-smoke train
+.PHONY: run data rag app all dvc-track dvc-pull synthetic-import train-smoke train train-vertex
 
 run: data
 
@@ -36,6 +37,9 @@ train-smoke:
 train:
 	mkdir -p src/model-training/.local
 	docker compose --profile train run --rm --build model-training
+
+train-vertex:
+	src/model-training/vertex/submit.sh
 
 rag:
 	mkdir -p src/api-service/.local/knowledge/raw

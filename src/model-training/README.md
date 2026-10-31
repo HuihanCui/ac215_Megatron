@@ -45,6 +45,51 @@ Smoke settings (`train.py: SMOKE`) only prove that the pipeline runs end to end;
 mean nothing. `make train` (or the command without `--users`/`--smoke`) is the real run.
 Per-model overrides: `--config '{"diffusion": {"epochs": 60}}'`.
 
+## Serverless training on Vertex AI
+
+The same image runs as a Vertex AI custom job. `src/model-training/vertex/submit.sh` builds the
+image with Cloud Build (no local Docker), pushes it to Artifact Registry, fills
+`vertex/job.template.yaml` and submits the job; `make train-vertex` is the shortcut.
+
+Project setup, once, by someone with owner or editor rights (project `ac215-project-509705`,
+region `us-east4`, bucket `ac215-project-509705-healthops-data`):
+
+```bash
+gcloud config set project ac215-project-509705
+gcloud services enable aiplatform.googleapis.com artifactregistry.googleapis.com \
+    cloudbuild.googleapis.com secretmanager.googleapis.com
+gcloud artifacts repositories create healthops --repository-format=docker --location=us-east4
+# W&B key for online runs (from https://wandb.ai/authorize); never in Git
+printf '%s' "<wandb key>" | gcloud secrets create wandb-api-key --data-file=-
+# A plain copy of the synthetic version next to the DVC store: this is what the job reads
+gsutil -m rsync -r data/synthetic/synthetic-v0.2 gs://ac215-project-509705-healthops-data/data/synthetic/synthetic-v0.2
+gsutil cp data/manifests/synthetic-v0.2.yaml gs://ac215-project-509705-healthops-data/data/manifests/
+```
+
+The job runs as the project's default compute service account, which needs read and write on
+the bucket (`roles/storage.objectAdmin`) and, for the submitter, `roles/aiplatform.user`,
+`roles/cloudbuild.builds.editor`, `roles/artifactregistry.writer` and
+`roles/secretmanager.secretAccessor`.
+
+Runs, cheapest first:
+
+```bash
+USERS=200 SMOKE=true make train-vertex                  # proves the cloud path, a few minutes
+MODELS=lightgbm make train-vertex                        # full data, one model
+make train-vertex                                        # full data, all three models
+MACHINE_TYPE=n1-highcpu-32 make train-vertex             # more CPUs for the neural models
+```
+
+How the job sees data and writes results: Vertex mounts the bucket at `/gcs/<bucket>`, so
+`DATA_ROOT=/gcs/<bucket>/data` and the outputs land in `gs://<bucket>/training/runs/<job>/`
+(`RESULTS.md`, `metrics.json`, `models/`, `predictions.parquet`, `run.json`). The W&B key is read
+from Secret Manager at submit time and passed to the job as an environment variable; without
+the secret the run is offline and its files are written to `gs://<bucket>/training/wandb/`.
+Logs: `gcloud ai custom-jobs stream-logs --region=us-east4 <job id>` or the Vertex AI console.
+
+The image carries CPU torch; the default machine is `n1-highcpu-16`. A GPU variant needs a CUDA
+torch wheel and an `a2`/`g2` machine type and is not configured yet.
+
 ## Weights & Biases
 
 - With `WANDB_API_KEY` in `.env` (or exported) runs are logged online to `WANDB_PROJECT`
