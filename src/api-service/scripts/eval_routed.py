@@ -237,6 +237,29 @@ def grade_turn(case, turn, response, gold):
 
 
 def summarize(results, planned):
+    reached = {
+        "responses": 0,
+        "ready": 0,
+        "clarification": 0,
+        "unsupported": 0,
+        "model_error": 0,
+        "tool_execution": 0,
+        "verification": 0,
+    }
+    for result in results:
+        for turn in result["turns"]:
+            response = turn.get("response")
+            if response is None:
+                continue
+            reached["responses"] += 1
+            reached["ready"] += response.get("routing_status") == "ready"
+            reached["clarification"] += response.get("routing_status") == "needs_clarification"
+            reached["unsupported"] += response.get("routing_status") == "unsupported"
+            reached["model_error"] += response.get("status") == "model_error"
+            reached["tool_execution"] += any(
+                call.get("status") == "ok" for call in response.get("tool_calls", [])
+            )
+            reached["verification"] += bool(response.get("verification_attempts"))
     metrics = {}
     for result in results:
         for turn in result["turns"]:
@@ -264,6 +287,7 @@ def summarize(results, planned):
         if t.get("grade", {}).get("first_verification_passed") is not None
     ]
     return {
+        "stage_reach": reached,
         "scenario_groups": groups,
         "first_verification": {"passed": sum(first), "total": len(first)},
         "planned_scenarios": planned,
@@ -273,7 +297,8 @@ def summarize(results, planned):
         "stage_metrics_attempted_turns_only": metrics,
         "repair_recovery": {"passed": sum(repair), "total": len(repair)},
         "note": "Scenario success requires every planned turn. "
-        "Stage metrics exclude blocked turns. "
+        "Stage metrics exclude blocked turns. Consult stage_reach before interpreting checks: "
+        "empty cards and zero executed calls can satisfy structural checks without inference. "
         "Reference cases score routing only. No causal or held-out accuracy claim.",
     }
 

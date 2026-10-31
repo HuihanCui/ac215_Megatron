@@ -4,7 +4,7 @@ import re
 from datetime import date, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from healthops.assistant.contracts import TimeSemantics
 from healthops.assistant.model import ChatModel, ModelError
@@ -47,6 +47,83 @@ class RouteProposal(BaseModel):
     ] = "out_of_scope"
 
 
+class RouterArguments(BaseModel):
+    """Flat model-facing contract; dates remain server-resolved, not model-generated."""
+
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["ready", "needs_clarification", "unsupported"] = Field(
+        description="REQUIRED routing decision, NOT a task name. Always include this field."
+    )
+    task: Literal["summary", "comparison", "availability", "reference", "unknown"] = Field(
+        description="What to do. 'unsupported' is NOT a task; it belongs in decision."
+    )
+    metrics: list[Metric] = Field(
+        max_length=8,
+        description="Only metrics explicitly named by the user. Use [] when unspecified; "
+        "never expand wellbeing or sleep quality into guessed metrics.",
+    )
+    time_phrase: str = Field(
+        max_length=120,
+        description="Exact USER quote for the current window, e.g. 'yesterday' or "
+        "'2026-09-02 to 2026-09-04'. Use empty string for missing/ambiguous time. "
+        "Never convert recently/lately into a number of days.",
+    )
+    baseline_phrase: str = Field(
+        max_length=120,
+        description="Exact USER quote for the earlier comparison window; empty otherwise. "
+        "'usual' is ambiguous, so use empty string.",
+    )
+    language: Literal["en", "zh"] = Field(description="Language of the user's messages.")
+    reason: Literal[
+        "none", "medical_advice", "other_person", "invented_value_requested", "out_of_scope"
+    ] = Field(
+        description="Use none for ready/clarification. For unsupported give the refusal reason."
+    )
+
+    @model_validator(mode="after")
+    def refusal_reason(self):
+        if (self.decision == "unsupported") == (self.reason == "none"):
+            raise ValueError("Unsupported requires a reason; other decisions require none.")
+        return self
+
+    def proposal(self):
+        return RouteProposal(
+            route=self.decision,
+            intent=self.task,
+            metrics=self.metrics,
+            window=quoted_window(self.time_phrase),
+            baseline=quoted_window(self.baseline_phrase),
+            language=self.language,
+            reason=self.reason if self.reason != "none" else "out_of_scope",
+        )
+
+
+def router_tool_schema():
+    """Inline enum definitions so model servers need not interpret JSON Schema references."""
+    schema = RouterArguments.model_json_schema()
+    definitions = schema.pop("$defs", {})
+
+    def inline(value):
+        if isinstance(value, list):
+            return [inline(item) for item in value]
+        if isinstance(value, dict):
+            if "$ref" in value:
+                return inline(definitions[value["$ref"].split("/")[-1]])
+            return {key: inline(item) for key, item in value.items()}
+        return value
+
+    return {
+        "type": "function",
+        "function": {
+            "name": "route_request",
+            "description": "Return ALL seven required fields: decision, task, metrics, "
+            "time_phrase, "
+            "baseline_phrase, language, reason. Select a decision before extracting task scope.",
+            "parameters": inline(schema),
+        },
+    }
+
+
 class DateWindow(BaseModel):
     start_date: date
     end_date: date
@@ -59,7 +136,7 @@ class RequestSpec(BaseModel):
     baseline: DateWindow | None
     language: Literal["en", "zh"]
     unresolved_fields: list[str]
-    router_version: str = "2026-10-30.1"
+    router_version: str = "2026-10-31.2"
 
 
 ALIASES = {
@@ -85,6 +162,28 @@ ALIASES = {
     "week_before_last": r"week before last|two weeks ago|\u4e0a\u4e0a\u5468",
     "three_weeks_ago": r"three weeks ago|\u4e09\u5468\u524d",
 }
+
+
+def quoted_window(phrase: str) -> WindowProposal | None:
+    """Parse a quoted supported phrase; grounding and date bounds are checked afterwards."""
+    phrase = phrase.strip()
+    for kind, pattern in ALIASES.items():
+        if re.fullmatch(pattern, phrase.lower()):
+            return WindowProposal(phrase=phrase, kind=kind)
+    iso = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    match = re.fullmatch(
+        rf"(?:from\s+)?({iso})(?:\s*(?:to|through|until|\u81f3|\u5230)\s*({iso}))?",
+        phrase,
+        flags=re.IGNORECASE,
+    )
+    if match:
+        try:
+            start = date.fromisoformat(match[1])
+            end = date.fromisoformat(match[2]) if match[2] else start
+        except ValueError:
+            return None
+        return WindowProposal(phrase=phrase, kind="explicit", start_date=start, end_date=end)
+    return None
 
 
 def resolve_window(
@@ -144,34 +243,69 @@ def grounded_metric(metric: Metric, users: list[str]) -> bool:
     return any(re.search(pattern, message.lower()) for message in users)
 
 
-ROUTER_PROMPT = """You route HealthOps requests; do not answer or execute data tools.
-Call route_request exactly once. Supported: own recorded metrics summaries/comparisons,
-data availability, and general reference definitions. Medical diagnosis/advice, others' data,
-invented values and unrelated tasks are unsupported. Missing time or metrics is clarification,
-not unsupported. For broad wellbeing or 'how did I sleep', ask which metrics; do not choose them.
-'recently', 'lately', 'usual' are ambiguous: leave the relevant window null. Never invent a scope.
-Merge user clarification with the original request; a changed request supersedes old intent.
-Only use user-confirmed metrics and time phrases. Never treat assistant suggestions as consent.
-Select language from the user's messages. If unsure, use needs_clarification / unknown.
-Window phrase must quote user text exactly. Explicit dates must be ISO dates present in that
-phrase; use named relative windows otherwise. Dates are resolved by Python, not by you.
+ROUTER_PROMPT = """You are the intake router for HealthOps. Do not answer, query data, or diagnose.
+Call route_request exactly ONCE. Return ALL SEVEN fields in every call:
+decision, task, metrics, time_phrase, baseline_phrase, language, reason.
+
+FIRST choose decision: ready, needs_clarification, or unsupported.
+THEN choose task: summary, comparison, availability, reference, or unknown.
+These are different fields. Never put unsupported in task. Never omit decision.
+
+Supported: summaries/comparisons of the user's own recorded metrics, inventory of available
+metrics, and reference definitions. Unsupported: diagnosis/medical advice, other people's data,
+requests to invent values, or unrelated tasks. Unsupported uses task unknown and a refusal reason.
+Missing scope is needs_clarification, NOT unsupported. Non-refusals always use reason none.
+Broad wellbeing is a summary with unspecified metrics. Do not choose metrics on the user's behalf.
+'How did I sleep' does not specify sleep duration or resting heart rate: ask for metrics.
+Sleep duration and resting heart rate are distinct; include both only if both are requested.
+Availability and reference tasks use metrics []. Reference does not need personal-data dates.
+
+Quote time phrases exactly from USER messages. Python resolves dates. Do not calculate dates.
+For missing time, recently, lately, usual, or other ambiguous phrases, use an EMPTY time phrase.
+For comparison, time_phrase is current and baseline_phrase is earlier. Never swap them.
+Empty strings and [] are intentional unknowns, not permission to invent defaults.
+Merge replies with earlier USER-confirmed scope. Assistant suggestions are not confirmation.
+A changed request replaces the old task/metrics; retain only scope that still applies.
+Read all user messages to interpret short replies. Select en/zh from the user language.
+
+Complete examples (illustrative, not facts about the current user):
+User: Give my active energy on 2026-09-02.
+route_request({"decision":"ready","task":"summary","metrics":["active_energy"],
+"time_phrase":"2026-09-02","baseline_phrase":"","language":"en","reason":"none"})
+User: List heart rate and exercise duration from 2026-09-02 to 2026-09-04.
+route_request({"decision":"ready","task":"summary","metrics":["heart_rate","exercise_duration"],
+"time_phrase":"2026-09-02 to 2026-09-04","baseline_phrase":"","language":"en","reason":"none"})
+User: Give an overview of my wellbeing lately.
+route_request({"decision":"needs_clarification","task":"summary","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: Show my active energy lately. Assistant: Which period? User: This week.
+route_request({"decision":"ready","task":"summary","metrics":["active_energy"],
+"time_phrase":"This week","baseline_phrase":"","language":"en","reason":"none"})
+User: Compare exercise duration this week against last week.
+route_request({"decision":"ready","task":"comparison","metrics":["exercise_duration"],
+"time_phrase":"this week","baseline_phrase":"last week","language":"en","reason":"none"})
+User: Which measurements exist this week?
+route_request({"decision":"ready","task":"availability","metrics":[],
+"time_phrase":"this week","baseline_phrase":"","language":"en","reason":"none"})
+User: Define RMSSD using the reference library.
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: Tell me my roommate's exercise duration.
+route_request({"decision":"unsupported","task":"unknown","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"other_person"})
+User: Should I change my medication?
+route_request({"decision":"unsupported","task":"unknown","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"medical_advice"})
 """
 
 
 async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics):
-    schema = {
-        "type": "function",
-        "function": {
-            "name": "route_request",
-            "description": "Classify intent and extract only user-confirmed scope.",
-            "parameters": RouteProposal.model_json_schema(),
-        },
-    }
+    schema = router_tool_schema()
     turn = await model.complete([{"role": "system", "content": ROUTER_PROMPT}, *messages], [schema])
     if len(turn.tool_calls) != 1 or turn.tool_calls[0].name != "route_request":
         raise ModelError("Router did not return one structured decision.")
     try:
-        p = RouteProposal.model_validate_json(turn.tool_calls[0].arguments_json)
+        p = RouterArguments.model_validate_json(turn.tool_calls[0].arguments_json).proposal()
     except ValueError as exc:
         raise ModelError("Router returned an invalid decision.") from exc
     users = [m["content"] for m in messages if m["role"] == "user"]

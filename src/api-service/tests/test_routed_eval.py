@@ -124,6 +124,10 @@ def test_failed_initial_route_blocks_reply_and_stays_in_denominator():
     summary = eval_routed.summarize([result], 1)
     assert summary["planned_scenarios"] == 1 and summary["passed_scenarios"] == 0
     assert summary["repair_recovery"]["total"] == 0
+    assert summary["stage_reach"]["responses"] == 1
+    assert summary["stage_reach"]["unsupported"] == 1
+    assert summary["stage_reach"]["tool_execution"] == 0
+    assert summary["stage_reach"]["verification"] == 0
 
 
 def test_repair_count_has_conditional_denominator():

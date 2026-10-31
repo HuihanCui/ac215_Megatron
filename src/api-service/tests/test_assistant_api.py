@@ -32,15 +32,13 @@ def router_call(metric="heart_rate", phrase="2026-10-01", kind="explicit"):
                 name="route_request",
                 arguments_json=json.dumps(
                     {
-                        "route": "ready",
-                        "intent": "summary",
+                        "decision": "ready",
+                        "task": "summary",
                         "metrics": [metric],
-                        "window": {
-                            "phrase": phrase,
-                            "kind": kind,
-                            "start_date": "2026-10-01",
-                            "end_date": "2026-10-01",
-                        },
+                        "time_phrase": phrase,
+                        "baseline_phrase": "",
+                        "language": "en",
+                        "reason": "none",
                     }
                 ),
             )

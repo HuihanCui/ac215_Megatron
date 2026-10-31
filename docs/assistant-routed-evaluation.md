@@ -45,6 +45,21 @@ All scenarios are diagnostic/development material. Do not use them for training 
 performance on the same cases as held-out accuracy. A future held-out set should separate
 scenario families and paraphrases; splitting these account duplicates randomly would leak wording.
 
+## Router contract revision 2026-10-31.2
+
+The model-facing `route_request` contract in
+[routing.py](../src/api-service/healthops/assistant/routing.py) has seven required fields:
+`decision`, `task`, `metrics`, `time_phrase`, `baseline_phrase`, `language`, and `reason`.
+The schema inlines metric enums and the prompt supplies nine complete illustrative calls.
+The model quotes user time phrases; Python resolves supported relative phrases and ISO dates,
+then checks user grounding and date limits. Ambiguous scope still requires clarification.
+Missing decisions and contradictory refusal reasons remain errors; no ready-state default is added.
+The internal request specification remains compatible, with a new `router_version` marker.
+
+The question set and grading rules are unchanged. Protocol tests use scripted outputs; only an
+actual model run can establish whether this revised contract improves diagnostic accuracy.
+See the [revision report](evidence/router-contract-v2.md) for local checks and the GPU-capacity blocker.
+
 ## Running
 
 From `src/api-service`, validate without a database or model:
@@ -140,3 +155,11 @@ all possible questions or failure modes are correct.
 - Ruff lint/format, public-content policy, changed Markdown links and Git whitespace checks passed.
   The staged diff was empty; no commit or push was performed by this implementation.
 - Real-model inference, full Docker/PostgreSQL integration and cloud evaluation were not run.
+
+## Subsequent cloud observation
+
+The 2026-10-31 real-model Cloud Run run completed with 3/63 scenarios passing. See the
+[cloud diagnosis](evidence/cloud-routed-evaluation.md) for exact denominators, representative
+router-contract failures, deployment status and cleanup. No request reached data tools or
+verification. `summary.json` now includes `stage_reach`; consult it before interpreting structural
+checks that can be true for empty cards or zero executed calls.

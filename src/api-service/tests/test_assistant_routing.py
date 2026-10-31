@@ -41,7 +41,20 @@ class MemoryStore:
 
 
 def decision(route="ready", **kwargs):
-    return ModelTurn(tool_calls=[call("route_request", route=route, intent="summary", **kwargs)])
+    return ModelTurn(
+        tool_calls=[
+            call(
+                "route_request",
+                decision=route,
+                task=kwargs.get("intent", "summary"),
+                metrics=kwargs.get("metrics", []),
+                time_phrase=(kwargs.get("window") or {}).get("phrase", ""),
+                baseline_phrase=(kwargs.get("baseline") or {}).get("phrase", ""),
+                language=kwargs.get("language", "en"),
+                reason=kwargs.get("reason", "out_of_scope" if route == "unsupported" else "none"),
+            )
+        ]
+    )
 
 
 def app(turns, store=None):
@@ -277,3 +290,86 @@ def test_guessed_metrics_and_numeric_substrings_require_clarification():
         assert not tools.calls
 
     asyncio.run(scenario())
+
+
+def test_flat_schema_is_complete_and_has_no_references():
+    import json
+
+    from healthops.assistant.routing import router_tool_schema
+
+    schema = router_tool_schema()["function"]["parameters"]
+    assert set(schema["required"]) == {
+        "decision",
+        "task",
+        "metrics",
+        "time_phrase",
+        "baseline_phrase",
+        "language",
+        "reason",
+    }
+    assert "$ref" not in json.dumps(schema) and "$defs" not in json.dumps(schema)
+    assert schema["properties"]["metrics"]["items"]["enum"]
+    assert schema["additionalProperties"] is False
+
+
+@pytest.mark.parametrize(
+    "phrase,start,end",
+    [
+        ("2026-09-02", "2026-09-02", "2026-09-02"),
+        ("2026-09-02 through 2026-09-04", "2026-09-02", "2026-09-04"),
+        ("past 15 days", "2026-07-27", "2026-08-10"),
+    ],
+)
+def test_flat_quotes_resolve_without_model_date_arithmetic(phrase, start, end):
+    from healthops.assistant.routing import quoted_window
+
+    result = resolve_window(quoted_window(phrase), [phrase], resolve("UTC", date(2026, 8, 10)), 93)
+    assert str(result.start_date) == start and str(result.end_date) == end
+
+
+@pytest.mark.parametrize("phrase", ["recently", "usual", "2026-02-30", "2026-09-02 or 2026-09-04"])
+def test_ambiguous_or_invalid_flat_dates_remain_unresolved(phrase):
+    from healthops.assistant.routing import quoted_window
+
+    assert quoted_window(phrase) is None
+
+
+def test_missing_decision_and_task_confusion_remain_errors():
+    from healthops.assistant.routing import RouterArguments
+
+    payload = {
+        "decision": "ready",
+        "task": "summary",
+        "metrics": ["steps"],
+        "time_phrase": "yesterday",
+        "baseline_phrase": "",
+        "language": "en",
+        "reason": "none",
+    }
+    with pytest.raises(ValueError):
+        RouterArguments.model_validate({k: v for k, v in payload.items() if k != "decision"})
+    with pytest.raises(ValueError):
+        RouterArguments.model_validate(payload | {"task": "unsupported"})
+    with pytest.raises(ValueError):
+        RouterArguments.model_validate(payload | {"decision": "unsupported"})
+
+
+def test_prompt_examples_are_complete_valid_and_not_user_scope():
+    import json
+    import re
+
+    from healthops.assistant.routing import ROUTER_PROMPT, RouterArguments
+
+    examples = re.findall(r"route_request\((\{.*?\})\)", ROUTER_PROMPT, re.DOTALL)
+    assert len(examples) >= 8
+    for value in examples:
+        RouterArguments.model_validate(json.loads(value))
+    # A date appearing only in a system example is never consent from the user.
+    from healthops.assistant.routing import quoted_window
+
+    assert (
+        resolve_window(
+            quoted_window("2026-09-02"), ["recently"], resolve("UTC", date(2026, 8, 10)), 93
+        )
+        is None
+    )

@@ -192,3 +192,37 @@ PYTHONPATH=src/api-service:src/api-service/scripts \
 
 The original local run disabled retrieval; cloud evaluation enables the reference corpus. Results
 must not be presented as an isolated LangGraph improvement or an overall answer-accuracy score.
+
+## Routed multi-turn cloud diagnostics
+
+`evaluate_routed_http.py` runs the new 63-scenario set through HTTP, including saved conversation
+IDs and versions. It reuses the independently authored gold and grader from `eval_routed.py`.
+Prerequisites include migration 0005, a running model, the existing synthetic operator tunnel,
+and a tagged evaluation revision with zero normal traffic and frozen-date overrides enabled.
+
+```bash
+PGGSSENCMODE=disable PYTHONPATH=src/api-service:src/api-service/scripts \
+  src/api-service/.venv/bin/python src/deployment/cloud-run/evaluate_routed_http.py \
+  --dataset src/api-service/.local/eval/cohort-baseline-v2 \
+  --credentials .local/cloud/ms3/synthetic \
+  --database-url-file .local/cloud/ms3/migrator-url \
+  --output src/api-service/.local/eval/NEW_ROUTED_RUN \
+  --url https://YOUR_EVALUATION_TAG_URL.run.app \
+  --revision YOUR_EVALUATION_REVISION
+```
+
+Use `--ids` with comma-separated scenario IDs for the smoke test. The runner checks the tagged
+URL's revision and traffic allocation, proves all three authenticated identities, and requires
+exactly those identities in the synthetic database. It does not import observations or migrate.
+IAM tokens refresh during long runs. A pre-execution 429 can be retried once; timeouts and 5xx
+are never automatically replayed because a conversation version might already be consumed.
+HTTP transport errors stop the run for infrastructure diagnosis. Application `model_error`
+responses remain scored failures: that status can also mean an invalid structured router output,
+so it must not automatically be classified as network failure. Partial artifacts remain private under `.local/eval/`.
+HTTP traces include exposed tool calls, request scope and verification attempts; raw internal
+router model proposals are not exposed by the API. Reference cases still score routing only.
+
+The [2026-10-31 routed cloud diagnosis](../../../docs/evidence/cloud-routed-evaluation.md)
+records 3/63 passed scenarios and no requests reaching execution. Migration 0005 was applied
+to the isolated synthetic DB. The new API remains a zero-traffic candidate; normal traffic was
+not promoted because the router contract failed real-model QA.
