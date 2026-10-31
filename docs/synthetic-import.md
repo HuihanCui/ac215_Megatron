@@ -8,12 +8,15 @@ HTTP. A separate smoke script checks the resulting accounts over HTTP.
 
 ## Restore the input
 
-From the repository root, restore only the synthetic version from the team's local DVC store:
+From the repository root, restore only the synthetic version from the team's DVC remote (the
+Cloud Storage bucket by default; a Google login with bucket access is required):
 
 ```bash
-# Optional local override if the store is not beside this repository:
-uvx --from dvc==3.67.1 dvc remote modify --local local url /absolute/path/to/healthops-dvc-store
-uvx --from dvc==3.67.1 dvc pull data/synthetic/synthetic-v0.1.dvc
+gcloud auth application-default login
+uvx --from "dvc[gs]==3.67.1" dvc pull data/synthetic/synthetic-v0.1.dvc
+# Offline alternative: a copy of the store next to the repository
+# uvx --from "dvc[gs]==3.67.1" dvc remote default --local local
+# uvx --from "dvc[gs]==3.67.1" dvc pull data/synthetic/synthetic-v0.1.dvc
 ```
 
 This does not rebuild data or change the shared DVC remote. The local override is ignored by

@@ -13,7 +13,7 @@ GIT_COMMIT := $(shell git describe --always --dirty 2>/dev/null || echo unknown)
 HOST_UID := $(shell id -u)
 HOST_GID := $(shell id -g)
 export GIT_COMMIT HOST_UID HOST_GID
-DVC ?= uvx --from dvc==3.67.1 dvc
+DVC ?= uvx --from "dvc[gs]==3.67.1" dvc
 
 .PHONY: run data rag app all dvc-track dvc-pull synthetic-import
 

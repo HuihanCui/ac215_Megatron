@@ -65,14 +65,16 @@ ollama pull qwen3:8b            # the assistant (needed to ask questions)
 ollama pull qwen3:4b            # only to build new data versions
 ```
 
-**3. Get the code and the data store.** Clone the `milestone3` branch and put the DVC store
-`healthops-dvc-store/` (shared by the team as a copy; the data never goes into Git) next to the
-repository folder:
+**3. Get the code and access to the data.** Clone the `milestone3` branch and log in to Google
+Cloud with an account that can read the team's data bucket (the data never goes into Git; see
+[data/README.md](data/README.md)). Without cloud access, put a copy of the offline store
+`healthops-dvc-store/` next to the repository folder and select it instead:
 
 ```bash
 git clone -b milestone3 https://github.com/HuihanCui/ac215_Megatron.git
-tar -xf healthops-dvc-store.tar -C .     # or copy the folder: ./healthops-dvc-store beside ./ac215_Megatron
 cd ac215_Megatron
+gcloud auth application-default login   # bucket access; or, offline:
+# tar -xf ../healthops-dvc-store.tar -C .. && uvx --from "dvc[gs]==3.67.1" dvc remote default --local local
 ```
 
 **4. Build and start everything** (one command; about 2 GB of disk plus the Docker images):
@@ -113,7 +115,7 @@ repository root; `make all` (step 4 above) runs all three in order.
 
 `make all` runs four steps and stops at the first failure:
 
-1. `make dvc-pull` restores `raw-v1`, `canonical-v0.1` and `synthetic-v0.1` from the DVC store,
+1. `make dvc-pull` restores `raw-v1`, `canonical-v0.1` and `synthetic-v0.1` from the DVC remote,
    checked against the hashes in Git. Committed versions are pulled, not rebuilt: a rebuild under
    the same names is refused, and the LLM-written context would differ.
 2. `make run`: each data container logs its versions and the Git commit, finds its version

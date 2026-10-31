@@ -17,10 +17,13 @@ data/
 
 Two ways, from the repository root:
 
-1. **Pull a version someone already built** (needs access to the DVC remote; the remote is the
-   local folder `../healthops-dvc-store` next to the repository, see `.dvc/config`, so this works
-   on the machine that built the data or with a copy of that folder):
-   `make dvc-pull`
+1. **Pull a version someone already built** from the DVC remote: `make dvc-pull`. The default
+   remote (`.dvc/config`) is the team's Cloud Storage bucket
+   `gs://ac215-project-509705-healthops-data/healthops-dvc-store` in the GCP project, which needs
+   a Google login with read access to the bucket (`gcloud auth application-default login`).
+   Without cloud access, select the offline remote, a copy of the `healthops-dvc-store` folder
+   next to the repository: `uvx --from "dvc[gs]==3.67.1" dvc remote default --local local`.
+   The same bucket is the dataset source for Vertex AI training jobs.
 2. **Rebuild from the public sources** (Docker with Compose; downloads about 95 MB):
    `cp .env.example .env && make run`
 
@@ -56,8 +59,8 @@ Committed versions (`raw-v1`, `canonical-v0.1` and `synthetic-v0.1` built from G
 | `synthetic-v0.1` | 2026-10-19 | 9 | 610 MB | 5000 users (2000 Apple Watch only, 2000 Fitbit only, 1000 paired); LLM context with `qwen3:4b`: 500 personal schedules and a 38-template event library; no rows dropped by validation |
 | `synthetic-v0.2` | 2026-10-31 | 10 | 609 MB | Same 5000 users, trajectories, context and missingness as `synthetic-v0.1` (the LLM answers were replayed from its cache; one of the 500 schedules needed a fresh call), plus a systematic device-bias layer on sleep, steps and resting heart rate from literature priors ([docs/device-bias.md](../docs/device-bias.md)); every applied value is in `device_bias_daily.parquet`; no rows dropped by validation |
 
-To add a version: set a new name in `.env`, run `make run`, then `make dvc-track`, and commit
-`data/manifests/` with the new `.dvc` files.
+To add a version: set a new name in `.env`, run `make run`, then `make dvc-track` (pushes the
+data to the bucket), and commit `data/manifests/` with the new `.dvc` files.
 
 Rules:
 

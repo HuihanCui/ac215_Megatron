@@ -5,7 +5,7 @@
 # Afterwards commit data/manifests/*.yaml and the new .dvc files with Git.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-DVC=${DVC:-"uvx --from dvc==3.67.1 dvc"}
+DVC=${DVC:-"uvx --from \"dvc[gs]==3.67.1\" dvc"}
 
 for manifest in data/manifests/*.yaml; do
   version=$(basename "$manifest" .yaml)
