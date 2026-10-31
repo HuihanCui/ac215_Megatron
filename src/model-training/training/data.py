@@ -28,6 +28,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 
 METRICS = ("sleep", "steps", "rhr")
 PROVIDERS = ("healthkit", "google_health")
@@ -124,6 +126,21 @@ def _daily_readings(obs: pd.DataFrame, beds: pd.DataFrame) -> pd.DataFrame:
     return daily
 
 
+OBSERVATION_COLUMNS = ["user_id", "metric", "value", "started_at", "source_timezone"]
+
+
+def _read_observations(path: Path, users: set[str]) -> pd.DataFrame:
+    """Only the users, metrics and columns the daily table needs. The Apple Watch file is
+    mostly heart-rate samples (about 85 % of its rows), which are never read into memory."""
+    metrics = [canonical for canonical, *_ in SOURCE.values()]
+    table = pq.read_table(
+        path,
+        columns=OBSERVATION_COLUMNS,
+        filters=(pc.field("user_id").isin(list(users))) & (pc.field("metric").isin(metrics)),
+    )
+    return table.to_pandas()
+
+
 def build_daily(
     data_root: Path, version: str, users_limit: int | None = None, seed: int = 0
 ) -> pd.DataFrame:
@@ -134,8 +151,9 @@ def build_daily(
     if users_limit and users_limit < len(users):
         users = users.sample(users_limit, random_state=seed).sort_values("user_id")
     keep = set(users["user_id"])
-    latent = pd.read_parquet(folder / "latent_daily.parquet")
-    latent = latent[latent["user_id"].isin(keep)].copy()
+    latent = pq.read_table(
+        folder / "latent_daily.parquet", filters=pc.field("user_id").isin(list(keep))
+    ).to_pandas()
     latent["date"] = pd.to_datetime(latent["date"])
     beds = _bed_times(latent, users)
 
@@ -148,16 +166,17 @@ def build_daily(
     daily = daily.merge(users[["user_id", "cohort", "timezone"]], on="user_id")
 
     for provider in PROVIDERS:
-        obs = pd.read_parquet(folder / f"observations_{provider}.parquet")
-        obs = obs[obs["user_id"].isin(keep)]
-        readings = _daily_readings(obs, beds)
+        readings = _daily_readings(
+            _read_observations(folder / f"observations_{provider}.parquet", keep), beds
+        )
         for name in METRICS:
             part = readings[readings["metric"] == name][["user_id", "date", "value"]]
             part = part.rename(columns={"value": f"obs_{SHORT[provider]}_{name}"})
             daily = daily.merge(part, on=["user_id", "date"], how="left")
 
-    bias = pd.read_parquet(folder / "device_bias_daily.parquet")
-    bias = bias[bias["user_id"].isin(keep)].copy()
+    bias = pq.read_table(
+        folder / "device_bias_daily.parquet", filters=pc.field("user_id").isin(list(keep))
+    ).to_pandas()
     bias["date"] = pd.to_datetime(bias["date"])
     long_to_short = {canonical: name for name, (_, _, canonical, _) in SOURCE.items()}
     bias["metric"] = bias["metric"].map(long_to_short)
