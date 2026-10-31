@@ -47,13 +47,14 @@ The data-collector verifies every downloaded file against the checksum its publi
 of our own code and configuration, numbered major.minor: a minor step for new content with the
 same schema, `v1.0` once the schema is frozen for downstream use.
 
-Committed versions (all built from Git commit `e3bc4ea`; details in `manifests/`):
+Committed versions (`raw-v1`, `canonical-v0.1` and `synthetic-v0.1` built from Git commit `e3bc4ea`, `synthetic-v0.2` from `6929361`; details in `manifests/`):
 
 | Version | Built | Files | Size | Contents |
 |---|---|---|---|---|
 | `raw-v1` | 2026-10-18 | 515 | 227 MB | NetHealth Fitbit CSVs, BIDSleep `hr.csv` + `labels.mat` for 253 nights (47 subjects, no motion), Synthea tables for 5000 patients |
 | `canonical-v0.1` | 2026-10-18 | 3 | 49 MB | NetHealth 1,399,623 rows (623 users), BIDSleep 1,603,981 rows (47 users) |
 | `synthetic-v0.1` | 2026-10-19 | 9 | 610 MB | 5000 users (2000 Apple Watch only, 2000 Fitbit only, 1000 paired); LLM context with `qwen3:4b`: 500 personal schedules and a 38-template event library; no rows dropped by validation |
+| `synthetic-v0.2` | 2026-10-31 | 10 | 609 MB | Same 5000 users, trajectories, context and missingness as `synthetic-v0.1` (the LLM answers were replayed from its cache; one of the 500 schedules needed a fresh call), plus a systematic device-bias layer on sleep, steps and resting heart rate from literature priors ([docs/device-bias.md](../docs/device-bias.md)); every applied value is in `device_bias_daily.parquet`; no rows dropped by validation |
 
 To add a version: set a new name in `.env`, run `make run`, then `make dvc-track`, and commit
 `data/manifests/` with the new `.dvc` files.
