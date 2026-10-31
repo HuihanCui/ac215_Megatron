@@ -72,11 +72,11 @@ still a legitimate executed result; `ready` does not mean the database contains 
 
 ## Boundaries
 
-This implements clarification and a typed request description. It does not yet enforce every
-execution argument against that description, check answer completeness, repair invalid final
-claims, or introduce natural-language rewriting. Classification and selection among grounded metric mentions still
-rely on the model and need held-out evaluation. Fixed clarification questions are localized;
-existing final answer templates remain English. General chat memory is not implemented.
+The next increment now enforces execution scope, checks evidence/answer coverage, and allows
+one bounded verification correction; see [execution guards](assistant-execution-guards.md).
+Classification and selection among grounded metric mentions still rely on the model and need
+held-out evaluation. Fixed clarification questions are localized; final templates remain
+English. General chat memory and unconstrained natural-language rewriting are not implemented.
 
 ## Verification
 

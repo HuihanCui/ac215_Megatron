@@ -70,3 +70,13 @@ adds one model call; the overall HTTP deadline includes intake and execution.
 
 This increment requires a migration and a new deployment image. It has not been deployed by
 editing these files, and scripted tests do not measure real Qwen routing accuracy.
+
+
+### Execution scope and completeness
+
+The routed path passes a typed `RequestSpec` to the tool graph. `assistant/guards.py` checks
+intent, metrics, dates and source context before executing tools. The verify node checks all
+required metric/source cards and may return to the same model for one correction, without
+resetting budgets. `window_summary` and `available_series` are deterministic claim renderers.
+Responses include coverage and both verification attempts for evaluation. See
+[execution guard semantics](../../docs/assistant-execution-guards.md).

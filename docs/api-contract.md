@@ -272,9 +272,9 @@ reference date and timezone are retained. The response returns the resolved date
 
 **Tool calls.** Intake uses only the structured `route_request` decision. The execution model may call `availability`, `daily_summary`, `period_comparison`
 (schemas generated from the tool parameter models, with no identity, timezone or provider
-field), `lookup_reference`, `state_findings`, and `decline_request`. A provider filter written by the model is dropped and reported
-as `provider_filter_ignored`; results are grouped per provider anyway. Comparison windows given
-in reverse order are reordered so that baseline is the earlier window, reported as
+field), `lookup_reference`, `state_findings`, and `decline_request`. In the routed HTTP path, a conflicting model-written provider is rejected before execution.
+The legacy unscoped toolbox drops model filters as `provider_filter_ignored`. Scoped HTTP calls must match the confirmed comparison windows exactly. Legacy unscoped
+comparison windows given in reverse order are reordered so that baseline is earlier, reported as
 `windows_reordered_baseline_is_earlier`, and the model is told. Arguments are validated with the same Pydantic models, the
 authenticated `user_id` and the request `timezone` are injected, and the tool's own limits
 (date range, window overlap, record budget) still apply. Tools run in a worker thread with a
@@ -308,7 +308,7 @@ displayed as "no reliable value") or `none` (no records; displayed as "no data")
 value is never displayed as zero), one comparison card per provider (both windows, values, days with
 data, the difference and a direction computed by the server), or one availability card. Cards
 never sum across days or merge providers; interval sums are labelled as not full-day coverage.
-The model finishes by calling `state_findings` with one to eight findings, each a plain string
+The model finishes by calling `state_findings` alone with the complete findings, each a plain string
 `<type> <evidence_id> [<ISO date>]` with type `value_on_date`, `window_difference` or
 `missing_data`, citing a card's `evidence_id`. Parsing is tolerant (commas, repeated findings),
 verification is strict: Python checks every claim against the cards (the date must be a real
@@ -317,12 +317,21 @@ really be missing) and renders fixed template sentences; the direction of change
 the card, never from the model. A `missing_data` sentence distinguishes "no records" from
 "records exist but no reliable value", per day and for a whole window; a date such as
 `2026-09-31` is rejected as "not a calendar date" and degrades the explanation rather than
-raising. If any
-finding is unparseable or invalid, or the model answers in prose instead of findings,
+raising. If a scoped finding is invalid or coverage is incomplete, one bounded correction is offered.
+If the corrected finding is still invalid/incomplete, or the model answers in prose instead of findings,
 `explanation_status` is `unverified` and `answer` is the fixed fallback text while the cards
 still show the data. Model prose is returned only as `model_text` for debugging; clients must
 not display it as an answer or execute JSON embedded in it. `answer` is therefore always
 template text or a fixed message.
+
+**Scope and coverage.** Routed requests enforce the confirmed metrics, tool family, exact
+windows and source context before any data query. `coverage` reports query/result/answer state
+for each required target. `completion_status` is `complete`, `incomplete` or `not_checked`.
+`verification_attempts` records invalid reasons and missing targets (at most two attempts for
+scoped requests). New finding types `window_summary` and `available_series` cover a whole daily
+card or inventory without inventing a health judgement. See [execution guards](assistant-execution-guards.md)
+for exact coverage rules and limitations. Legacy direct-core calls without a request spec do
+not enforce these checks and report `not_checked`.
 
 **Reference library (RAG).** A fourth model-callable tool, `lookup_reference(query)`, runs a
 semantic search (pgvector, cosine) over licence-checked reference passages embedded with
