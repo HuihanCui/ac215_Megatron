@@ -96,6 +96,11 @@ def _bed_times(latent: pd.DataFrame, users: pd.DataFrame) -> pd.DataFrame:
         )
     beds = pd.concat(parts, ignore_index=True)
     beds["bed_at"] = pd.to_datetime(beds["bed_at"], utc=True).astype("datetime64[ns, UTC]")
+    # The synthesizer starts a night at this instant in integer nanoseconds and the parquet
+    # schema stores it in microseconds, so a reading can sit a fraction of a millisecond before
+    # the nanosecond value recomputed here. A night begins one minute early so that a reading at
+    # the bedtime itself still matches it; the previous night's wake is hours earlier.
+    beds["bed_at"] = beds["bed_at"].dt.floor("min") - pd.Timedelta(minutes=1)
     return beds.sort_values("bed_at")
 
 

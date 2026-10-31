@@ -313,3 +313,29 @@ def test_tracker_ignores_empty_wandb_variables(tmp_path, monkeypatch):
     tracker.log({"x": 1.0})
     tracker.finish()
     assert any(tmp_path.rglob("offline-run-*"))
+
+
+def test_fitbit_sleep_logged_at_the_bedtime_is_matched():
+    """The synthesizer starts a Fitbit sleep log at ``midnight + int(bedtime_hour * HOUR)`` in
+    integer nanoseconds (observe.py ``_timeline``) and the parquet schema stores it in
+    microseconds, so the stored start is up to a millisecond before the nanosecond bedtime
+    recomputed from the latent table. The backward match from reading to night must still
+    attach that reading to its night; before the fix nearly every Fitbit night was dropped."""
+    hour_ns = 3_600_000_000_000
+    rng = np.random.default_rng(7)
+    rows, lat = [], []
+    for d, date in enumerate(pd.date_range("2026-06-01", periods=5, freq="D")):
+        bedtime_hour = float(rng.normal(23.4, 0.9))  # a drawn bedtime, as calibrated ones are
+        midnight_ns = date.tz_localize(TZ).tz_convert("UTC").value
+        bed = pd.Timestamp(midnight_ns + int(bedtime_hour * hour_ns), tz="UTC").floor("us")
+        rows.append(("synthetic-00001", "sleep_duration", 420 * 60, bed, TZ))
+        lat.append({"user_id": "synthetic-00001", "date": date, "bedtime_hour": bedtime_hour})
+    obs = pd.DataFrame(rows, columns=data.OBSERVATION_COLUMNS)
+    users = pd.DataFrame({"user_id": ["synthetic-00001"], "timezone": [TZ]})
+    beds = data._bed_times(pd.DataFrame(lat), users)
+    readings = data._daily_readings(obs, beds)
+    nights = readings[readings["metric"] == "sleep"]
+    assert len(nights) == 5, nights
+    assert np.allclose(nights["value"], 420)
+    assert list(nights["date"]) == list(pd.date_range("2026-06-01", periods=5, freq="D"))
+    assert (beds["bed_at"].to_numpy() <= obs["started_at"].to_numpy()).all()
