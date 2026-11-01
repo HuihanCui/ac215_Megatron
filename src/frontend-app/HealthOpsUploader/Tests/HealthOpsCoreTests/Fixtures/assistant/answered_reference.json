@@ -25,7 +25,9 @@
       "title": "Data channels and why HRV values are not comparable across them",
       "tool": "lookup_reference",
       "unit": null,
-      "warning_text": [],
+      "warning_text": [
+        "Reference quotes are matched to their source, not certified safe or medically valid."
+      ],
       "warnings": []
     }
   ],

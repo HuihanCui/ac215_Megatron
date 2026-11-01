@@ -14,6 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from healthops.assistant.cards import WARNING_TEXT, Card, format_value
+from healthops.assistant.reference_safety import reference_allowed
 
 FALLBACK_EXPLANATION = (
     "An explanation could not be generated reliably for this answer. The data cards below show "
@@ -134,6 +135,17 @@ def verify_claim(claim: Claim, cards: list[Card]) -> VerifiedClaim:
             )
         if not card.text:
             return VerifiedClaim(claim=claim, valid=False, reason="reference card has no text")
+        if not reference_allowed(
+            {
+                "text": card.text,
+                "source_title": card.title,
+                "publisher": card.publisher,
+                "section": card.section,
+                "license": card.license,
+                "url": card.source_url,
+            }
+        ):
+            return VerifiedClaim(claim=claim, valid=False, reason="reference content withheld")
         where = f", {card.section}" if card.section else ""
         sentence = (
             f'{card.title} ({card.publisher}{where}) says: "{card.text}" '

@@ -33,6 +33,7 @@ from healthops.assistant.contracts import (
 from healthops.assistant.guards import coverage, scope_error
 from healthops.assistant.model import ChatModel, ModelError, ModelTurn
 from healthops.assistant.prompts import DISCLAIMER, SYSTEM_PROMPT
+from healthops.assistant.reference_safety import BLOCKED, screen_result
 from healthops.assistant.routing import RequestSpec
 from healthops.assistant.time_semantics import describe, resolve
 from healthops.assistant.toolbox import Toolbox
@@ -119,8 +120,6 @@ def card_hint(card) -> dict:
         return {
             "evidence_id": card.evidence_id,
             "claim_types": ["reference"],
-            "source": card.title,
-            "section": card.section,
         }
     return {
         "evidence_id": card.evidence_id,
@@ -398,6 +397,18 @@ class Assistant:
                         timezone=state.semantics.timezone,
                         provider=request.provider,
                     )
+                if call.name == "lookup_reference" and outcome.result is not None:
+                    outcome.result = screen_result(outcome.result)
+                    outcome.has_usable_data = bool(outcome.result.get("references"))
+                    if BLOCKED in outcome.result.get("warnings", []):
+                        outcome.record.warnings = list(
+                            dict.fromkeys([*outcome.record.warnings, BLOCKED])
+                        )
+                    # Do not forward retrieved prose, metadata, or echoed queries to the model.
+                    outcome.for_model = {
+                        "reference_policy": "Use only the supplied evidence handles. "
+                        "Source quotations are rendered by the server."
+                    }
                 state.records.append(outcome.record)
                 if outcome.findings is not None:
                     messages.append(
@@ -455,7 +466,10 @@ class Assistant:
                         state.explanation_status = "not_applicable"
                         state.finish(
                             "insufficient_data",
-                            "No matching reference was found in the library. "
+                            "Reference content was withheld by the safety screen; "
+                            "there is no usable passage to quote."
+                            if BLOCKED in outcome.result.get("warnings", [])
+                            else "No matching reference was found in the library. "
                             "Try a more specific term; there is no source passage to quote.",
                         )
                         return {"route": "end"}

@@ -132,7 +132,18 @@ def lookup_reference_tool(
         )
         for hit in hits
     ]
-    warnings = [] if references else ["no_reference_found"]
+    from healthops.assistant.reference_safety import BLOCKED, reference_allowed
+
+    # Screen the full stored chunk, before quotation truncation could hide an instruction.
+    safe = [
+        reference
+        for reference, hit in zip(references, hits)
+        if reference_allowed(reference.model_dump() | {"text": hit.chunk.text})
+    ]
+    warnings = [BLOCKED] if len(safe) != len(references) else []
+    references = safe
+    if not references:
+        warnings.append("no_reference_found")
     return ReferenceLookupResult(
         query=params.query, references=references, warnings=warnings, definitions=definitions
     )

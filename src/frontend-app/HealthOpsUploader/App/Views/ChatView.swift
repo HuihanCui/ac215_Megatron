@@ -183,7 +183,10 @@ struct AnswerView: View {
 
     private var explanationText: String {
         switch presentation.explanationBadge {
-        case .verified: return "explanation verified against the cards"
+        case .verified:
+            return response.cards.contains(where: { $0.kind == .reference })
+                ? "source match checked · not a safety review"
+                : "explanation verified against the cards"
         case .unverified: return "explanation not verified; read the cards"
         case .notApplicable: return "no explanation step"
         }
