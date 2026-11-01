@@ -27,6 +27,11 @@ the interface must not identify a winning device or imply clinical accuracy.
 
 ## Clarification card
 
+Place clarification in the bottom composer area, separate from the answer transcript.
+Use horizontal option rows and a compact free-text field; replace the ordinary composer
+while clarification is pending. Long native option lists scroll within a bounded area.
+Keep touch targets at least 44 points high.
+
 For "How have I been doing recently?", show both missing fields together:
 
 - Time range (single select): Past 7 days / Past 15 days / Past 30 days.

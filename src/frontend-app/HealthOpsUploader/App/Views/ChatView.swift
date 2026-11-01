@@ -22,15 +22,6 @@ struct ChatView: View {
                         List(assistant.turns) { turn in
                             VStack(alignment: .leading, spacing: 12) {
                                 TurnView(turn: turn)
-                                if turn.id == assistant.turns.last?.id,
-                                   let response = assistant.pendingResponse,
-                                   let form = response.clarification, form.version == 1 {
-                                    ClarificationView(form: form, busy: assistant.busy,
-                                                      canSubmit: model.hasToken && model.serverURL != nil,
-                                                      submit: { text in assistant.questionDraft = text; send() },
-                                                      cancel: { assistant.reset(reason: "clarification cancelled") })
-                                        .id("\(response.conversationID ?? "")-\(response.conversationVersion ?? 0)")
-                                }
                             }.id(turn.id)
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
@@ -89,21 +80,30 @@ struct ChatView: View {
                 }
             }
             .pickerStyle(.segmented)
-            HStack {
-                TextField("Question about your recorded data", text: $assistant.questionDraft, axis: .vertical)
-                    .lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($composing)
-                    .submitLabel(.send)
-                    .onSubmit(send)
-                if assistant.busy {
-                    Button("Cancel", role: .cancel) { assistant.cancel() }
-                } else {
-                    Button("New question") { assistant.reset(reason: "new question") }
-                        .disabled(assistant.busy)
-                    Button("Send", action: send)
-                        .buttonStyle(AskButtonStyle(filled: true))
-                        .disabled(!canSend)
+            if let response = assistant.pendingResponse,
+               let form = response.clarification, form.version == 1, !assistant.busy {
+                ClarificationView(form: form, busy: assistant.busy,
+                                  canSubmit: model.hasToken && model.serverURL != nil,
+                                  submit: { text in assistant.questionDraft = text; send() },
+                                  cancel: { assistant.reset(reason: "clarification cancelled") })
+                    .id("\(response.conversationID ?? "")-\(response.conversationVersion ?? 0)")
+            } else {
+                HStack {
+                    TextField("Question about your recorded data", text: $assistant.questionDraft, axis: .vertical)
+                        .lineLimit(1...4)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($composing)
+                        .submitLabel(.send)
+                        .onSubmit(send)
+                    if assistant.busy {
+                        Button("Cancel", role: .cancel) { assistant.cancel() }
+                    } else {
+                        Button("New question") { assistant.reset(reason: "new question") }
+                            .disabled(assistant.busy)
+                        Button("Send", action: send)
+                            .buttonStyle(AskButtonStyle(filled: true))
+                            .disabled(!canSend)
+                    }
                 }
             }
         }
@@ -342,37 +342,41 @@ struct ClarificationView: View {
     @State private var draft = ClarificationDraft()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Make your question specific", systemImage: "slider.horizontal.3")
-                .font(.system(.headline, design: .monospaced))
-            Divider().overlay(Color.primary)
-            ForEach(form.fields) { field in
-                Text(field.label).font(.subheadline.bold())
-                if field.selection == "multiple" { Text("Choose one or more").font(.caption) }
-                if field.selection == "single" { Text("Choose one").font(.caption) }
-                if ["single", "multiple"].contains(field.selection) {
-                    ForEach(field.options) { option in
-                        let selected = draft.selected[field.id, default: []].contains(option.id)
-                        Button {
-                            draft.toggle(option, in: field)
-                        } label: {
-                            HStack {
-                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                Text(option.label)
-                                Spacer()
-                            }.frame(minHeight: 30)
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Let’s make it specific", systemImage: "slider.horizontal.3")
+                .font(.subheadline.bold())
+            // Keep long option lists scrollable without taking over the conversation.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(form.fields) { field in
+                        Text(field.label).font(.caption).foregroundStyle(.secondary)
+                        if ["single", "multiple"].contains(field.selection) {
+                            ScrollView(.horizontal) {
+                                HStack(spacing: 6) {
+                                    ForEach(field.options) { option in
+                                        let selected = draft.selected[field.id, default: []].contains(option.id)
+                                        Button {
+                                            draft.toggle(option, in: field)
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                if selected { Image(systemName: "checkmark") }
+                                                Text(option.label).fixedSize()
+                                            }
+                                        }
+                                        .buttonStyle(AskButtonStyle(filled: selected))
+                                        .accessibilityAddTraits(selected ? .isSelected : [])
+                                        .accessibilityHint(field.selection == "multiple" ? "Choose one or more" : "Choose one")
+                                        .disabled(busy)
+                                    }
+                                }
+                            }
                         }
-                        .buttonStyle(AskButtonStyle(filled: selected))
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .disabled(busy)
                     }
                 }
             }
-            TextField("Your own dates, metric, or correction", text: $draft.custom, axis: .vertical)
-                .textFieldStyle(.roundedBorder).lineLimit(2...4).disabled(busy)
-            if !draft.reply(for: form).isEmpty {
-                Text("You will send: \(draft.reply(for: form))").font(.caption).foregroundStyle(.secondary)
-            }
+            .frame(maxHeight: 140)
+            TextField("Or type your own dates, metric, or correction", text: $draft.custom, axis: .vertical)
+                .textFieldStyle(.roundedBorder).lineLimit(1...2).disabled(busy)
             HStack {
                 Button("Confirm scope") { submit(draft.reply(for: form)) }
                     .buttonStyle(AskButtonStyle(filled: true))
@@ -380,7 +384,7 @@ struct ClarificationView: View {
                 Button("Cancel", role: .cancel, action: cancel).disabled(busy)
             }
         }
-        .padding(16)
+        .padding(12)
         .background(AskAppearance.paper, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary, lineWidth: 1.5))
     }
