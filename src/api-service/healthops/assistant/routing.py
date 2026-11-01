@@ -136,7 +136,7 @@ class RequestSpec(BaseModel):
     baseline: DateWindow | None
     language: Literal["en", "zh"]
     unresolved_fields: list[str]
-    router_version: str = "2026-10-31.2"
+    router_version: str = "2026-11-01.1"
 
 
 ALIASES = {
@@ -164,16 +164,23 @@ ALIASES = {
 }
 
 
+def normalized_time_phrase(phrase: str) -> str:
+    """Normalize surface wording only; never infer a missing date range."""
+    phrase = phrase.strip().rstrip(".!?。！？").strip()
+    return re.sub(r"^the\s+", "", phrase, flags=re.IGNORECASE)
+
+
 def quoted_window(phrase: str) -> WindowProposal | None:
     """Parse a quoted supported phrase; grounding and date bounds are checked afterwards."""
     phrase = phrase.strip()
+    normalized = normalized_time_phrase(phrase)
     for kind, pattern in ALIASES.items():
-        if re.fullmatch(pattern, phrase.lower()):
+        if re.fullmatch(pattern, normalized.lower()):
             return WindowProposal(phrase=phrase, kind=kind)
     iso = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
     match = re.fullmatch(
         rf"(?:from\s+)?({iso})(?:\s*(?:to|through|until|\u81f3|\u5230)\s*({iso}))?",
-        phrase,
+        normalized,
         flags=re.IGNORECASE,
     )
     if match:
@@ -203,7 +210,7 @@ def resolve_window(
         if not start or not end or start.isoformat() not in phrase or end.isoformat() not in phrase:
             return None
     else:
-        if not re.fullmatch(ALIASES[proposal.kind], phrase):
+        if not re.fullmatch(ALIASES[proposal.kind], normalized_time_phrase(phrase)):
             return None
         k = proposal.kind
         if k in ("today", "yesterday", "last_night"):

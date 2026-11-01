@@ -58,7 +58,18 @@ The internal request specification remains compatible, with a new `router_versio
 
 The question set and grading rules are unchanged. Protocol tests use scripted outputs; only an
 actual model run can establish whether this revised contract improves diagnostic accuracy.
-See the [revision report](evidence/router-contract-v2.md) for local checks and the GPU-capacity blocker.
+See the [revision report](evidence/router-contract-v2.md) for local checks and historical
+capacity blockers, and the [completed v2 retest](evidence/router-contract-v2-retest.md).
+
+## Time parsing and execution contract revision 2026-11-01.1
+
+Supported time phrases now tolerate a leading English article and terminal sentence punctuation
+while retaining the original quote for user grounding. Execution-tool schemas inline enum
+definitions, expose metric as a string, and provide complete argument examples. Malformed
+metric objects are rejected with type-specific feedback rather than silently coerced.
+The Router output marker and execution prompt version are `2026-11-01.1`; the Router prompt
+itself is unchanged. The question set and grading rules remain frozen.
+See [implementation, checks and live evaluation](evidence/execution-contract-v3.md).
 
 ## Running
 

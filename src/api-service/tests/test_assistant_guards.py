@@ -375,3 +375,20 @@ def test_reference_requires_a_valid_citation_not_every_retrieval_candidate():
         [verified],
     )
     assert report[0].reported and not report[0].unreported_evidence_ids
+
+
+@pytest.mark.parametrize("metric", [{"type": "resting_heart_rate"}, ["resting_heart_rate"], None])
+def test_malformed_metric_feedback_allows_correction_without_executing_bad_scope(metric):
+    result, _, tools = run(
+        [
+            ModelTurn(tool_calls=[query(metric=metric)]),
+            ModelTurn(tool_calls=[query()]),
+            findings("window_summary e1.healthkit"),
+        ]
+    )
+    rejected = result.tool_calls[0]
+    assert rejected.status == "rejected"
+    assert "plain enum string" in rejected.error
+    assert len([c for c in tools.calls if c[0] == "daily_summary"]) == 1
+    assert result.explanation_status == "verified"
+    assert result.completion_status == "complete"

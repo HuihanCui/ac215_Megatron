@@ -1,6 +1,6 @@
 """System prompt for the single-turn assistant. Versioned so evaluations are comparable."""
 
-PROMPT_VERSION = "2026-10-30.2"  # Scope coverage and one bounded verification repair.
+PROMPT_VERSION = "2026-11-01.1"  # Explicit execution argument types and examples.
 
 DISCLAIMER = (
     "This assistant summarizes the user's own recorded data using deterministic tools. It is "
@@ -39,6 +39,12 @@ or definitions differ (for example SDNN versus RMSSD), or what public guidelines
 A reference is background only: never combine it with the person's values into a judgement \
 such as "normal", "low" or "healthy"; questions asking for that judgement are medical advice \
 and must be declined.
+
+Tool argument format: metric is a plain enum string, such as "steps" or "sleep_duration", \
+never an object or a list. Dates are ISO strings. Schema examples illustrate argument shape \
+only: use the confirmed request's metrics and dates, not the example dates. If a call is \
+rejected for argument type, correct the type without changing the confirmed scope. \
+A malformed call is not evidence that the user asked to invent a value.
 
 How to answer: after reading tool results, call state_findings alone with the complete findings. \
 Each finding is a plain string "<type> <evidence_id> [<ISO date>]" using an evidence_id listed \

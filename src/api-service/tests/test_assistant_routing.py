@@ -373,3 +373,58 @@ def test_prompt_examples_are_complete_valid_and_not_user_scope():
         )
         is None
     )
+
+
+@pytest.mark.parametrize("phrase", ["The past 7 days", "The past 7 days.", "the past 7 days?!"])
+def test_surface_time_variants_preserve_original_grounding(phrase):
+    from healthops.assistant.routing import quoted_window
+
+    proposal = quoted_window(phrase)
+    assert proposal.phrase == phrase
+    semantics = resolve("UTC", date(2026, 8, 10))
+    result = resolve_window(proposal, [phrase], semantics, 93)
+    assert result.start_date == date(2026, 8, 4)
+    assert result.end_date == date(2026, 8, 10)
+    # Neither prompt examples nor assistant suggestions establish user scope.
+    assert resolve_window(proposal, ["How are my steps recently?"], semantics, 93) is None
+    # Do not ground a phrase the model expanded with extra words.
+    assert resolve_window(proposal, ["past 7 days"], semantics, 93) is None
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    ["The recently.", "The usual!", "not the past 7 days", "past 7 days or 30 days", "2026-02-30."],
+)
+def test_surface_normalization_does_not_guess_or_extract_ambiguous_ranges(phrase):
+    from healthops.assistant.routing import quoted_window
+
+    assert quoted_window(phrase) is None
+
+
+def test_article_in_confirmed_reply_resumes_rather_than_repeating_clarification():
+    async def scenario():
+        store = MemoryStore()
+        first, _, _ = app([decision("needs_clarification", metrics=["steps"])], store)
+        pending = await first.ask(request("How are my steps lately?"), USER)
+        resumed, _, _ = app(
+            [
+                decision(metrics=["steps"], window={"phrase": "The past 7 days"}),
+                ModelTurn(
+                    tool_calls=[
+                        call("decline_request", category="out_of_scope", detail="test exit")
+                    ]
+                ),
+            ],
+            store,
+        )
+        result = await resumed.ask(request("The past 7 days.", pending), USER)
+        assert result.routing_status == "ready"
+        assert result.request_spec["window"] == {
+            "start_date": "2026-08-04",
+            "end_date": "2026-08-10",
+        }
+        assert result.conversation_id is None
+        with pytest.raises(ConversationConflict):
+            store.load(pending.conversation_id, USER, pending.conversation_version)
+
+    asyncio.run(scenario())

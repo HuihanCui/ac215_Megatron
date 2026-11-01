@@ -1,5 +1,9 @@
 # Router contract revision: 2026-10-31.2
 
+Update: the later live retest completed 35/63 scenarios. See the
+[completed retest and diagnosis](router-contract-v2-retest.md). Capacity-blocked attempts
+below are retained as historical evidence.
+
 ## Change
 
 The previous live Cloud Run diagnostic passed 3/63 scenarios; 60 requests failed before

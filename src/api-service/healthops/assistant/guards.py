@@ -33,6 +33,8 @@ def scope_error(name: str, arguments: str, spec: RequestSpec, timezone: str, pro
         return "Timezone differs from the authenticated request context."
     if "provider" in raw and raw["provider"] != provider:
         return "Provider differs from the source selected in the interface."
+    if name != "availability" and not isinstance(raw.get("metric"), str):
+        return 'metric must be a plain enum string, e.g. "steps", not an object or list.'
     if name != "availability" and raw.get("metric") not in spec.metrics:
         return "Metric is not in the confirmed request."
     if spec.window is None:
