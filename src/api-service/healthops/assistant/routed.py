@@ -6,6 +6,7 @@ waiting for a human; a later HTTP request routes the saved transcript again.
 
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -14,7 +15,7 @@ from langsmith import tracing_context
 from healthops.assistant.conversations import ConversationConflict
 from healthops.assistant.model import ModelError
 from healthops.assistant.orchestrator import REFUSAL_TEXT, TodayOverrideNotAllowed, _RunState
-from healthops.assistant.routing import RequestSpec, clarification, route
+from healthops.assistant.routing import RequestSpec, clarification, clarification_form, route
 from healthops.assistant.time_semantics import resolve
 
 
@@ -35,6 +36,7 @@ class RoutedAssistant:
         semantics = resolve(request.timezone, request.today)
         messages = []
         rounds = 0
+        expires_at = datetime.now(UTC) + timedelta(hours=1)
         if request.conversation_id:
             saved = await asyncio.to_thread(
                 self.store.load, request.conversation_id, user_id, request.conversation_version
@@ -50,6 +52,9 @@ class RoutedAssistant:
             semantics = resolve(saved["timezone"], date.fromisoformat(saved["today"]))
             messages = saved["messages"]
             rounds = saved["rounds"]
+            expires_at = (
+                datetime.fromisoformat(saved["expires_at"]) if saved.get("expires_at") else None
+            )
         messages.append({"role": "user", "content": request.question})
 
         def reply(status, answer, decision=None, spec=None):
@@ -68,6 +73,7 @@ class RoutedAssistant:
                 "provider": request.provider,
                 "today": str(semantics.today),
                 "rounds": rounds + 1,
+                "expires_at": expires_at.isoformat() if expires_at else None,
                 "request_spec": spec,
             }
             return await asyncio.to_thread(
@@ -107,6 +113,8 @@ class RoutedAssistant:
                     response = reply("needs_clarification", answer, decision, spec_json)
                     response.conversation_id = cid
                     response.conversation_version = version
+                    response.clarification = clarification_form(spec)
+                    response.conversation_expires_at = expires_at
             elif decision == "unsupported":
                 await save(False)
                 response = reply("refused", REFUSAL_TEXT[reason], decision, spec_json)

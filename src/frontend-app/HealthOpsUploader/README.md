@@ -162,3 +162,21 @@ apps for seven days and a limited number of devices. The server URL is the HTTPS
 the cloud deployment; the Release configuration keeps full App Transport Security and the
 Debug configuration only adds the loopback exception, so no certificate settings on the phone
 are changed.
+
+## Structured clarification interface
+
+Ask renders server-provided missing fields as single/multiple choices, supports free-text
+corrections, and previews exactly what will be submitted. Choices are initially empty and remain
+ordinary user text validated by the router. Evidence cards are behind an expandable disclosure.
+Older servers without the form continue to use the composer.
+
+Only pending clarification is saved in device-only Keychain. The checkpoint contains the latest
+question and clarification, continuation ID/version and expiry, and a scope binding to server,
+SHA-256 credential fingerprint, provider and timezone. It contains no token, completed answer,
+or evidence records. On relaunch it restores once only if scope and expiry match. The server
+still enforces authenticated ownership, fixed expiration and compare-and-swap version checks.
+
+Before sending, the stored checkpoint is removed: if the response is lost, the old version may
+already have been consumed. Failures preserve editable input but clear continuation; there is no
+automatic replay. Cancel stops waiting and discards late responses; it does not promise to stop
+remote work. New question clears local state; unconsumed server state expires within one hour.

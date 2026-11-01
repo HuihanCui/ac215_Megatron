@@ -446,6 +446,19 @@ class Assistant:
                     state.usable_data.append(outcome.has_usable_data)
                     new_cards = build_cards(state.evidence)[state.card_count :]
                     state.card_count += len(new_cards)
+                    if (
+                        call.name == "lookup_reference"
+                        and outcome.result.get("references") == []
+                        and state.card_count == 0
+                        and (state.request_spec is None or state.request_spec.intent == "reference")
+                    ):
+                        state.explanation_status = "not_applicable"
+                        state.finish(
+                            "insufficient_data",
+                            "No matching reference was found in the library. "
+                            "Try a more specific term; there is no source passage to quote.",
+                        )
+                        return {"route": "end"}
                     payload = {
                         "evidence": [card_hint(c) for c in new_cards],
                         "hint": "Use state_findings with the allowed claim types and dates listed "

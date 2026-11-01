@@ -465,3 +465,21 @@ replay-safe incremental sync. No server behavior changed for it.
 The cross-language test `src/api-service/tests/test_ios_contract.py` validates the adapter's actual encoding
 ([ios-upload.synthetic.json](../src/api-service/examples/ios-upload.synthetic.json)) with this schema and, where
 the Swift toolchain exists, regenerates it to catch drift.
+
+### Structured clarification UI (2026-11-01)
+
+A pending routed response may include `clarification: {version: 1, fields: [...]}`.
+Each field has `id` (`intent`, `metrics`, `time_range`, `baseline`), a localized `label`,
+`selection` (`single`, `multiple`, `text`), `allows_custom`, and `options` containing
+`id`, `label`, and `reply_text`. There are no selected defaults. Only unresolved fields appear.
+Clients compose selected reply text and explicit custom corrections into the next `question`;
+no client selection bypasses routing, grounding, scope or evidence checks.
+
+`conversation_expires_at` is an optional ISO timestamp for conservative local checkpoint expiry;
+it is fixed for the pending conversation, not extended on each reply. Older pending rows may
+omit it. The database remains authoritative and may reject a locally restored version with 409.
+Completed, unsupported and clarification-limit responses do not carry actionable form state.
+
+Empty successful reference retrieval now returns `insufficient_data`, `not_applicable`, no
+claims/cards, and a fixed no-matching-reference message. This is not a verified reference answer
+or proof of complete evidence coverage. Retrieval exceptions still return tool errors.

@@ -6,7 +6,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from healthops.assistant.contracts import TimeSemantics
+from healthops.assistant.contracts import (
+    ClarificationField,
+    ClarificationForm,
+    ClarificationOption,
+    TimeSemantics,
+)
 from healthops.assistant.model import ChatModel, ModelError
 from healthops.schemas import Metric
 from healthops.tools.local_days import LocalDayWindow, ToolInputError
@@ -376,3 +381,43 @@ def clarification(spec: RequestSpec) -> str:
         ),
     }
     return " ".join((zh if spec.language == "zh" else en)[key] for key in spec.unresolved_fields)
+
+
+def clarification_form(spec: RequestSpec) -> ClarificationForm:
+    """UI hints from validated missing fields, never model-generated authorization."""
+    fields = []
+    for key in spec.unresolved_fields:
+        field_spec = spec.model_copy(update={"unresolved_fields": [key]})
+        options = []
+        selection = "text"
+        if key == "time_range":
+            selection = "single"
+            options = [
+                ClarificationOption(
+                    id=f"past_{days}_days",
+                    label=f"Past {days} days"
+                    if spec.language == "en"
+                    else f"\u6700\u8fd1 {days} \u5929",
+                    reply_text=f"past {days} days"
+                    if spec.language == "en"
+                    else f"\u6700\u8fd1{days}\u5929",
+                )
+                for days in (7, 15, 30)
+            ]
+        elif key == "metrics":
+            selection = "multiple"
+            options = [
+                ClarificationOption(
+                    id=m.value, label=m.value.replace("_", " ").title(), reply_text=m.value
+                )
+                for m in Metric
+            ]
+        fields.append(
+            ClarificationField(
+                id=key,
+                label=clarification(field_spec),
+                selection=selection,
+                options=options,
+            )
+        )
+    return ClarificationForm(fields=fields)

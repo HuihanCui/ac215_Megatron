@@ -66,11 +66,12 @@ public struct AssistantConversation: Equatable, Sendable {
     @discardableResult
     public mutating func complete(_ ticket: Ticket, with outcome: Outcome) -> Bool {
         guard ticket.generation == generation,
-              let index = turns.firstIndex(where: { $0.id == ticket.turnID }) else { return false }
-        if case let .response(response) = outcome {
+              let index = turns.firstIndex(where: { $0.id == ticket.turnID }),
+              turns[index].outcome == nil else { return false }
+        if inFlight == ticket, case let .response(response) = outcome {
             conversationID = response.conversationID
             conversationVersion = response.conversationVersion
-        } else {
+        } else if inFlight == ticket {
             // A lost HTTP response may already have consumed the continuation. Start fresh.
             conversationID = nil
             conversationVersion = nil

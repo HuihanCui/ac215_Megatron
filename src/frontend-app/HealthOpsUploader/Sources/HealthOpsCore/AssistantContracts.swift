@@ -186,6 +186,8 @@ public struct VerifiedClaim: Decodable, Equatable, Sendable {
 }
 
 public struct AskResponse: Decodable, Equatable, Sendable {
+    public var clarification: ClarificationForm?
+    public var conversationExpiresAt: String?
     public var conversationID: String?
     public var conversationVersion: Int?
     public var status: DataStatus
@@ -197,11 +199,14 @@ public struct AskResponse: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case status, explanationStatus = "explanation_status", answer, claims, cards, disclaimer
+        case clarification, conversationExpiresAt = "conversation_expires_at"
         case conversationID = "conversation_id", conversationVersion = "conversation_version"
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        clarification = try c.decodeIfPresent(ClarificationForm.self, forKey: .clarification)
+        conversationExpiresAt = try c.decodeIfPresent(String.self, forKey: .conversationExpiresAt)
         conversationID = try c.decodeIfPresent(String.self, forKey: .conversationID)
         conversationVersion = try c.decodeIfPresent(Int.self, forKey: .conversationVersion)
         status = try c.decode(DataStatus.self, forKey: .status)

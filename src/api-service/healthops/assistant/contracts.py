@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -137,7 +137,28 @@ class VerificationAttempt(BaseModel):
     missing_targets: list[str]
 
 
+class ClarificationOption(BaseModel):
+    id: str
+    label: str
+    reply_text: str
+
+
+class ClarificationField(BaseModel):
+    id: Literal["intent", "metrics", "time_range", "baseline"]
+    label: str
+    selection: Literal["single", "multiple", "text"]
+    options: list[ClarificationOption] = Field(default_factory=list)
+    allows_custom: bool = True
+
+
+class ClarificationForm(BaseModel):
+    version: Literal[1] = 1
+    fields: list[ClarificationField]
+
+
 class AskResponse(BaseModel):
+    clarification: ClarificationForm | None = None
+    conversation_expires_at: datetime | None = None
     coverage: list[CoverageItem] = Field(default_factory=list)
     completion_status: Literal["not_checked", "complete", "incomplete"] = "not_checked"
     verification_attempts: list[VerificationAttempt] = Field(default_factory=list)

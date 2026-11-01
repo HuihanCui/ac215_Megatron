@@ -20,7 +20,18 @@ struct ChatView: View {
                 } else {
                     ScrollViewReader { proxy in
                         List(assistant.turns) { turn in
-                            TurnView(turn: turn).id(turn.id)
+                            VStack(alignment: .leading, spacing: 12) {
+                                TurnView(turn: turn)
+                                if turn.id == assistant.turns.last?.id,
+                                   let response = assistant.pendingResponse,
+                                   let form = response.clarification, form.version == 1 {
+                                    ClarificationView(form: form, busy: assistant.busy,
+                                                      canSubmit: model.hasToken && model.serverURL != nil,
+                                                      submit: { text in assistant.questionDraft = text; send() },
+                                                      cancel: { assistant.reset(reason: "clarification cancelled") })
+                                        .id("\(response.conversationID ?? "")-\(response.conversationVersion ?? 0)")
+                                }
+                            }.id(turn.id)
                         }
                         .listStyle(.plain)
                         .scrollDismissesKeyboard(.interactively)
@@ -36,6 +47,12 @@ struct ChatView: View {
                 composer
             }
             .navigationTitle("Ask")
+            .tint(Color(red: 0.12, green: 0.38, blue: 0.32))
+            .onAppear {
+                if let url = model.serverURL, let token = model.currentToken() {
+                    assistant.restore(serverURL: url, token: token)
+                }
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -48,7 +65,7 @@ struct ChatView: View {
     private var scopeBanner: some View {
         Group {
             if let user = model.user, let host = model.serverURL?.host {
-                Text("Asking as \(user.displayName) on \(host). History is kept in memory only.")
+                Text("Asking as \(user.displayName) on \(host). Only pending clarification is saved on this device.")
             } else if model.hasToken, let host = model.serverURL?.host {
                 Text("Account not verified yet; questions go to \(host) with the stored token and any failure is shown here.")
             } else {
@@ -139,7 +156,11 @@ struct AnswerView: View {
                 Chip(text: explanationText, tone: explanationTone)
             }
             Text(response.answer).font(.callout)
-            ForEach(response.cards) { card in CardView(card: card) }
+            if !response.cards.isEmpty {
+                DisclosureGroup("View evidence and sources") {
+                    ForEach(response.cards) { card in CardView(card: card) }
+                }
+            }
             if !response.disclaimer.isEmpty {
                 Text(response.disclaimer).font(.caption2).foregroundStyle(.secondary)
             }
@@ -299,5 +320,58 @@ struct CardView: View {
                 Text("\(days) day(s) with data").font(.caption2).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+
+/// Server-provided choices; only explicit selections become the user's next message.
+struct ClarificationView: View {
+    let form: ClarificationForm
+    let busy: Bool
+    let canSubmit: Bool
+    let submit: (String) -> Void
+    let cancel: () -> Void
+    @State private var draft = ClarificationDraft()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Make your question specific", systemImage: "slider.horizontal.3")
+                .font(.headline)
+            ForEach(form.fields) { field in
+                Text(field.label).font(.subheadline.bold())
+                if field.selection == "multiple" { Text("Choose one or more").font(.caption) }
+                if field.selection == "single" { Text("Choose one").font(.caption) }
+                if ["single", "multiple"].contains(field.selection) {
+                    ForEach(field.options) { option in
+                        let selected = draft.selected[field.id, default: []].contains(option.id)
+                        Button {
+                            draft.toggle(option, in: field)
+                        } label: {
+                            HStack {
+                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                Text(option.label)
+                                Spacer()
+                            }.frame(minHeight: 30)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .disabled(busy)
+                    }
+                }
+            }
+            TextField("Your own dates, metric, or correction", text: $draft.custom, axis: .vertical)
+                .textFieldStyle(.roundedBorder).lineLimit(2...4).disabled(busy)
+            if !draft.reply(for: form).isEmpty {
+                Text("You will send: \(draft.reply(for: form))").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Button("Confirm scope") { submit(draft.reply(for: form)) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busy || !canSubmit || draft.reply(for: form).isEmpty)
+                Button("Cancel", role: .cancel, action: cancel).disabled(busy)
+            }
+        }
+        .padding(16)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
     }
 }
