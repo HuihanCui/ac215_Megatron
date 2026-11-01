@@ -54,7 +54,9 @@ request is not proof of cancellation on the server. No automatic retries or fabr
 
 ## Visual and accessibility direction
 
-Warm neutral canvas, dark ink, restrained teal accent, source chips, generous card spacing.
+Warm off-white canvas, black ink and outlined cards, monochrome selected controls, source chips,
+and generous card spacing. Native dark mode uses inverse contrast. Error/warning accents remain
+semantic rather than a green brand theme.
 One primary action per card. Selection uses checkmarks and accessibility selected traits, not color
 alone. Support Dynamic Type, VoiceOver labels, keyboard input, sufficient touch targets and vertical
 scrolling. Evidence is secondary to the answer and expandable. Internal tool names and debug traces

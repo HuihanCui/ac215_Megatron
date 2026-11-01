@@ -6,7 +6,8 @@ src/frontend-app/prototype` from the repository root and visit `http://localhost
 This self-contained, network-free prototype demonstrates the design in
 [the interaction specification](../../../docs/design/assistant-experience.md). Use the casual
 question to open time and metric choices, toggle multiple metrics, add custom text, confirm,
-expand evidence, cancel, and explore failure states. Narrow viewports use one column.
+expand evidence and cancel. Developer-only state controls are hidden by default; open
+`http://localhost:8765/?preview=1` to explore failure states. Narrow viewports use one column.
 All numbers are illustrative synthetic examples, explicitly unrelated to the entered scope.
 The scripted preview does not interpret arbitrary language, persist conversations, call an API,
 or predict device discrepancies. Production behavior belongs to the native SwiftUI app.

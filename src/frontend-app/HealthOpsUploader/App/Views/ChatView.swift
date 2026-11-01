@@ -32,8 +32,11 @@ struct ChatView: View {
                                         .id("\(response.conversationID ?? "")-\(response.conversationVersion ?? 0)")
                                 }
                             }.id(turn.id)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
                         }
                         .listStyle(.plain)
+                        .scrollContentBackground(.hidden)
                         .scrollDismissesKeyboard(.interactively)
                         .onTapGesture { composing = false }
                         .onChange(of: assistant.turns.count) { _, _ in
@@ -46,8 +49,10 @@ struct ChatView: View {
                 }
                 composer
             }
+            .background(AskAppearance.canvas)
             .navigationTitle("Ask")
-            .tint(Color(red: 0.12, green: 0.38, blue: 0.32))
+            .toolbarBackground(AskAppearance.canvas, for: .navigationBar)
+            .tint(.primary)
             .onAppear {
                 if let url = model.serverURL, let token = model.currentToken() {
                     assistant.restore(serverURL: url, token: token)
@@ -97,13 +102,14 @@ struct ChatView: View {
                     Button("New question") { assistant.reset(reason: "new question") }
                         .disabled(assistant.busy)
                     Button("Send", action: send)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(AskButtonStyle(filled: true))
                         .disabled(!canSend)
                 }
             }
         }
         .padding()
-        .background(.bar)
+        .background(AskAppearance.canvas)
+        .overlay(alignment: .top) { Rectangle().fill(Color.primary.opacity(0.25)).frame(height: 1) }
     }
 
     /// A stored token and a server address are enough to try; an unreachable server or a
@@ -201,13 +207,14 @@ struct Chip: View {
         Text(text)
             .font(.caption2.bold())
             .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(color.opacity(0.15), in: Capsule())
+            .background(color.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(color.opacity(0.65), lineWidth: 1))
             .foregroundStyle(color)
     }
 
     private var color: Color {
         switch tone {
-        case .good: return .green
+        case .good: return .primary
         case .warning: return .orange
         case .neutral: return .secondary
         }
@@ -244,7 +251,8 @@ struct CardView: View {
             }
         }
         .padding(10)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+        .background(AskAppearance.paper, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.7), lineWidth: 1))
     }
 
     /// A quoted passage from the reference library: the quote is the server's text, cut to the
@@ -336,7 +344,8 @@ struct ClarificationView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label("Make your question specific", systemImage: "slider.horizontal.3")
-                .font(.headline)
+                .font(.system(.headline, design: .monospaced))
+            Divider().overlay(Color.primary)
             ForEach(form.fields) { field in
                 Text(field.label).font(.subheadline.bold())
                 if field.selection == "multiple" { Text("Choose one or more").font(.caption) }
@@ -353,7 +362,7 @@ struct ClarificationView: View {
                                 Spacer()
                             }.frame(minHeight: 30)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(AskButtonStyle(filled: selected))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .disabled(busy)
                     }
@@ -366,12 +375,48 @@ struct ClarificationView: View {
             }
             HStack {
                 Button("Confirm scope") { submit(draft.reply(for: form)) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(AskButtonStyle(filled: true))
                     .disabled(busy || !canSubmit || draft.reply(for: form).isEmpty)
                 Button("Cancel", role: .cancel, action: cancel).disabled(busy)
             }
         }
         .padding(16)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+        .background(AskAppearance.paper, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary, lineWidth: 1.5))
+    }
+}
+
+
+/// Paper-and-ink palette. Native dark mode keeps readable inverse contrast.
+private enum AskAppearance {
+    static let canvas = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(white: 0.08, alpha: 1)
+            : UIColor(red: 0.973, green: 0.961, blue: 0.945, alpha: 1)
+    })
+    static let paper = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(white: 0.13, alpha: 1)
+            : UIColor(red: 1, green: 0.992, blue: 0.980, alpha: 1)
+    })
+    static let inverseInk = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? .black : .white
+    })
+}
+
+private struct AskButtonStyle: ButtonStyle {
+    var filled = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(minHeight: 44)
+            .foregroundStyle(filled ? AskAppearance.inverseInk : Color.primary)
+            .background(filled ? Color.primary : AskAppearance.paper,
+                        in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.primary, lineWidth: 1))
+            .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.7 : 1)
     }
 }
