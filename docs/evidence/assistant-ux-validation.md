@@ -49,3 +49,8 @@ The browser prototype is deliberately scripted and separate from the production 
 No new cloud resources were provisioned and no API traffic was switched. The previous live
 63-scenario result applies to its recorded revision, not automatically to this UX implementation.
 The three historical reference-routing passes still must not be called successful RAG answers.
+
+Post-training triage was added after the integration run: its three targeted tests passed.
+It was also executed on the existing v2/v3 real-model report directories. The v3 scan preserves
+63 rubric passes while flagging the three empty-reference scenarios and creates no training
+examples. This is reanalysis of historical outputs, not a new inference run.

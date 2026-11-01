@@ -118,7 +118,7 @@ describe this as a live wearable integration.
   after a relaunch because the identity had not been re-verified).
 - The question field dismisses the keyboard on send, on a downward scroll and with a "Done"
   toolbar button, so the tab bar is never hidden behind it.
-- Provider choices are HealthKit and all channels only.
+- Provider choices are Apple Health, Google Health and all channels.
 
 ## Build and run (Simulator)
 
