@@ -6,6 +6,7 @@ sends, including the debug fields the phone must ignore. Set HEALTHOPS_UPDATE_FI
 rewrite the files after a contract change; otherwise a stale fixture fails here.
 """
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -225,6 +226,15 @@ def stable(response: AskResponse) -> dict:
 
 def expected_files() -> dict[str, dict]:
     files = {name: stable(response) for name, response in scenarios().items()}
+    from test_assistant_routing import USER, app, decision, request
+
+    routed, _, _ = app([decision("needs_clarification")])
+    pending = asyncio.run(routed.ask(request("How am I doing recently?"), USER))
+    structured = stable(pending)
+    # Normalize volatile identifiers/timestamps; the payload otherwise comes from real routing.
+    structured["conversation_id"] = "11111111-1111-4111-8111-111111111199"
+    structured["conversation_expires_at"] = "2026-11-01T20:00:00Z"
+    files["structured_clarification"] = structured
     # A future server value: the phone must decode it as unknown and never show success.
     unknown = json.loads(json.dumps(files["answered_verified"]))
     unknown["status"] = "future_status"

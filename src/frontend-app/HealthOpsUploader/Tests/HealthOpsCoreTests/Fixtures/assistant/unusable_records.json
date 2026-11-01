@@ -90,7 +90,9 @@
       "valid": true
     }
   ],
+  "clarification": null,
   "completion_status": "not_checked",
+  "conversation_expires_at": null,
   "conversation_id": null,
   "conversation_version": null,
   "coverage": [],

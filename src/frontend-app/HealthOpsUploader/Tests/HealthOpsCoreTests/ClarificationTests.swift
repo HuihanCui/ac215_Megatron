@@ -34,3 +34,47 @@ final class ClarificationTests: XCTestCase {
         XCTAssertFalse(text.contains("model_text"))
     }
 }
+
+extension ClarificationTests {
+    func testDuplicateAndOutOfOrderCompletionCannotReplaceContinuation() throws {
+        let response = try JSONDecoder().decode(AskResponse.self, from: Data(Self.json.utf8))
+        var conversation = AssistantConversation()
+        let old = conversation.begin(question: "old", provider: nil)
+        let current = conversation.begin(question: "new", provider: nil)
+        XCTAssertTrue(conversation.complete(current, with: .response(response)))
+        XCTAssertFalse(conversation.complete(current, with: .failure(.server(500))))
+        XCTAssertTrue(conversation.complete(old, with: .failure(.cancelled)))
+        XCTAssertEqual(conversation.conversationID, "synthetic-session")
+        XCTAssertEqual(conversation.conversationVersion, 2)
+    }
+
+    func testFailureConsumesLocalContinuationAndLateCancelledResponseIsIgnored() throws {
+        let response = try JSONDecoder().decode(AskResponse.self, from: Data(Self.json.utf8))
+        var conversation = AssistantConversation()
+        let first = conversation.begin(question: "recently", provider: nil)
+        conversation.complete(first, with: .response(response))
+        let reply = conversation.begin(question: "past 7 days", provider: nil)
+        conversation.complete(reply, with: .failure(.unavailable("synthetic timeout")))
+        XCTAssertNil(conversation.conversationID)
+        XCTAssertFalse(conversation.complete(reply, with: .response(response)))
+        XCTAssertNil(conversation.conversationID)
+    }
+
+    func testUnknownFormVersionFallsBackToCustomTextAndTogglingClearsSelection() throws {
+        var form = try XCTUnwrap(JSONDecoder().decode(AskResponse.self, from: Data(Self.json.utf8)).clarification)
+        var draft = ClarificationDraft()
+        draft.toggle(form.fields[0].options[0], in: form.fields[0])
+        draft.toggle(form.fields[0].options[0], in: form.fields[0])
+        XCTAssertEqual(draft.reply(for: form), "")
+        draft.toggle(form.fields[0].options[0], in: form.fields[0])
+        form.version = 2
+        draft.custom = "Yesterday, steps only"
+        XCTAssertEqual(draft.reply(for: form), "Yesterday, steps only")
+    }
+
+    func testOldServerResponseDoesNotCreatePersistedCheckpoint() throws {
+        let response = try JSONDecoder().decode(AskResponse.self, from: Data(#"{"status":"needs_clarification","explanation_status":"not_applicable","answer":"Which dates?","conversation_id":"old-server","conversation_version":1}"#.utf8))
+        XCTAssertNil(response.clarification)
+        XCTAssertNil(PendingClarification(scope: "scope", question: "recently", response: response))
+    }
+}

@@ -174,3 +174,23 @@ The 2026-10-31 real-model Cloud Run run completed with 3/63 scenarios passing. S
 router-contract failures, deployment status and cleanup. No request reached data tools or
 verification. `summary.json` now includes `stage_reach`; consult it before interpreting structural
 checks that can be true for empty cards or zero executed calls.
+
+## Interaction generalization candidates
+
+`eval/assistant_interaction.synthetic.jsonl` is a separate, reproducible set of **36 scenarios /
+72 turns** (12 authored interaction templates across the three existing synthetic accounts).
+It includes time-first and metric-first clarification, explicit multi-selection, correction after
+selection, custom ISO dates, repeated ambiguity, changed intent, missing records, cancellation,
+and unsupported fabrication requests. It contains questions and expected scope, not patient data.
+
+Validate it from the API service:
+
+```bash
+uv run python scripts/eval_routed.py --cases eval/assistant_interaction.synthetic.jsonl --validate-only
+```
+
+The existing local and Cloud Run HTTP evaluators accept this case format through `--cases`.
+Real runs still require the frozen cohort, synthetic identity proof and configured model.
+These cases have **not been run on Qwen**. They are generalization candidates, not an independently
+collected benchmark or an accuracy result. Keep them out of training; if used for prompt tuning,
+relabel them diagnostic and reserve new questions for evaluation.
