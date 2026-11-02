@@ -43,6 +43,49 @@ Both the new and old disks remain billable while their VMs are stopped. The new 
 maximum run duration with termination action STOP. Starting it again can still fail due to capacity.
 Cloud SQL continues running and billing independently; API scale-to-zero is not a total cost cap.
 
+### Temporary V100 evaluation fallback
+
+V100 is an additional evaluation candidate, not a replacement for the persistent L4 VM.
+Check both regional `NVIDIA_V100_GPUS` and global `GPUS_ALL_REGIONS` quotas, then list
+`nvidia-tesla-v100` accelerator types to find supported zones. A supported zone and positive
+quota do not guarantee allocation. Use one GPU, a 7,200-second automatic STOP, and delete the
+temporary VM and its auto-delete boot disk after testing. STOP alone does not remove disk costs.
+
+On 2026-11-02 UTC, `n1-standard-4` with one V100 allocated in `us-central1-a` after two
+configuration-availability failures in `us-east1`. The clean DLVM image
+`common-cu129-ubuntu-2204-nvidia-580-v20261029` booted with an incompatible open NVIDIA kernel
+module. V100 needs the proprietary module. For that exact image/kernel, the observed repair was:
+
+```bash
+# On the disposable evaluation VM only; verify the running kernel and package candidates first.
+uname -r
+sudo apt-get install linux-modules-nvidia-580-server-6.8.0-1070-gcp
+sudo apt-get remove linux-modules-nvidia-580-server-open-gcp \
+  linux-modules-nvidia-580-server-open-6.8.0-1070-gcp
+sudo depmod -a
+sudo modprobe nvidia
+nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader
+```
+
+The repaired host reported `Tesla V100-SXM2-16GB`, driver `580.178.04`, and 16,384 MiB.
+Do not copy these kernel-specific package names to a different image without checking them.
+Only after host GPU detection succeeds, use `bootstrap-model.sh` and `compose.model.yml`.
+Ollama's automatic discovery initially fell back to CPU on this host. The bundled CUDA 12
+backend detected V100 when explicitly selected. Apply the checked-in override on the VM:
+
+```bash
+MODEL_PRIVATE_IP=YOUR_PRIVATE_IP docker compose \
+  -f compose.model.yml -f compose.v100.yml up -d
+```
+
+Keep Ollama 0.35.1, compare both model digests to the frozen baseline, and confirm GPU offload
+and effective context size before grading answers. A 16 GB V100 has less memory than a 24 GB L4;
+do not silently change quantization or context to obtain a passing result.
+
+Use a tagged, zero-default-traffic API revision pointing to the temporary VM's private address.
+Keep synthetic database identity checks and the existing evaluation rubric. Never reuse the
+personal-history VM or copy its disk. Record hardware differences when interpreting latency.
+
 ## Build and redeploy
 
 `cloudbuild.yaml` builds from the API service directory, publishes the image and writes Cloud Logging
