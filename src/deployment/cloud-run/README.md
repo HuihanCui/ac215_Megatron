@@ -74,7 +74,7 @@ Ollama's automatic discovery initially fell back to CPU on this host. The bundle
 backend detected V100 when explicitly selected. Apply the checked-in override on the VM:
 
 ```bash
-MODEL_PRIVATE_IP=YOUR_PRIVATE_IP docker compose \
+sudo env MODEL_PRIVATE_IP=YOUR_PRIVATE_IP docker compose \
   -f compose.model.yml -f compose.v100.yml up -d
 ```
 
