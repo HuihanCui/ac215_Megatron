@@ -74,6 +74,7 @@ def build_assistant(
             settings.assistant_model_name,
             prompt_version=PROMPT_VERSION,
             timeout_seconds=settings.assistant_model_timeout_seconds,
+            connect_timeout_seconds=settings.assistant_model_connect_timeout_seconds,
             max_output_tokens=settings.assistant_max_output_tokens,
             temperature=settings.assistant_temperature,
             thinking=settings.assistant_thinking,

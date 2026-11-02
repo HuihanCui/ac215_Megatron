@@ -31,7 +31,13 @@ from healthops.assistant.contracts import (
     VerificationAttempt,
 )
 from healthops.assistant.guards import coverage, scope_error
-from healthops.assistant.model import ChatModel, ModelError, ModelTurn
+from healthops.assistant.model import (
+    MODEL_UNAVAILABLE,
+    ChatModel,
+    ModelConnectionError,
+    ModelError,
+    ModelTurn,
+)
 from healthops.assistant.prompts import DISCLAIMER, SYSTEM_PROMPT
 from healthops.assistant.reference_safety import BLOCKED, screen_result
 from healthops.assistant.routing import RequestSpec
@@ -262,6 +268,9 @@ class Assistant:
             try:
                 async with asyncio.timeout(max(deadline.remaining, 0)):
                     turn: ModelTurn = await self.model.complete(messages, active_tools)
+            except ModelConnectionError:
+                state.finish("model_error", MODEL_UNAVAILABLE)
+                return {"route": "end"}
             except ModelError as exc:
                 state.finish(
                     "model_error", f"The model could not be reached or answered usably: {exc}"

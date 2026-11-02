@@ -428,3 +428,33 @@ def test_article_in_confirmed_reply_resumes_rather_than_repeating_clarification(
             store.load(pending.conversation_id, USER, pending.conversation_version)
 
     asyncio.run(scenario())
+
+
+def test_connection_failure_is_reported_as_availability_not_question_interpretation():
+    import httpx
+
+    from healthops.assistant.model import MODEL_UNAVAILABLE, OllamaChatModel
+
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        raise httpx.ConnectTimeout("synthetic host offline", request=request)
+
+    core = Assistant(
+        OllamaChatModel(
+            "http://model.test",
+            "qwen3:8b",
+            prompt_version="test",
+            transport=httpx.MockTransport(handler),
+        ),
+        FakeToolbox({}),
+        AssistantSettings(allow_today_override=True),
+    )
+    routed = RoutedAssistant(core, MemoryStore())
+    response = asyncio.run(routed.ask(request("Show steps yesterday."), USER))
+    assert response.status == "model_error" and response.answer == MODEL_UNAVAILABLE
+    assert not response.cards and not response.tool_calls and len(calls) == 1
+    direct = asyncio.run(core.ask(request("Show steps yesterday."), USER))
+    assert direct.status == "model_error" and direct.answer == MODEL_UNAVAILABLE
+    assert not direct.cards and len(calls) == 2

@@ -13,7 +13,7 @@ from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 
 from healthops.assistant.conversations import ConversationConflict
-from healthops.assistant.model import ModelError
+from healthops.assistant.model import MODEL_UNAVAILABLE, ModelConnectionError, ModelError
 from healthops.assistant.orchestrator import REFUSAL_TEXT, TodayOverrideNotAllowed, _RunState
 from healthops.assistant.routing import RequestSpec, clarification, clarification_form, route
 from healthops.assistant.time_semantics import resolve
@@ -159,6 +159,8 @@ class RoutedAssistant:
                     )
                 with tracing_context(enabled=False):
                     await graph.compile().ainvoke({})
+        except ModelConnectionError:
+            return reply("model_error", MODEL_UNAVAILABLE)
         except ModelError:
             return reply("model_error", "The router could not interpret the request. Please retry.")
         except TimeoutError:
