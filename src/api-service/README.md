@@ -26,6 +26,47 @@ For the three-account diagnostic evaluation snapshot and deterministic gold prep
 [cohort baseline preparation](../../docs/cohort-baseline.md). Model evaluation has not run as
 part of this preparation step.
 
+## Endpoints and example calls
+
+Every data route is user-scoped by a bearer token; the full contract (request and response
+formats, limits, error codes) is [docs/api-contract.md](../../docs/api-contract.md), and the
+interactive OpenAPI page is `/docs` on a local instance.
+
+| Method / route | Meaning |
+|---|---|
+| GET `/health/live`, GET `/health/ready` | Liveness; readiness (database reachable) |
+| GET `/v1/me` | The caller's user ID and display name |
+| POST `/v1/observations/batch` | Ingest 1-500 canonical observations atomically (replay-safe) |
+| GET `/v1/observations`, DELETE `/v1/observations/{id}` | History; delete one owned record |
+| GET `/v1/tools/availability`, `/v1/tools/daily-summary`, `/v1/tools/period-comparison` | Deterministic history tools |
+| POST `/v1/assistant/ask` | The assistant: routes a question to the tools, verifies claims, returns a structured answer |
+
+Local instance (`make app` from the repository root; a token comes from the operator CLI,
+`uv run healthops issue-token <user>` in this folder, or from `make synthetic-import`):
+
+```bash
+curl -s http://127.0.0.1:8000/health/ready
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/v1/me
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:8000/v1/tools/daily-summary?metric=steps&timezone=America/New_York&start_date=2026-08-01&end_date=2026-08-07"
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"question": "How many steps did I take on August 1, 2026?", "timezone": "America/New_York"}' \
+  http://127.0.0.1:8000/v1/assistant/ask
+```
+
+The Cloud Run deployment ([src/deployment/cloud-run](../deployment/cloud-run/README.md)) takes
+the same calls with one extra header, the caller's Google identity for Cloud Run IAM:
+
+```bash
+URL=https://healthops-ms3-api-799925593771.us-east4.run.app
+curl -s -H "X-Serverless-Authorization: Bearer $(gcloud auth print-identity-token)" $URL/health/ready
+curl -s -H "X-Serverless-Authorization: Bearer $(gcloud auth print-identity-token)" \
+  -H "Authorization: Bearer $TOKEN" $URL/v1/me
+```
+
+Synthetic request and response examples are in `examples/`; the three-account cloud checks
+are recorded in [docs/evidence/cloud-run-synthetic.md](../../docs/evidence/cloud-run-synthetic.md).
+
 ## LangGraph assistant orchestration
 
 `healthops/assistant/orchestrator.py` executes a request-local LangGraph `StateGraph`:
