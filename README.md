@@ -9,26 +9,137 @@ library (RAG) supplies quoted public guidance. A data pipeline maps real Apple W
 datasets to one canonical schema and generates a versioned synthetic cohort calibrated on them.
 Milestone 2 runs locally with Docker Compose; all committed sample data is synthetic or public.
 
-## Milestone 3 changes
+## Milestone 3: what changed since Milestone 2
 
-Step 1 connects the versioned synthetic cohort to the local application's observations and
-authenticated tools. `make synthetic-import` imports one user per cohort, creates separate
-synthetic accounts, and supports replay without duplicate observations. Preview, credentials,
-historical-date queries and HTTP verification: [synthetic import](docs/synthetic-import.md).
-Since then (all under the `milestone3` branch, each with its own README):
+Milestone 2 ended with everything running locally in Docker Compose. Since then the system has
+moved to the cloud, piece by piece, and gained a trained model. In short:
 
-- **Cloud deployment** of the API on Cloud Run with a separate synthetic Cloud SQL database and
-  a model VM: [src/deployment/cloud-run](src/deployment/cloud-run/README.md), evidence in
-  [docs/evidence](docs/evidence/cloud-run-synthetic.md).
-- **Data in the cloud**: the team bucket is the DVC remote (`make dvc-pull`), `synthetic-v0.2`
-  adds a device-bias layer ([data/README.md](data/README.md)).
-- **Model training** with W&B tracking, locally and as a Vertex AI custom job (CPU or GPU):
-  [src/model-training](src/model-training/README.md); observed results in
-  [docs/evidence/model-training-results.md](docs/evidence/model-training-results.md).
-- **ML workflow**: a Vertex AI Pipeline (prepare → Transformer per context window on an L4 GPU
-  → compare), `make pipeline`: [src/ml-workflow](src/ml-workflow/README.md).
-- **Monitoring**: Cloud Logging for every job and pipeline step, W&B for training curves and
-  metrics; how to read them is in the ml-workflow README.
+- **The data lives in a bucket.** The team's Cloud Storage bucket is the DVC remote, so `make dvc-pull`
+  works for anyone on the project, and `synthetic-v0.2` adds a literature-based device-bias layer so
+  there is something to reconcile ([data/README.md](data/README.md)).
+- **Three reconciliation models are trained and compared** (LightGBM, Transformer, Diffusion), with
+  every run tracked in Weights & Biases ([src/model-training](src/model-training/README.md)).
+- **Training is serverless on Vertex AI**, as single custom jobs and as a pipeline, on CPU or on an
+  NVIDIA L4 GPU.
+- **An ML workflow on Vertex AI Pipelines** prepares the data, trains the Transformer once per
+  context window on the GPU and compares the windows ([src/ml-workflow](src/ml-workflow/README.md)).
+- **The API runs on Cloud Run** with a private Cloud SQL database and a model VM for the assistant
+  ([src/deployment/cloud-run](src/deployment/cloud-run/README.md)).
+- **Monitoring**: Cloud Logging for every job, pipeline step and API request, W&B for training.
+
+The sections below walk through each piece: what it is, how to run it, and where the evidence is.
+
+### Training on Vertex AI, tracked in W&B
+
+The training service (`src/model-training`) turns a synthetic data version into one row per user
+per day (both devices' readings, the true value, context, rolling history), trains the models on
+70 % of the users and scores them on held-out users: mean absolute error, whether the 90 % interval
+keeps its promise, and whether the estimate sides with the more accurate device when the two
+disagree. The same Docker image runs locally, in Compose and on Vertex AI.
+
+Experiment tracking: every run logs its configuration, data version and manifest hash, split hash,
+Git commit, training curves, test metrics, the structure-recovery table and the saved model as an
+artifact to W&B project `healthops-m3`. The W&B key is stored in Secret Manager (`wandb-api-key`)
+and handed to the job at submit time; it is never in Git.
+
+```bash
+make train-smoke                                   # local, 20 users, one minute: proves the pipeline
+make train                                         # local, full data
+make train-vertex                                  # Vertex AI custom job, CPU (n1-highcpu-16)
+ACCELERATOR_TYPE=NVIDIA_L4 MACHINE_TYPE=g2-standard-4 MODELS=transformer make train-vertex   # GPU
+```
+
+`make train-vertex` builds the image with Cloud Build, pushes it to Artifact Registry, fills the
+job template (`src/model-training/vertex/job.template.yaml`) and submits the job as the dedicated
+service account `healthops-vertex-training`. The GPU image is the same Dockerfile with
+`TORCH_VARIANT=cu132`, which swaps the locked CPU torch for the CUDA wheel of the same version.
+
+Observed runs: three CPU jobs on 2026-10-31 (smoke, LightGBM, all three models) in
+[docs/evidence/model-training-results.md](docs/evidence/model-training-results.md); the GPU
+pipeline run of 2026-11-07 below. Headline result on 756 held-out users: LightGBM and the
+Transformer tie and beat every rule baseline, with calibrated 90 % intervals; the Diffusion model
+is not competitive at this budget; LightGBM is the model to serve.
+
+### The ML workflow: Vertex AI Pipelines on the GPU
+
+`src/ml-workflow` defines a KFP pipeline of three stages, each a Vertex AI custom job running the
+training image:
+
+```text
+prepare (n1-standard-8)            one row per user-day -> daily.parquet in the bucket
+  -> train w14 (g2-standard-4 + L4) Transformer, 14-day context window
+  -> train w30 (g2-standard-4 + L4) Transformer, 30-day context window, same everything else
+    -> compare (n1-standard-8)     one table + a W&B comparison run
+```
+
+```bash
+make pipeline IMAGE=<training image with TORCH_VARIANT=cu132> PIPELINE_ARGS="--smoke --users 200"   # cheap first run
+make pipeline IMAGE=<same image> PIPELINE_ARGS="--region northamerica-northeast2"                    # the real run
+```
+
+The script compiles the pipeline, reads the W&B key from Secret Manager, submits the run and prints
+its console link and output folder. Windows, model, users, machine and accelerator are parameters;
+`--windows 14,21,30` trains three models. Training steps run one at a time to fit the project's
+quota of one L4 per region (`--parallelism 2` when the quota allows).
+
+**Run of record, 2026-11-07, Toronto (`northamerica-northeast2`), run id `20261107T231608Z`.**
+All four steps succeeded in 25.6 minutes. The training steps ran on `g2-standard-4` machines with
+one NVIDIA L4 each; W&B's system metrics report the L4 with 17 to 23 % average utilisation, and the
+fit times (202 s and 167 s) are seven to sixteen times shorter than the same jobs on CPU
+(1,428 s and 2,745 s). Full account, including the incident in which a first run silently trained on
+CPU inside the GPU machines and how it was fixed:
+[docs/evidence/pipeline-window-comparison.md](docs/evidence/pipeline-window-comparison.md).
+
+**Why the 14-day window.** The two windows tie on sleep and resting heart rate; the 30-day model is
+2 % worse on steps overall and 6 % worse for users with both devices, and its 90 % intervals
+under-cover (0.84 to 0.89 against 0.91 to 0.94 for 14 days). A longer window also needs a month of
+data before it is full. The decision rule was written down before the run (adopt 30 only if paired
+users improve by more than 3 % without hurting short-history users or calibration) and the data did
+not meet it. The 14-day window stays.
+
+### Serverless deployment on Cloud Run
+
+The FastAPI service runs on Cloud Run (`healthops-ms3-api`, `us-east4`) with a private Cloud SQL
+PostgreSQL + pgvector database holding three synthetic accounts and the reference corpus, and a
+dedicated GPU VM running the assistant's model (Qwen3-8B on Ollama). Build, deploy and redeploy:
+
+```bash
+gcloud builds submit src/api-service --config=src/deployment/cloud-run/cloudbuild.yaml --substitutions=_IMAGE=<image> ...
+python3 src/deployment/cloud-run/deploy.py --config .local/cloud/run.json          # render
+python3 src/deployment/cloud-run/deploy.py --config .local/cloud/run.json --apply  # apply
+```
+
+Exact commands, resources, identities, the synthetic seeding path and the lifecycle commands are in
+[src/deployment/cloud-run/README.md](src/deployment/cloud-run/README.md). Access is protected by
+Cloud Run IAM plus an application token; the README explains how to grant a reviewer
+`roles/run.invoker`. Observed checks (readiness, IAM 403/401, cross-account isolation, tool calls,
+a live assistant answer) are in [docs/evidence/cloud-run-synthetic.md](docs/evidence/cloud-run-synthetic.md).
+
+### The API
+
+Endpoints, input and output formats and example `curl` calls, local and on Cloud Run, are in
+[src/api-service/README.md](src/api-service/README.md) ("Endpoints and example calls"); the full
+contract is [docs/api-contract.md](docs/api-contract.md). Tests: unit tests in
+`src/api-service/tests/` and the Compose `test` profile against an isolated synthetic database.
+
+### Monitoring
+
+| What | Where | How to read it |
+|---|---|---|
+| Training and pipeline jobs: stdout, errors, state, durations | Cloud Logging, per custom job | Vertex AI → Training → Custom jobs → job → *View logs*, or `gcloud ai custom-jobs stream-logs <job>` |
+| Pipeline runs: per-step state, errors, lineage | Vertex AI → Pipelines → Runs | the run page links each step to its job and logs |
+| Training curves, metrics, configs, model artifacts | W&B project `healthops-m3` | filter by group `pipeline-<version>-<run id>` |
+| API requests and errors | Cloud Logging, Cloud Run service `healthops-ms3-api` | `gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="healthops-ms3-api"'` |
+| Cost | Billing → Reports, filtered by this project | the model VM auto-stops after two hours; Cloud SQL bills continuously |
+
+Commands and retention are in the "Monitoring and logs" section of
+[src/ml-workflow/README.md](src/ml-workflow/README.md) and in the Cloud Run README.
+
+### Evidence and screenshots
+
+[docs/screenshots/](docs/screenshots/README.md) lists the Milestone 3 captures: the W&B training run
+and run group, the Vertex AI pipeline run, a training job's GPU spec and logs, and the deployed
+service answering a request. The observed numbers behind them are in `docs/evidence/`.
 
 ## Milestone 3 deliverables, where to find each one
 
@@ -36,7 +147,7 @@ Since then (all under the `milestone3` branch, each with its own README):
 |---|---|
 | 1. Experiment tracking (W&B) | Every training run logs config, curves, test metrics, structure table and the saved model to W&B project `healthops-m3` ([src/model-training/README.md](src/model-training/README.md), "Weights & Biases"); the key lives in Secret Manager, never in Git |
 | 1. Serverless training on Vertex AI, logged and reproducible | `make train-vertex` (one custom job) and `make pipeline` (the pipeline); image built by Cloud Build; observed runs in [docs/evidence/model-training-results.md](docs/evidence/model-training-results.md) (CPU, three models) and [docs/evidence/pipeline-window-comparison.md](docs/evidence/pipeline-window-comparison.md) (GPU, Transformer 14 vs 30 days) |
-| 1. GPU training | The training image has a CUDA build (`TORCH_VARIANT=cu132`) and the pipeline's training steps run on `g2-standard-4` + NVIDIA L4 (quota approved in `us-east4`, `us-central1`, `northamerica-northeast2`). The first full run trained on those machines' CPUs because the image could not reach the mounted driver; fixed in the Dockerfile, see the evidence file for the rerun |
+| 1. GPU training | The training image has a CUDA build (`TORCH_VARIANT=cu132`); the pipeline's training steps ran on `g2-standard-4` + NVIDIA L4 in Toronto (quota approved in three regions). GPU use is evidenced by W&B system metrics and a 7 to 16 × speed-up over the same jobs on CPU: [docs/evidence/pipeline-window-comparison.md](docs/evidence/pipeline-window-comparison.md) |
 | 2. Serverless deployment (Cloud Run) | [src/deployment/cloud-run/README.md](src/deployment/cloud-run/README.md): Cloud Run API + private Cloud SQL + model VM, build and redeploy commands; evidence in [docs/evidence/cloud-run-synthetic.md](docs/evidence/cloud-run-synthetic.md). Access is IAM-protected; see "Access, logs and lifecycle" there for granting a reviewer |
 | 3. ML workflow on Vertex AI Pipelines | [src/ml-workflow](src/ml-workflow/README.md): prepare → train per window (GPU) → compare, every step a custom job on the training image; `make pipeline`; tests compile the pipeline offline |
 | 4. Production monitoring | Cloud Logging for every job and pipeline step, W&B for training curves and metrics, Cloud Run request logs for the API: commands and console paths in [src/ml-workflow/README.md](src/ml-workflow/README.md) ("Monitoring and logs") and [src/deployment/cloud-run/README.md](src/deployment/cloud-run/README.md) |

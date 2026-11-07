@@ -100,13 +100,15 @@ adopt the longer one only if paired users improve without short-history users ge
 
 ## Observed run (2026-11-07)
 
-Pipeline run `healthops-reconciliation-training-20261107t203952z` in `northamerica-northeast2`:
-prepare 7.6 min, train w14 25.2 min and train w30 47.0 min on `g2-standard-4` + NVIDIA L4 machines
-(the GPU was not used in that run: the image lacked the driver library path, fixed since), compare
-13 s; all steps succeeded. The two windows tie (sleep 12.3 vs 12.2 min, steps 994 vs 996, resting HR
-1.17 vs 1.18 bpm on 756 held-out users) and the 14-day window is kept. Tables, decision rule and
-links: [docs/evidence/pipeline-window-comparison.md](../../docs/evidence/pipeline-window-comparison.md).
-Smoke runs the same day: `20261107T195526Z` (CPU, `us-east4`) and `20261107T200632Z` (GPU, Toronto).
+Run of record `healthops-reconciliation-training-20261107t231608z` in `northamerica-northeast2`,
+image `74f8f6e-cu132`: prepare 8.0 min, train w14 4.4 min (fit 202 s) and train w30 3.8 min
+(fit 167 s) on `g2-standard-4` + NVIDIA L4, compare 40 s; all steps succeeded. W&B system metrics
+report the L4 at 17 to 23 % average utilisation; the same jobs on CPU took 1,428 s and 2,745 s.
+The two windows tie on sleep and resting heart rate, the 30-day model is worse on steps and
+under-covers, and the 14-day window is kept. Tables, decision rule, GPU evidence and the CPU-fallback
+incident of the first full run: [docs/evidence/pipeline-window-comparison.md](../../docs/evidence/pipeline-window-comparison.md).
+Smoke runs the same day: `20261107T195526Z` (CPU, `us-east4`), `20261107T200632Z` and
+`20261107T223548Z` (GPU, Toronto).
 
 ## Monitoring and logs
 
