@@ -11,14 +11,16 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY . .
 RUN uv sync --frozen --no-dev
-# GPU image: swap the locked CPU torch for the CUDA wheel of the same version (torch 2.15 ships
+# GPU image: swap the locked CPU torch for the CUDA wheel of the same version, named with its
+# local version tag so uv does not treat the CPU build as already satisfying it (torch 2.15 ships
 # +cu132; a CUDA 13 driver, 580 or newer, is required on the host, which Vertex AI g2 machines
 # provide). The wheel bundles its CUDA runtime libraries.
 ARG TORCH_VARIANT=cpu
 RUN if [ "$TORCH_VARIANT" != "cpu" ]; then \
       TORCH_VERSION=$(.venv/bin/python -c "import torch; print(torch.__version__.split('+')[0])") \
-      && uv pip install --python .venv/bin/python --no-cache-dir \
-           --index-url "https://download.pytorch.org/whl/${TORCH_VARIANT}" "torch==${TORCH_VERSION}" \
+      && uv pip install --python .venv/bin/python --no-cache-dir --reinstall-package torch \
+           --index-url "https://download.pytorch.org/whl/${TORCH_VARIANT}" \
+           "torch==${TORCH_VERSION}+${TORCH_VARIANT}" \
       && .venv/bin/python -c "import torch; assert torch.version.cuda, 'CUDA torch expected'; print(torch.__version__)"; \
     fi
 ENV PATH="/app/.venv/bin:$PATH"
