@@ -32,7 +32,16 @@ The one-time project setup in [model-training/README.md](../model-training/READM
 
 ```bash
 gcloud services enable aiplatform.googleapis.com --project=ac215-project-509705   # Pipelines use the same API
+# Pipelines record lineage in Vertex ML Metadata as the job service account, which therefore
+# needs roles/aiplatform.user on the project (bucket access alone is enough for plain custom jobs).
+gcloud projects add-iam-policy-binding ac215-project-509705 \
+  --member="serviceAccount:healthops-vertex-training@ac215-project-509705.iam.gserviceaccount.com" \
+  --role="roles/aiplatform.user" --condition=None
 ```
+
+At submit time the SDK prints a traceback saying the output bucket "does not belong to project"
+and then creates the job anyway: it compares the project ID with the project number. The
+`submitted ...` line that follows is the real outcome.
 
 The GPU image. The training image is built with CPU torch by default; the pipeline's training
 steps need the CUDA build (`TORCH_VARIANT=cu132`, about 3 GB larger). From the repository root:
