@@ -24,6 +24,11 @@ RUN if [ "$TORCH_VARIANT" != "cpu" ]; then \
       && .venv/bin/python -c "import torch; assert torch.version.cuda, 'CUDA torch expected'; print(torch.__version__)"; \
     fi
 ENV PATH="/app/.venv/bin:$PATH"
+# Vertex AI mounts the host's NVIDIA driver into a GPU job's container under /usr/local/nvidia;
+# without these paths CUDA torch cannot load libcuda and silently trains on the CPU (observed
+# 2026-11-07: W&B recorded no GPU for jobs on g2-standard-4 + L4). Harmless on CPU machines.
+ENV LD_LIBRARY_PATH="/usr/local/nvidia/lib64:/usr/local/nvidia/lib:${LD_LIBRARY_PATH:-}" \
+    NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,utility
 # Data is mounted at runtime (Compose) or read from GCS (Vertex AI); nothing is baked in.
 ENV DATA_ROOT=/data TRAIN_OUT=/app/.local/runs/latest WANDB_DIR=/app/.local/wandb
 CMD ["healthops-train"]

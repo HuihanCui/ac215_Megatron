@@ -101,7 +101,8 @@ adopt the longer one only if paired users improve without short-history users ge
 ## Observed run (2026-11-07)
 
 Pipeline run `healthops-reconciliation-training-20261107t203952z` in `northamerica-northeast2`:
-prepare 7.6 min, train w14 25.2 min and train w30 47.0 min on `g2-standard-4` + NVIDIA L4, compare
+prepare 7.6 min, train w14 25.2 min and train w30 47.0 min on `g2-standard-4` + NVIDIA L4 machines
+(the GPU was not used in that run: the image lacked the driver library path, fixed since), compare
 13 s; all steps succeeded. The two windows tie (sleep 12.3 vs 12.2 min, steps 994 vs 996, resting HR
 1.17 vs 1.18 bpm on 756 held-out users) and the 14-day window is kept. Tables, decision rule and
 links: [docs/evidence/pipeline-window-comparison.md](../../docs/evidence/pipeline-window-comparison.md).
