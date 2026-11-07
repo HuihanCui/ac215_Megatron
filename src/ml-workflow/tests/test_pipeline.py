@@ -73,7 +73,7 @@ def test_worker_pool_shapes():
 
 
 def test_submit_compile_only_writes_spec_without_cloud(tmp_path, monkeypatch):
-    out = tmp_path / "p.json"
+    out = tmp_path / "missing-folder" / "p.json"  # the output folder is created on demand
     monkeypatch.delenv("IMAGE", raising=False)
     assert submit.main(["--compile-only", "--out", str(out)]) == 0
     assert json.loads(out.read_text())["pipelineInfo"]["name"] == PIPELINE_NAME

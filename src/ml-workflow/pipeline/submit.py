@@ -123,6 +123,7 @@ def parameters(args: argparse.Namespace, run_id: str, key: str) -> dict:
 def main(argv=None) -> int:
     args = parse_args(argv)
     out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
     compiler.Compiler().compile(build_pipeline(args.parallelism), str(out))
     print(f"compiled {PIPELINE_NAME} -> {out}")
     if args.compile_only:
