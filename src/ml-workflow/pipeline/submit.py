@@ -107,7 +107,7 @@ def parameters(args: argparse.Namespace, run_id: str, key: str) -> dict:
         "windows": windows,
         "model": args.model,
         "users": args.users,
-        "smoke": args.smoke,
+        "smoke": "true" if args.smoke else "false",
         "service_account": args.service_account,
         "machine_type": args.machine_type,
         "accelerator_type": args.accelerator_type,

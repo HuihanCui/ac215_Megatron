@@ -68,7 +68,7 @@ def build_pipeline(parallelism: int = 1):
         windows: list = ["14", "30"],  # strings: KFP stores list numbers as floats  # noqa: B006
         model: str = "transformer",
         users: int = 0,
-        smoke: bool = False,
+        smoke: str = "false",  # a string: KFP cannot place a boolean into an env value
         service_account: str = "",
         machine_type: str = "g2-standard-4",
         accelerator_type: str = "NVIDIA_L4",
@@ -142,7 +142,7 @@ def build_pipeline(parallelism: int = 1):
                         f"{root}/w{window}",
                     ],
                     # smoke is a run-time value: passed through the environment, not a flag
-                    {**env, "TRAIN_SMOKE": f"{smoke}"},
+                    {**env, "TRAIN_SMOKE": smoke},
                     machine_type,
                     accelerator_type,
                     accelerator_count,

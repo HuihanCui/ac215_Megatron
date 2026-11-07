@@ -54,6 +54,7 @@ def test_defaults_and_gpu_spec(spec):
     assert params["machine_type"]["defaultValue"] == "g2-standard-4"
     assert params["accelerator_type"]["defaultValue"] == "NVIDIA_L4"
     assert params["model"]["defaultValue"] == "transformer"
+    assert params["smoke"]["parameterType"] == "STRING"  # a boolean cannot feed an env value
     # The training step's worker pool carries the accelerator; prepare and compare do not.
     pools = [p for p in _find(spec, "worker_pool_specs")]
     assert pools, "worker_pool_specs expected in the compiled spec"
@@ -85,7 +86,7 @@ def test_submit_parameters_validate_windows():
     args = submit.parse_args(["--image", "img", "--windows", "14,30", "--smoke", "--users", "200"])
     params = submit.parameters(args, "run1", "key")
     assert params["windows"] == ["14", "30"]
-    assert params["smoke"] is True and params["users"] == 200 and params["run_id"] == "run1"
+    assert params["smoke"] == "true" and params["users"] == 200 and params["run_id"] == "run1"
     assert params["wandb_api_key"] == "key" and "wandb_entity" not in params
     bad = submit.parse_args(["--image", "img", "--windows", "14,abc"])
     with pytest.raises(SystemExit):
