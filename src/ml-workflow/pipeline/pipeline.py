@@ -32,17 +32,19 @@ def worker_pool(
     args: list,
     env: dict,
     machine_type: str,
-    accelerator_type: str = "",
+    accelerator_type: str = "ACCELERATOR_TYPE_UNSPECIFIED",
     accelerator_count: int = 0,
 ) -> list[dict]:
-    """One replica running the training image with `args`; a GPU when an accelerator is set."""
-    machine = {"machine_type": machine_type}
-    if accelerator_type:
-        machine["accelerator_type"] = accelerator_type
-        machine["accelerator_count"] = accelerator_count
+    """One replica running the training image with `args`. The accelerator fields are always
+    present because their values are pipeline parameters, unknown at compile time: a CPU step
+    passes ACCELERATOR_TYPE_UNSPECIFIED (the API's "none") with a count of 0."""
     return [
         {
-            "machine_spec": machine,
+            "machine_spec": {
+                "machine_type": machine_type,
+                "accelerator_type": accelerator_type,
+                "accelerator_count": accelerator_count,
+            },
             "replica_count": 1,
             "disk_spec": {"boot_disk_type": "pd-ssd", "boot_disk_size_gb": 100},
             "container_spec": {"image_uri": image, "args": args, "env": _env(env)},

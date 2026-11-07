@@ -51,7 +51,11 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--users", type=int, default=0, help="random subset of users (0 = all)")
     p.add_argument("--smoke", action="store_true", help="tiny model settings; proves the path")
     p.add_argument("--machine-type", default=env("MACHINE_TYPE", "g2-standard-4"))
-    p.add_argument("--accelerator-type", default=env("ACCELERATOR_TYPE", "NVIDIA_L4"))
+    p.add_argument(
+        "--accelerator-type",
+        default=env("ACCELERATOR_TYPE", "NVIDIA_L4"),
+        help="Vertex accelerator for the training steps, or 'none' for CPU-only training",
+    )
     p.add_argument("--accelerator-count", type=int, default=int(env("ACCELERATOR_COUNT", "1")))
     p.add_argument("--prepare-machine-type", default=env("PREPARE_MACHINE_TYPE", "n1-standard-8"))
     p.add_argument("--wandb-project", default=env("WANDB_PROJECT", "healthops-m3"))
@@ -97,6 +101,7 @@ def parameters(args: argparse.Namespace, run_id: str, key: str) -> dict:
     windows = [w.strip() for w in args.windows.split(",") if w.strip()]
     if not windows or any(not w.isdigit() for w in windows):
         raise SystemExit(f"--windows expects integers, got {args.windows!r}")
+    accelerator = "" if args.accelerator_type.lower() in ("", "none") else args.accelerator_type
     return {
         "project": args.project,
         "location": args.region,
@@ -110,8 +115,8 @@ def parameters(args: argparse.Namespace, run_id: str, key: str) -> dict:
         "smoke": "true" if args.smoke else "false",
         "service_account": args.service_account,
         "machine_type": args.machine_type,
-        "accelerator_type": args.accelerator_type,
-        "accelerator_count": args.accelerator_count,
+        "accelerator_type": accelerator or "ACCELERATOR_TYPE_UNSPECIFIED",
+        "accelerator_count": args.accelerator_count if accelerator else 0,
         "prepare_machine_type": args.prepare_machine_type,
         "wandb_project": args.wandb_project,
         "wandb_api_key": key,

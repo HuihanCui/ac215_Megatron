@@ -67,7 +67,11 @@ def test_defaults_and_gpu_spec(spec):
 
 def test_worker_pool_shapes():
     cpu = worker_pool("img", ["a"], {"X": "1", "EMPTY": ""}, "n1-standard-8")
-    assert cpu[0]["machine_spec"] == {"machine_type": "n1-standard-8"}
+    assert cpu[0]["machine_spec"] == {
+        "machine_type": "n1-standard-8",
+        "accelerator_type": "ACCELERATOR_TYPE_UNSPECIFIED",
+        "accelerator_count": 0,
+    }
     assert cpu[0]["container_spec"]["env"] == [{"name": "X", "value": "1"}]  # empty dropped
     gpu = worker_pool("img", ["a"], {}, "g2-standard-4", "NVIDIA_L4", 1)
     assert gpu[0]["machine_spec"]["accelerator_type"] == "NVIDIA_L4"
@@ -88,6 +92,10 @@ def test_submit_parameters_validate_windows():
     assert params["windows"] == ["14", "30"]
     assert params["smoke"] == "true" and params["users"] == 200 and params["run_id"] == "run1"
     assert params["wandb_api_key"] == "key" and "wandb_entity" not in params
+    cpu = submit.parse_args(["--image", "img", "--accelerator-type", "none"])
+    cpu_params = submit.parameters(cpu, "run2", "key")
+    assert cpu_params["accelerator_type"] == "ACCELERATOR_TYPE_UNSPECIFIED"
+    assert cpu_params["accelerator_count"] == 0
     bad = submit.parse_args(["--image", "img", "--windows", "14,abc"])
     with pytest.raises(SystemExit):
         submit.parameters(bad, "run1", "")

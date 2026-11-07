@@ -74,6 +74,9 @@ IMAGE=$IMAGE make pipeline PIPELINE_ARGS="--smoke --users 200"
 
 # 3. the real run: all users, windows 14 and 30
 IMAGE=$IMAGE make pipeline
+
+# CPU-only variant (the cpu image tag, no accelerator): slower, no GPU quota or capacity needed
+IMAGE=${IMAGE%-cu132}-cpu make pipeline PIPELINE_ARGS="--accelerator-type none --machine-type n1-highcpu-16"
 ```
 
 `make pipeline` is `uv run --directory src/ml-workflow healthops-pipeline --image $IMAGE
