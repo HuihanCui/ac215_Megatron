@@ -5,6 +5,7 @@
 #   make train-smoke  reconciliation models on 20 synthetic users (local check before Vertex AI)
 #   make train      the same on the whole synthetic version
 #   make train-vertex  the same as a Vertex AI custom job (image via Cloud Build; see src/model-training/README.md)
+#   make pipeline      Vertex AI Pipeline: prepare -> transformer per window on GPU -> compare (src/ml-workflow)
 # First-time setup on a new machine, all three in order:
 #   make all        dvc-pull -> run -> rag -> app
 # Data versioning:
@@ -18,7 +19,7 @@ HOST_GID := $(shell id -g)
 export GIT_COMMIT HOST_UID HOST_GID
 DVC ?= uvx --from "dvc[gs]==3.67.1" dvc
 
-.PHONY: run data rag app all dvc-track dvc-pull synthetic-import train-smoke train train-vertex
+.PHONY: run data rag app all dvc-track dvc-pull synthetic-import train-smoke train train-vertex pipeline
 
 run: data
 
@@ -40,6 +41,12 @@ train:
 
 train-vertex:
 	src/model-training/vertex/submit.sh
+
+# IMAGE is the CUDA build of the training image (see src/ml-workflow/README.md); PIPELINE_ARGS
+# e.g. "--smoke --users 200" for the cheap first run, "--windows 14,21,30" for more windows.
+pipeline:
+	@test -n "$(IMAGE)" || { echo "set IMAGE=<training image with TORCH_VARIANT=cu132>"; exit 1; }
+	uv run --directory src/ml-workflow healthops-pipeline --image "$(IMAGE)" --out .local/pipeline.json $(PIPELINE_ARGS)
 
 rag:
 	mkdir -p src/api-service/.local/knowledge/raw

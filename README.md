@@ -15,7 +15,20 @@ Step 1 connects the versioned synthetic cohort to the local application's observ
 authenticated tools. `make synthetic-import` imports one user per cohort, creates separate
 synthetic accounts, and supports replay without duplicate observations. Preview, credentials,
 historical-date queries and HTTP verification: [synthetic import](docs/synthetic-import.md).
-Cloud migration, a new model evaluation set and fine-tuning are not part of this increment.
+Since then (all under the `milestone3` branch, each with its own README):
+
+- **Cloud deployment** of the API on Cloud Run with a separate synthetic Cloud SQL database and
+  a model VM: [src/deployment/cloud-run](src/deployment/cloud-run/README.md), evidence in
+  [docs/evidence](docs/evidence/cloud-run-synthetic.md).
+- **Data in the cloud**: the team bucket is the DVC remote (`make dvc-pull`), `synthetic-v0.2`
+  adds a device-bias layer ([data/README.md](data/README.md)).
+- **Model training** with W&B tracking, locally and as a Vertex AI custom job (CPU or GPU):
+  [src/model-training](src/model-training/README.md); observed results in
+  [docs/evidence/model-training-results.md](docs/evidence/model-training-results.md).
+- **ML workflow**: a Vertex AI Pipeline (prepare → Transformer per context window on an L4 GPU
+  → compare), `make pipeline`: [src/ml-workflow](src/ml-workflow/README.md).
+- **Monitoring**: Cloud Logging for every job and pipeline step, W&B for training curves and
+  metrics; how to read them is in the ml-workflow README.
 
 ## Milestone 2 deliverables, where to find each one
 
@@ -279,6 +292,7 @@ src/
   data-processor/       Raw -> canonical parquet
   data-synthesizer/     Canonical -> hybrid synthetic cohort
   model-training/       Cross-device reconciliation models (LightGBM, Transformer, Diffusion), W&B, same image for Vertex AI
+  ml-workflow/          Vertex AI Pipeline: prepare -> train per window (GPU) -> compare; make pipeline
   deployment/           Optional single-GPU VM files (not needed for Milestone 2)
 configs/                Synthetic generator configuration
 data/                   README, manifests and DVC pointers; dataset contents live in DVC
@@ -291,6 +305,6 @@ Makefile                make all / run / rag / app / train-smoke / train / dvc-t
 
 Each `src/<service>/` follows the course template: `Dockerfile`, `pyproject.toml` + `uv.lock`,
 `README.md`, source and `tests/` (the iOS app is built with Xcode, not a container). Template
-folders without code (mcp-service, ml-workflow, model-deploy) are not created.
+folders without code (mcp-service, model-deploy) are not created.
 Public files are English; run `python3 scripts/check_public_content.py` before committing, and
 never commit `.env`, `.local/` or credentials.

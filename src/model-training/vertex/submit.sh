@@ -14,6 +14,7 @@
 #   src/model-training/vertex/submit.sh                 # full synthetic-v0.2, all three models
 #   USERS=200 SMOKE=true src/model-training/vertex/submit.sh   # cheap first run
 #   MODELS=lightgbm MACHINE_TYPE=n1-standard-8 src/model-training/vertex/submit.sh
+#   ACCELERATOR_TYPE=NVIDIA_L4 MACHINE_TYPE=g2-standard-4 MODELS=transformer src/model-training/vertex/submit.sh
 # Every variable below can be overridden from the environment. Nothing here is billable
 # until the final `gcloud ai custom-jobs create`; Cloud Build itself costs cents.
 set -euo pipefail
@@ -28,6 +29,11 @@ MODELS="${MODELS:-lightgbm,transformer,diffusion}"
 USERS="${USERS:-0}"
 SMOKE="${SMOKE:-false}"
 MACHINE_TYPE="${MACHINE_TYPE:-n1-highcpu-16}"
+# GPU: ACCELERATOR_TYPE=NVIDIA_L4 ACCELERATOR_COUNT=1 MACHINE_TYPE=g2-standard-4 selects the CUDA
+# image (TORCH_VARIANT, default cu132) and adds the accelerator to the job spec.
+ACCELERATOR_TYPE="${ACCELERATOR_TYPE:-}"
+ACCELERATOR_COUNT="${ACCELERATOR_COUNT:-1}"
+if [ -n "$ACCELERATOR_TYPE" ]; then TORCH_VARIANT="${TORCH_VARIANT:-cu132}"; else TORCH_VARIANT="${TORCH_VARIANT:-cpu}"; fi
 # The job runs as this service account: it must read and write the bucket, and the submitter
 # needs roles/iam.serviceAccountUser on it. The build identity needs Artifact Registry writer
 # and log writer; leave it empty to use the project's Cloud Build default.
@@ -39,11 +45,11 @@ WANDB_SECRET="${WANDB_SECRET:-wandb-api-key}"
 GIT_COMMIT="$(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo unknown)"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 JOB_NAME="${JOB_NAME:-healthops-train-${DATA_VERSION}-${STAMP}}"
-IMAGE="${IMAGE:-${REGION}-docker.pkg.dev/${PROJECT}/${REPOSITORY}/model-training:${GIT_COMMIT}}"
+IMAGE="${IMAGE:-${REGION}-docker.pkg.dev/${PROJECT}/${REPOSITORY}/model-training:${GIT_COMMIT}-${TORCH_VARIANT}}"
 
 echo "project=$PROJECT region=$REGION bucket=$BUCKET"
 echo "job=$JOB_NAME image=$IMAGE"
-echo "version=$DATA_VERSION models=$MODELS users=$USERS smoke=$SMOKE machine=$MACHINE_TYPE"
+echo "version=$DATA_VERSION models=$MODELS users=$USERS smoke=$SMOKE machine=$MACHINE_TYPE accelerator=${ACCELERATOR_TYPE:-none} torch=$TORCH_VARIANT"
 echo "job account=$SERVICE_ACCOUNT build account=${BUILD_SERVICE_ACCOUNT:-default}"
 gcloud config set project "$PROJECT" >/dev/null
 
@@ -66,7 +72,7 @@ fi
 # Build once per commit; a rebuild of an existing tag is skipped.
 if ! gcloud artifacts docker images describe "$IMAGE" >/dev/null 2>&1; then
   echo "building $IMAGE with Cloud Build"
-  BUILD_ARGS=(--config "$ROOT/src/model-training/vertex/cloudbuild.yaml" --substitutions "_IMAGE=$IMAGE" --quiet)
+  BUILD_ARGS=(--config "$ROOT/src/model-training/vertex/cloudbuild.yaml" --substitutions "_IMAGE=$IMAGE,_TORCH_VARIANT=$TORCH_VARIANT" --quiet)
   if [ -n "$BUILD_SERVICE_ACCOUNT" ]; then
     BUILD_ARGS+=(--service-account "projects/${PROJECT}/serviceAccounts/${BUILD_SERVICE_ACCOUNT}")
   fi
@@ -76,8 +82,14 @@ else
 fi
 
 SPEC="$(mktemp)"
+if [ -n "$ACCELERATOR_TYPE" ]; then
+  ACCELERATOR_BLOCK="      acceleratorType: ${ACCELERATOR_TYPE}
+      acceleratorCount: ${ACCELERATOR_COUNT}"
+else
+  ACCELERATOR_BLOCK=""
+fi
 export BUCKET DATA_VERSION MODELS USERS SMOKE JOB_NAME IMAGE GIT_COMMIT MACHINE_TYPE SERVICE_ACCOUNT \
-  WANDB_PROJECT WANDB_ENTITY WANDB_API_KEY WANDB_DIR
+  ACCELERATOR_BLOCK WANDB_PROJECT WANDB_ENTITY WANDB_API_KEY WANDB_DIR
 # Fill the template from the environment (python3 ships with gcloud; envsubst does not everywhere).
 # Vertex rejects an env entry with an empty value, so entries whose variable is unset are dropped
 # (WANDB_ENTITY by default, WANDB_API_KEY without the secret).

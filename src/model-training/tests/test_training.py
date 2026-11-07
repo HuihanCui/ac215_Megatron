@@ -339,3 +339,92 @@ def test_fitbit_sleep_logged_at_the_bedtime_is_matched():
     assert np.allclose(nights["value"], 420)
     assert list(nights["date"]) == list(pd.date_range("2026-06-01", periods=5, freq="D"))
     assert (beds["bed_at"].to_numpy() <= obs["started_at"].to_numpy()).all()
+
+
+def test_transformer_window_is_configurable(daily):
+    """A 30-day transformer differs from the default only in its window: the window builder
+    pads a user's first days to the requested length and the position embedding follows it."""
+    from training.windows import DAY_FEATURES
+
+    sc = Scaler(daily)
+    w14 = make_windows(daily, sc, ("train",), window=14)
+    w30 = make_windows(daily, sc, ("train",), window=30)
+    assert w14["x"].shape[1:] == (14, DAY_FEATURES)
+    assert w30["x"].shape[1:] == (30, DAY_FEATURES)
+    assert len(w14["x"]) == len(w30["x"])  # one window per user-day either way
+    assert w30["valid"][0, :29].sum() == 0  # a user's first window is all padding but the last day
+    model = TransformerModel({"window": 30, "epochs": 1, "d_model": 16, "ff": 32}, device="cpu")
+    summary = model.fit(daily)
+    assert model.net.position.shape == (1, 30, 16)
+    assert summary["windows"] == len(w30["x"])
+    pred = model.predict(daily[daily["split"] == "test"])
+    assert set(pred["metric"]) == set(data.METRICS)
+    assert TransformerModel(device="cpu").cfg["window"] == WINDOW == 14
+
+
+def test_prepare_only_then_train_from_prepared_and_compare(cohort, tmp_path, monkeypatch):
+    """The pipeline stages: prepare writes the table; two train steps reuse it; compare merges
+    their metrics into one table keyed by run label."""
+    from training import compare, train
+
+    monkeypatch.setenv("WANDB_MODE", "disabled")
+    root, version = cohort
+    prepared = tmp_path / "prep"
+    assert (
+        train.main(
+            [
+                "--data-root",
+                str(root),
+                "--version",
+                version,
+                "--out",
+                str(prepared),
+                "--prepare-only",
+            ]
+        )
+        == 0
+    )
+    assert (prepared / "prepared" / "daily.parquet").exists()
+    runs = {}
+    for label, window in (("w14", 14), ("w30", 30)):
+        out = tmp_path / label
+        code = train.main(
+            [
+                "--data-root",
+                str(root),
+                "--version",
+                version,
+                "--out",
+                str(out),
+                "--prepared",
+                str(prepared / "prepared"),
+                "--models",
+                "transformer",
+                "--smoke",
+                "--run-suffix",
+                label,
+                "--group",
+                "test-group",
+                "--config",
+                json.dumps({"transformer": {"window": window}}),
+            ]
+        )
+        assert code == 0
+        record = json.loads((out / "run.json").read_text())
+        assert record["group"] == "test-group"
+        assert record["models"]["transformer"]["config"]["window"] == window
+        assert not (out / "prepared").exists()  # reused, not rebuilt
+        runs[label] = out
+    cmp_out = tmp_path / "cmp"
+    code = compare.main(
+        ["--run", f"w14={runs['w14']}", "--run", f"w30={runs['w30']}", "--out", str(cmp_out)]
+    )
+    assert code == 0
+    result = json.loads((cmp_out / "comparison.json").read_text())
+    labels = {r["run"] for r in result["overall"]}
+    assert {"w14", "w30", "device_average", "global_correction"} <= labels
+    cohorts = {r["cohort"] for r in result["by_cohort"]}
+    assert cohorts and cohorts <= {"paired", "apple_watch_only", "fitbit_only"}
+    assert result["runs"]["w30"]["config"]["window"] == 30
+    text = (cmp_out / "COMPARISON.md").read_text()
+    assert "transformer: w14 vs w30" in text and "| w30 | sleep" in text

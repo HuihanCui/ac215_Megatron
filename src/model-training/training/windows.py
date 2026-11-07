@@ -87,9 +87,14 @@ def day_matrix(
 
 
 def make_windows(
-    daily: pd.DataFrame, scaler: Scaler, splits: tuple[str, ...], stride: int = 1
+    daily: pd.DataFrame,
+    scaler: Scaler,
+    splits: tuple[str, ...],
+    stride: int = 1,
+    window: int = WINDOW,
 ) -> dict:
-    """Windows of WINDOW days ending on every `stride`-th day of each user in `splits`.
+    """Windows of `window` days (default WINDOW) ending on every `stride`-th day of each user
+    in `splits`. A user with fewer days than the window gets zero padding and valid = 0 there.
 
     Returns arrays: x [N, L, F], y_last [N, 3], y_seq [N, L, 3], obs_seq [N, L, 6],
     mask_seq [N, L, 6], valid [N, L] and a meta frame (user_id, date, cohort)."""
@@ -101,7 +106,7 @@ def make_windows(
     for user_id, idx in frame.groupby("user_id", sort=False).indices.items():
         idx = np.sort(idx)
         n = len(idx)
-        pad = WINDOW - 1
+        pad = window - 1
         f = np.concatenate([np.zeros((pad, features.shape[1])), features[idx]])
         t = np.concatenate([np.zeros((pad, targets.shape[1])), targets[idx]])
         o = np.concatenate([np.zeros((pad, obs.shape[1])), obs[idx]])
@@ -109,12 +114,12 @@ def make_windows(
         v = np.concatenate([np.zeros(pad), np.ones(n)])
         ends = range(n - 1, -1, -stride) if stride > 1 else range(n)
         for end in sorted(ends):
-            start = end  # window covers padded positions start .. start + WINDOW - 1
-            xs.append(f[start : start + WINDOW])
-            y_seq.append(t[start : start + WINDOW])
-            obs_seq.append(o[start : start + WINDOW])
-            mask_seq.append(m[start : start + WINDOW])
-            valid.append(v[start : start + WINDOW])
+            start = end  # window covers padded positions start .. start + window - 1
+            xs.append(f[start : start + window])
+            y_seq.append(t[start : start + window])
+            obs_seq.append(o[start : start + window])
+            mask_seq.append(m[start : start + window])
+            valid.append(v[start : start + window])
             y_last.append(targets[idx[end]])
             meta.append((user_id, frame.loc[idx[end], "date"], frame.loc[idx[end], "cohort"]))
     return {

@@ -6,6 +6,7 @@ serviceAccount: ${SERVICE_ACCOUNT}
 workerPoolSpecs:
   - machineSpec:
       machineType: ${MACHINE_TYPE}
+${ACCELERATOR_BLOCK}
     replicaCount: 1
     diskSpec:
       bootDiskType: pd-ssd

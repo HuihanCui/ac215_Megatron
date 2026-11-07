@@ -23,7 +23,15 @@ on the same held-out users of a synthetic version; the synthetic ground truth
 | evaluate | `evaluate.py` | On test users, after the rule "no estimate on a day without any reading": MAE, 90% coverage and width by metric, cohort and history length; structure recovery (slope of reading − estimate on the applied bias, correlation of the implied per-user offset with the drawn one); attribution on paired days (does the model move away from the device with the larger true error); rule-based baselines (one device, device average, global constant correction). |
 
 `train.py` runs the steps in sequence, one W&B run per model plus a comparison run, and prints
-`RESULTS.md`.
+`RESULTS.md`. For the Vertex AI Pipeline the same entry point runs one stage at a time:
+`--prepare-only` writes the daily table and stops; `--prepared <dir>` trains from a table
+written earlier instead of rebuilding it; `--run-suffix w30` and `--group` name the W&B runs.
+`healthops-compare` (`compare.py`) merges several runs into one table (`COMPARISON.md`,
+`comparison.json`, a W&B run) by run label: overall, by cohort, by history length, attribution.
+
+The Transformer's context window is a configuration value (`window`, default 14 days):
+`--config '{"transformer": {"window": 30}}'` trains a 30-day model with every other setting
+unchanged; a user with fewer days than the window is zero-padded with the valid flag at 0.
 
 ## Local smoke test (before any cloud job)
 
@@ -89,8 +97,19 @@ from Secret Manager at submit time and passed to the job as an environment varia
 the secret the run is offline and its files are written to `gs://<bucket>/training/wandb/`.
 Logs: `gcloud ai custom-jobs stream-logs --region=us-east4 <job id>` or the Vertex AI console.
 
-The image carries CPU torch; the default machine is `n1-highcpu-16`. A GPU variant needs a CUDA
-torch wheel and an `a2`/`g2` machine type and is not configured yet.
+The image carries CPU torch by default; the default machine is `n1-highcpu-16`. For a GPU job
+the Dockerfile build argument `TORCH_VARIANT=cu132` replaces the locked torch with the CUDA wheel
+of the same version (image tag `<commit>-cu132`, about 3 GB larger), and the job spec gets the
+accelerator:
+
+```bash
+ACCELERATOR_TYPE=NVIDIA_L4 MACHINE_TYPE=g2-standard-4 MODELS=transformer make train-vertex
+```
+
+`submit.sh` picks the CUDA build whenever `ACCELERATOR_TYPE` is set. The Vertex training quota
+`CustomModelTrainingL4GPUsPerProjectPerRegion` (us-east4) must be at least 1. The multi-step
+version of this, one GPU job per window in parallel, is the Vertex AI Pipeline in
+[src/ml-workflow](../ml-workflow/README.md).
 
 ## Weights & Biases
 

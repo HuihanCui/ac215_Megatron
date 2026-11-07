@@ -25,6 +25,7 @@ DEFAULTS = {
     "lr": 1e-3,
     "patience": 5,
     "stride": 1,
+    "window": WINDOW,  # days of context per prediction; 14 is the trained default
 }
 
 
@@ -40,7 +41,7 @@ class Net(nn.Module):
         super().__init__()
         d = cfg["d_model"]
         self.embed = nn.Linear(DAY_FEATURES, d)
-        self.position = nn.Parameter(torch.zeros(1, WINDOW, d))
+        self.position = nn.Parameter(torch.zeros(1, cfg["window"], d))
         layer = nn.TransformerEncoderLayer(
             d, cfg["heads"], cfg["ff"], cfg["dropout"], batch_first=True, norm_first=True
         )
@@ -57,6 +58,7 @@ class TransformerModel:
 
     def __init__(self, cfg: dict | None = None, device: str | None = None):
         self.cfg = {**DEFAULTS, **(cfg or {})}
+        self.cfg["window"] = int(self.cfg["window"])  # JSON overrides may carry 30.0
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.net: Net | None = None
         self.scaler: Scaler | None = None
@@ -64,8 +66,11 @@ class TransformerModel:
     def fit(self, daily: pd.DataFrame, log=None) -> dict:
         torch.manual_seed(0)
         self.scaler = Scaler(daily)
-        train = make_windows(daily, self.scaler, ("train",), stride=self.cfg["stride"])
-        val = make_windows(daily, self.scaler, ("val",))
+        window = self.cfg["window"]
+        train = make_windows(
+            daily, self.scaler, ("train",), stride=self.cfg["stride"], window=window
+        )
+        val = make_windows(daily, self.scaler, ("val",), window=window)
         self.net = Net(self.cfg).to(self.device)
         opt = torch.optim.AdamW(self.net.parameters(), lr=self.cfg["lr"], weight_decay=1e-4)
         x = torch.tensor(train["x"]).to(self.device)
@@ -111,7 +116,7 @@ class TransformerModel:
 
     def predict(self, daily: pd.DataFrame) -> pd.DataFrame:
         splits = tuple(daily["split"].unique())
-        windows = make_windows(daily, self.scaler, splits)
+        windows = make_windows(daily, self.scaler, splits, window=self.cfg["window"])
         self.net.eval()
         out = []
         with torch.no_grad():
