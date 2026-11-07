@@ -108,6 +108,14 @@ def main(argv=None) -> int:
     overrides = json.loads(args.config) if args.config else {}
     names = [n.strip() for n in args.models.split(",") if n.strip()]
     commit = git_commit()
+    import torch  # local import: LightGBM-only runs still work without touching CUDA at start
+
+    log.info(
+        "torch %s, cuda available=%s, device=%s",
+        torch.__version__,
+        torch.cuda.is_available(),
+        torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
+    )
     log.info(
         "version=%s users=%s models=%s smoke=%s out=%s commit=%s",
         args.version,
