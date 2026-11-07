@@ -6,9 +6,10 @@
 
 Nothing is billable until the final submit; --compile-only never contacts the cloud. The W&B
 key is read from Secret Manager (--wandb-secret, default wandb-api-key) and handed to the jobs
-as an environment variable, exactly like src/model-training/vertex/submit.sh; without the
-secret the runs are offline. Every value can also come from the environment (PROJECT, REGION,
-BUCKET, SERVICE_ACCOUNT, IMAGE, DATA_VERSION, WINDOWS, MODEL, WANDB_PROJECT, WANDB_ENTITY).
+as an environment variable, exactly like src/model-training/vertex/submit.sh. The secret is
+required: Vertex rejects an empty environment value, so the pipeline has no offline mode. Every
+value can also come from the environment (PROJECT, REGION, BUCKET, SERVICE_ACCOUNT, IMAGE,
+DATA_VERSION, WINDOWS, MODEL, WANDB_PROJECT).
 """
 
 from __future__ import annotations
@@ -54,7 +55,6 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--accelerator-count", type=int, default=int(env("ACCELERATOR_COUNT", "1")))
     p.add_argument("--prepare-machine-type", default=env("PREPARE_MACHINE_TYPE", "n1-standard-8"))
     p.add_argument("--wandb-project", default=env("WANDB_PROJECT", "healthops-m3"))
-    p.add_argument("--wandb-entity", default=env("WANDB_ENTITY", ""))
     p.add_argument("--wandb-secret", default=env("WANDB_SECRET", "wandb-api-key"))
     p.add_argument(
         "--parallelism",
@@ -79,7 +79,7 @@ def git_commit() -> str:
 
 
 def wandb_key(project: str, secret: str) -> str:
-    """The W&B key from Secret Manager, or '' (offline runs) when it cannot be read."""
+    """The W&B key from Secret Manager, or '' when it cannot be read."""
     if not secret:
         return ""
     try:
@@ -89,7 +89,7 @@ def wandb_key(project: str, secret: str) -> str:
         name = f"projects/{project}/secrets/{secret}/versions/latest"
         return client.access_secret_version(name=name).payload.data.decode()
     except Exception as exc:  # noqa: BLE001 - any failure means offline tracking, not a crash
-        print(f"W&B: secret {secret!r} not readable ({type(exc).__name__}); runs will be offline")
+        print(f"W&B: secret {secret!r} not readable ({type(exc).__name__})")
         return ""
 
 
@@ -114,7 +114,6 @@ def parameters(args: argparse.Namespace, run_id: str, key: str) -> dict:
         "accelerator_count": args.accelerator_count,
         "prepare_machine_type": args.prepare_machine_type,
         "wandb_project": args.wandb_project,
-        "wandb_entity": args.wandb_entity,
         "wandb_api_key": key,
         "git_commit": git_commit(),
     }
@@ -131,7 +130,13 @@ def main(argv=None) -> int:
     if not args.image:
         raise SystemExit("--image (or IMAGE) is required to submit; use the GPU build")
     run_id = args.run_id or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    params = parameters(args, run_id, wandb_key(args.project, args.wandb_secret))
+    key = wandb_key(args.project, args.wandb_secret)
+    if not key:
+        # An empty env value is rejected by Vertex, so there is no offline mode for the pipeline.
+        raise SystemExit(
+            f"no W&B key: create the Secret Manager secret {args.wandb_secret!r} (see README)"
+        )
+    params = parameters(args, run_id, key)
     shown = {k: ("<set>" if k == "wandb_api_key" and v else v) for k, v in params.items()}
     print("parameters:", shown)
 

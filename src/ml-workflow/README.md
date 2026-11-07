@@ -22,7 +22,7 @@ prepare (n1-standard-8, CPU)            healthops-train --prepare-only
 | Identity | jobs run as `healthops-vertex-training@<project>.iam.gserviceaccount.com` |
 
 Parameters (all have defaults; see `healthops-pipeline --help`): data version, windows
-(`14,30`), model, users subset, smoke, machine and accelerator types, W&B project/entity.
+(`14,30`), model, users subset, smoke, machine and accelerator types, W&B project.
 The window list is a pipeline parameter, so `--windows 14,21,30` trains three models in parallel.
 
 ## Prerequisites
@@ -134,6 +134,8 @@ smoke run (step 2 above) is for.
 
 - The W&B key is passed to the jobs as an environment variable, visible to project editors in
   the job specs (same as `vertex/submit.sh`). Reading it inside the container would be stricter.
+  The key is required: Vertex rejects an empty environment value, so the pipeline has no offline
+  mode and no entity override; runs go to the key's default W&B entity.
 - Steps exchange data through GCS paths, not KFP artifacts, so the Vertex lineage view shows
   the custom jobs but not typed datasets/models.
 - The pipeline trains one model family per run (`--model`); LightGBM and Diffusion remain

@@ -18,8 +18,9 @@ from kfp import dsl
 PIPELINE_NAME = "healthops-reconciliation-training"
 
 
-# Training-container environment shared by every step; data_root and outputs are GCS paths.
-STEP_ENV = ("WANDB_PROJECT", "WANDB_ENTITY", "WANDB_API_KEY", "WANDB_DIR", "GIT_COMMIT")
+# Every value handed to a job's environment must be non-empty at run time (Vertex rejects an
+# empty env value), so optional settings such as the W&B entity are not pipeline parameters:
+# runs go to the default entity of the key, and submit.py refuses to run without a key.
 
 
 def _env(values: dict) -> list[dict]:
@@ -74,7 +75,6 @@ def build_pipeline(parallelism: int = 1):
         accelerator_count: int = 1,
         prepare_machine_type: str = "n1-standard-8",
         wandb_project: str = "healthops-m3",
-        wandb_entity: str = "",
         wandb_api_key: str = "",
         git_commit: str = "unknown",
     ):
@@ -84,7 +84,6 @@ def build_pipeline(parallelism: int = 1):
         wandb_dir = "/tmp/wandb"
         env = {
             "WANDB_PROJECT": wandb_project,
-            "WANDB_ENTITY": wandb_entity,
             "WANDB_API_KEY": wandb_api_key,
             "WANDB_DIR": wandb_dir,
             "GIT_COMMIT": git_commit,

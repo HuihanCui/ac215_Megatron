@@ -60,6 +60,8 @@ def test_defaults_and_gpu_spec(spec):
     text = json.dumps(spec)
     assert "accelerator_type" in text and "--prepare-only" in text and "healthops-compare" in text
     assert "--run-suffix" in text and '{\\"window\\": ' in text  # JSON-escaped config
+    # Vertex rejects an empty env value, so nothing optional is passed as an env entry.
+    assert "WANDB_ENTITY" not in text and "WANDB_API_KEY" in text
 
 
 def test_worker_pool_shapes():
@@ -81,10 +83,10 @@ def test_submit_compile_only_writes_spec_without_cloud(tmp_path, monkeypatch):
 
 def test_submit_parameters_validate_windows():
     args = submit.parse_args(["--image", "img", "--windows", "14,30", "--smoke", "--users", "200"])
-    params = submit.parameters(args, "run1", "")
+    params = submit.parameters(args, "run1", "key")
     assert params["windows"] == ["14", "30"]
     assert params["smoke"] is True and params["users"] == 200 and params["run_id"] == "run1"
-    assert params["wandb_api_key"] == ""
+    assert params["wandb_api_key"] == "key" and "wandb_entity" not in params
     bad = submit.parse_args(["--image", "img", "--windows", "14,abc"])
     with pytest.raises(SystemExit):
         submit.parameters(bad, "run1", "")
@@ -93,3 +95,9 @@ def test_submit_parameters_validate_windows():
 def test_submit_requires_image_to_submit(tmp_path):
     with pytest.raises(SystemExit):
         submit.main(["--out", str(tmp_path / "p.json")])
+
+
+def test_submit_refuses_to_run_without_a_wandb_key(tmp_path, monkeypatch):
+    monkeypatch.setattr(submit, "wandb_key", lambda project, secret: "")
+    with pytest.raises(SystemExit, match="no W&B key"):
+        submit.main(["--image", "img", "--out", str(tmp_path / "p.json")])
