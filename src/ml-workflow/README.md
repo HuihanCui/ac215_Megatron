@@ -98,6 +98,15 @@ cohort (paired, Apple Watch only, Fitbit only) and by history length; paired att
 rule baselines; each run's configuration and W&B link. The decision rule for the window:
 adopt the longer one only if paired users improve without short-history users getting worse.
 
+## Observed run (2026-11-07)
+
+Pipeline run `healthops-reconciliation-training-20261107t203952z` in `northamerica-northeast2`:
+prepare 7.6 min, train w14 25.2 min and train w30 47.0 min on `g2-standard-4` + NVIDIA L4, compare
+13 s; all steps succeeded. The two windows tie (sleep 12.3 vs 12.2 min, steps 994 vs 996, resting HR
+1.17 vs 1.18 bpm on 756 held-out users) and the 14-day window is kept. Tables, decision rule and
+links: [docs/evidence/pipeline-window-comparison.md](../../docs/evidence/pipeline-window-comparison.md).
+Smoke runs the same day: `20261107T195526Z` (CPU, `us-east4`) and `20261107T200632Z` (GPU, Toronto).
+
 ## Monitoring and logs
 
 - **Pipeline run**: Vertex AI → Pipelines → Runs (`https://console.cloud.google.com/vertex-ai/pipelines/runs?project=ac215-project-509705`).

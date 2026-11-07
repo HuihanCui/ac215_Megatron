@@ -30,6 +30,20 @@ Since then (all under the `milestone3` branch, each with its own README):
 - **Monitoring**: Cloud Logging for every job and pipeline step, W&B for training curves and
   metrics; how to read them is in the ml-workflow README.
 
+## Milestone 3 deliverables, where to find each one
+
+| Objective / deliverable (course page) | Where it is in this repository |
+|---|---|
+| 1. Experiment tracking (W&B) | Every training run logs config, curves, test metrics, structure table and the saved model to W&B project `healthops-m3` ([src/model-training/README.md](src/model-training/README.md), "Weights & Biases"); the key lives in Secret Manager, never in Git |
+| 1. Serverless training on Vertex AI, logged and reproducible | `make train-vertex` (one custom job) and `make pipeline` (the pipeline); image built by Cloud Build; observed runs in [docs/evidence/model-training-results.md](docs/evidence/model-training-results.md) (CPU, three models) and [docs/evidence/pipeline-window-comparison.md](docs/evidence/pipeline-window-comparison.md) (GPU, Transformer 14 vs 30 days) |
+| 1. GPU training | The training image has a CUDA build (`TORCH_VARIANT=cu132`); the pipeline's training steps run on `g2-standard-4` + NVIDIA L4 (quota requested and approved in `us-east4`, `us-central1`, `northamerica-northeast2`) |
+| 2. Serverless deployment (Cloud Run) | [src/deployment/cloud-run/README.md](src/deployment/cloud-run/README.md): Cloud Run API + private Cloud SQL + model VM, build and redeploy commands; evidence in [docs/evidence/cloud-run-synthetic.md](docs/evidence/cloud-run-synthetic.md). Access is IAM-protected; see "Access, logs and lifecycle" there for granting a reviewer |
+| 3. ML workflow on Vertex AI Pipelines | [src/ml-workflow](src/ml-workflow/README.md): prepare → train per window (GPU) → compare, every step a custom job on the training image; `make pipeline`; tests compile the pipeline offline |
+| 4. Production monitoring | Cloud Logging for every job and pipeline step, W&B for training curves and metrics, Cloud Run request logs for the API: commands and console paths in [src/ml-workflow/README.md](src/ml-workflow/README.md) ("Monitoring and logs") and [src/deployment/cloud-run/README.md](src/deployment/cloud-run/README.md) |
+| 5. Working, documented, tested API | [src/api-service/README.md](src/api-service/README.md) and [docs/api-contract.md](docs/api-contract.md) (endpoints, request and response formats, examples); unit and integration tests under `src/api-service/tests/` and the Compose `test` profile |
+| README: reproduce training, deploy, run the pipeline, call the API | The three service READMEs above plus "Running the pipelines" and "Tests" below |
+| Evidence: W&B run and deployed service responding | [docs/screenshots/](docs/screenshots/README.md) (Milestone 3 section) and the evidence files above |
+
 ## Milestone 2 deliverables, where to find each one
 
 | Deliverable (course page) | Where it is in this repository |

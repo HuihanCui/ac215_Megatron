@@ -13,3 +13,17 @@ show synthetic or public data only; no personal health records appear.
 | `data-pipeline-run.png` | The data pipeline (`make run`): synthea-generator, data-collector, data-processor and data-synthesizer each log their input and output data versions and the Git commit; `docker compose --profile data ps -a` shows all four exited with code 0 | 2026-10-21, WSL Ubuntu |
 
 The data pipeline's run logs and a sample input → output are in [../evidence/](../evidence/README.md); its manifests are in `data/manifests/`.
+
+## Milestone 3: training, pipeline and deployment
+
+Captured from the cloud project (`ac215-project-509705`); synthetic data only.
+
+| File | What it shows | Captured |
+|---|---|---|
+| `wandb-training-run.png` | W&B run `transformer-w14-synthetic-v0.2` of the pipeline run `20261107T203952Z`: config (window 14), training curves, test metrics; the System tab shows the NVIDIA L4 of the `g2-standard-4` machine | 2026-11-07 |
+| `wandb-run-group.png` | W&B project `healthops-m3` filtered by group `pipeline-synthetic-v0.2-20261107T203952Z`: the two training runs and the comparison run | 2026-11-07 |
+| `vertex-pipeline-run.png` | Vertex AI Pipelines run `healthops-reconciliation-training-20261107t203952z` (Toronto): prepare → train w14 → train w30 → compare, all succeeded | 2026-11-07 |
+| `vertex-training-job-gpu.png` | The custom job `train-transformer-w14-20261107T203952Z`: machine `g2-standard-4`, accelerator NVIDIA L4 × 1, the CUDA image, and its logs | 2026-11-07 |
+| `cloud-run-curl.png` | The deployed Cloud Run API answering an authenticated request (`/health/ready` and a tool call) | see [../evidence/cloud-run-synthetic.md](../evidence/cloud-run-synthetic.md) |
+
+Results of the pipeline run: [../evidence/pipeline-window-comparison.md](../evidence/pipeline-window-comparison.md).

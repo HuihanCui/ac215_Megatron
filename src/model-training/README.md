@@ -32,6 +32,8 @@ written earlier instead of rebuilding it; `--run-suffix w30` and `--group` name 
 The Transformer's context window is a configuration value (`window`, default 14 days):
 `--config '{"transformer": {"window": 30}}'` trains a 30-day model with every other setting
 unchanged; a user with fewer days than the window is zero-padded with the valid flag at 0.
+The 14-vs-30-day comparison on the full cohort (Vertex AI Pipeline, GPU) was a tie and the 14-day
+default is kept: [docs/evidence/pipeline-window-comparison.md](../../docs/evidence/pipeline-window-comparison.md).
 
 ## Local smoke test (before any cloud job)
 
