@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from writer_dpo.cloud import fetch_manifest, gcs_path, receipt, upload_results
+from writer_dpo.snapshot import upload_snapshot
 from writer_dpo.vertex import job_spec
 
 
@@ -43,6 +44,17 @@ def test_manifest_stages_exact_files_only(tmp_path):
     store.objects["bundle/unreviewed.jsonl"] = b"must not enter training"
     fetch_manifest(store, "gs://bucket/bundle", digest, tmp_path / "data", "manifest.json")
     assert sorted(p.name for p in (tmp_path / "data").iterdir()) == ["manifest.json", "train.jsonl"]
+
+
+def test_snapshot_upload_uses_exact_objects_and_publishes_manifest_last(tmp_path):
+    store = MemoryStore({})
+    (tmp_path / "model.safetensors").write_bytes(b"synthetic weights stub")
+    (tmp_path / "healthops-snapshot.json").write_text(
+        json.dumps({"files": {"model.safetensors": "fixture"}})
+    )
+    (tmp_path / "unlisted-cache").write_bytes(b"do not upload")
+    upload_snapshot(store, tmp_path, "gs://bucket/model")
+    assert store.writes == ["model/model.safetensors", "model/healthops-snapshot.json"]
 
 
 @pytest.mark.parametrize("tamper", ["manifest", "content", "path"])

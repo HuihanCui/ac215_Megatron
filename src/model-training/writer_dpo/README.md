@@ -129,8 +129,9 @@ automatic resource provisioning is performed by the launcher.
 ## Vertex execution and artifact transport
 
 [cloudbuild-snapshot.yaml](cloudbuild-snapshot.yaml) downloads and hashes full weights on CPU.
-Its exact-object uploads work with an object-prefix IAM grant; `storage.objects.list` is not
-required. [cloudbuild.yaml](cloudbuild.yaml) builds the training image from a minimal source
+Its exact-object SDK uploads work with an object-prefix IAM grant; `storage.objects.list` is
+not required. Both CLI `rsync` and CLI `cp` attempted bucket listing in the observed builds,
+so the preparation now uses the SDK directly and publishes its manifest last. [cloudbuild.yaml](cloudbuild.yaml) builds the training image from a minimal source
 context. Neither build requires a GPU. The Dockerfile verifies NeMo's source revision and seven
 interface hashes. The GCS SDK lives in a separate, hash-locked I/O environment so it cannot
 change NeMo's training dependencies.

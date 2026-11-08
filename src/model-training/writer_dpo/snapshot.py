@@ -9,6 +9,16 @@ from writer_dpo.data import file_hash, write_json
 CONFIG = Path(__file__).with_name("config.json")
 
 
+def upload_snapshot(client, path, uri):
+    """Upload exact manifest objects without bucket listing; publish the manifest last."""
+    from writer_dpo.cloud import gcs_path, safe_file
+
+    bucket, prefix = gcs_path(uri)
+    manifest = json.loads((path / "healthops-snapshot.json").read_text())
+    for name in [*manifest["files"], "healthops-snapshot.json"]:
+        client.bucket(bucket).blob(f"{prefix}/{name}").upload_from_filename(safe_file(path, name))
+
+
 def verify_snapshot(path, config):
     manifest = json.loads((path / "healthops-snapshot.json").read_text())
     if (manifest["model_id"], manifest["revision"]) != (
@@ -30,6 +40,9 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--gcs-uri", help="Optionally upload the verified snapshot with runtime ADC"
+    )
     args = parser.parse_args()
     if ".local" not in args.output.resolve().parts:
         raise ValueError("Model artifacts must stay under .local")
@@ -54,6 +67,10 @@ def main():
         },
     )
     verify_snapshot(args.output, config)
+    if args.gcs_uri:
+        from google.cloud import storage
+
+        upload_snapshot(storage.Client(), args.output, args.gcs_uri)
     print("Pinned full snapshot verified; no training started")
 
 
