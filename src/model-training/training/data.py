@@ -14,10 +14,10 @@ Output: a daily table with, per metric m in METRICS and provider p in PROVIDERS,
 plus context flags, the day of week, the cohort and the split. History features (rolling means
 of past readings and of the past gap between devices) are added by `add_history`.
 
-Readings are aggregated the way the HealthOps API would see them: Fitbit daily totals and
-summaries by local day, Apple Watch hourly steps summed by local day, the resting-heart-rate
-sample of the day, and sleep segments summed per night, each night attached to the latent day
-whose bedtime it belongs to.
+For the synthetic observation contract, steps are summed by source-local day and resting
+heart rate is averaged by source-local day. Sleep segments are summed per night, each night
+attached to the latent day whose bedtime it belongs to. This is not a general online adapter:
+the API additionally distinguishes aggregation kinds and uses the requested time zone.
 """
 
 from __future__ import annotations
@@ -112,7 +112,11 @@ def _daily_readings(obs: pd.DataFrame, beds: pd.DataFrame) -> pd.DataFrame:
     obs["started_at"] = pd.to_datetime(obs["started_at"], utc=True).astype("datetime64[ns, UTC]")
     day = obs[obs["metric"] != "sleep"].copy()
     day["date"] = _local_dates(day)
-    daily = day.groupby(["user_id", "date", "metric"], as_index=False)["value"].sum()
+    keys = ["user_id", "date", "metric"]
+    steps = day[day["metric"] == "steps"].groupby(keys, as_index=False)["value"].sum()
+    # Resting heart rate is a point measurement, not an additive quantity like steps.
+    rhr = day[day["metric"] == "rhr"].groupby(keys, as_index=False)["value"].mean()
+    daily = pd.concat([steps, rhr], ignore_index=True)
 
     sleep = obs[obs["metric"] == "sleep"].sort_values("started_at")
     if len(sleep):
