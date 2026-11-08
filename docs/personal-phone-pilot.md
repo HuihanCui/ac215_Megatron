@@ -89,3 +89,38 @@ on recorded observations; an estimate or device attribution does not establish p
 
 Deployment observations and remaining device checks are recorded in the
 [cloud preparation evidence](evidence/personal-phone-cloud-2026-11-08.md).
+
+## Optional Google Health connection
+
+The personal deployment can reuse an existing Google OAuth **Web application** client. Add
+`https://YOUR_PERSONAL_SERVICE.run.app/v1/connections/google-health/callback` to that client's
+allowed redirect URIs and keep the existing redirect for any still-supported deployment.
+Google Health API access, consent-screen scopes and test-user eligibility must be configured in
+the OAuth client's project. Enabling the connector is not evidence that the owner has authorized it.
+
+The private deployment JSON accepts this optional block (the client ID here is illustrative):
+
+```json
+{
+  "url": "https://healthops-personal-api-123.us-east4.run.app",
+  "google_oauth": {
+    "client_id": "123-fixture.apps.googleusercontent.com",
+    "client_secret_version": "1",
+    "connection_key_version": "1"
+  }
+}
+```
+
+Store the client secret in `healthops-personal-google-client-secret` and a fresh Fernet key in
+`healthops-personal-connection-key` in Secret Manager. Grant the personal runtime identity access
+to those two secrets only, and pin numeric versions in the private config. Never store secret
+values in that JSON or Git. Keep the encryption key stable: replacing it without re-encryption
+would make already stored refresh tokens unreadable. The deployment renderer retains the database
+secret and adds these references; raw secrets and unpinned versions are rejected.
+
+After deployment, the owner selects Connect Google Health on the phone and authorizes the linked
+Google/Fitbit account. The browser returns to the public HTTPS callback; a one-time server-side
+state binds it to the authenticated HealthOps user. The server exchanges the code and encrypts the
+refresh token. The phone receives only a completion status. Sync remains an explicit action and
+stores only supported Fitbit-origin records under that same personal account; Apple Health copies
+returned by Google are skipped to avoid importing the same channel twice.

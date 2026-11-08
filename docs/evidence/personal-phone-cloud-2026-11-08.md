@@ -70,3 +70,28 @@ chart/answer privately against accessible Apple Health records. Counts/status ma
 real health values must not enter public evidence or synthetic evaluations.
 
 See the [personal pilot guide](../personal-phone-pilot.md) for the interaction and known limits.
+
+
+## Google connector configuration follow-up
+
+The owner subsequently completed a HealthKit sync; a read-only availability query confirmed
+records reached the personal account. No measurement values were fetched for this check.
+The previous empty-account result above describes the earlier provisioning smoke, not current data.
+
+The existing Google OAuth Web client now includes the personal Cloud Run callback while retaining
+the old callback. The client secret and a new personal token-encryption key are held in two
+separate Secret Manager resources, accessible to the dedicated personal runtime and pinned at
+version 1. No existing user refresh tokens were copied. The Google Health API was already enabled.
+
+Revision `healthops-personal-api-00002-bs4` serves 100% of personal traffic, with the same image
+and SQL identity. Observed checks: connector `configured=true`, `connected=false`; anonymous
+OAuth session creation returns 401; the authenticated authorization URL has the correct client,
+HTTPS callback and three read-only scopes; an unknown callback state redirects to `invalid_state`
+without a token exchange. Actual Google authorization and provider sync still require the owner's
+phone interaction. These checks are not evidence of a completed Google data import.
+
+Deployment/policy tests: 42 passed. The renderer rejects raw secrets in deployment JSON,
+unpinned secret versions and invalid callback origins, and preserves the database secret mapping.
+
+Google connection/mapping regression: 12 passed with fake Google and the isolated local test DB,
+covering encrypted token storage, one-time state, denied/unlinked accounts and mapping/sync behavior.
