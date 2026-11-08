@@ -5,10 +5,13 @@ outside the three accounts used by the current writer preference pool. Seven acc
 Apple-only, seven Fitbit-only and six paired. Each account appears in one scenario. This is
 a new-account synthetic test, not a real-world or independently authored benchmark.
 
-**Status:** questions, expected SQL scopes and semantic rubrics are prepared and hashed.
-No model inference has run; actual writer prompts, evidence, baseline outputs and independently
-reviewed answer labels are not captured yet. Do not report an accuracy or call it a completed
-writer benchmark. No observation values, ideal prose or evidence cards are authored here.
+**Status, 2026-11-08:** the first complete baseline ran on the frozen questions and 20 imported
+accounts. See the [baseline report](../../../../docs/evidence/writer-holdout-baseline-20261108.md):
+5/20 strict full-chain passes and 6/11 raw writer semantic passes on valid captured inputs.
+These are assistant-reviewed synthetic results, not independently reviewed gold. The other
+nine scenarios did not reach the writer. Exact prompts and outputs remain local for paired
+post-training comparison; no training has run. No observation values, ideal prose or evidence
+cards are authored in these scenario definitions.
 
 [Scenario definitions](../writer_holdout_cases.py) contain the questions and conditional review
 criteria. [manifest.json](manifest.json) pins their canonical JSON hash and the dataset manifest.
@@ -98,9 +101,11 @@ reliable; additional near-duplicates do not create independent evidence.
 
 ## Verification
 
-Thirty-five focused tests passed for chain capture, preference guards, replay compatibility and
-the new holdout. They cover tool schemas, frozen-question tampering, missing/duplicate/old import
+At preparation, thirty-five focused tests passed for chain capture, preference guards, replay
+compatibility and the new holdout. They cover tool schemas, frozen-question tampering, missing/duplicate/old import
 accounts, exclusion of the development edge account, and rejection of holdout preference mining.
 Ruff and public-content checks passed. Dataset checksums and the 20 availability windows were
 verified locally. No PostgreSQL integration, cloud inference, baseline scoring or training was
-performed for this preparation step.
+performed for that preparation step. The linked baseline report documents the subsequent
+real-model run, isolated import and verification separately. The freeze manifest's original
+`questions_frozen_not_run` status is retained as a historical preparation artifact.

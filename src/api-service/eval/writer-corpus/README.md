@@ -13,7 +13,10 @@ candidates separately. The returned review has 29 wording approvals; seven suppl
 have now been applied and synchronized with local draft outputs, pending confirmation. Five
 arithmetic-answer pairs still conflict with the captured writer's no-new-statistics instruction.
 No approved training export exists yet. A [new-account 20-scenario test](../writer-holdout-v1/README.md)
-is now frozen at the question/rubric level but has not run or captured writer evidence. A local
+has now completed its [first baseline](../../../../docs/evidence/writer-holdout-baseline-20261108.md):
+5/20 strict full-chain passes and 6/11 raw writer semantic passes on valid inputs, using assistant
+review rather than independently reviewed gold. Its captured inputs stay local and excluded from
+training; the test is not a source of preference candidates. A local
 24-train/7-development-validation proposal groups related cases; it is not an independent
 validation benchmark. The five blocked candidates remain excluded.
 
