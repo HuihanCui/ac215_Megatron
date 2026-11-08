@@ -7,6 +7,12 @@ They are no longer an independent holdout. The JSONL files and manifest remain f
 historical artifacts; their `reserved_test` labels describe the original split, not current
 eligibility. Use a new unseen evaluation for future training/model-selection claims.
 
+The [merged human-review update](../../../../docs/evidence/writer-preference-review-merge-20261108.md)
+applies saved feedback to 23 production-input candidates and retains 13 additional unreviewed
+candidates separately. Revised answers await final confirmation; five arithmetic-answer pairs
+also conflict with the captured writer's no-new-statistics instruction. No approved training
+export, frozen writer validation set or independent writer test set exists yet.
+
 These are **assistant-authored silver references, not gold ground truth**. Every record is
 synthetic, has `review_status=pending_human_review`, and has `training_eligible=false`.
 No model evaluation or training was performed when this corpus was created.
@@ -79,9 +85,11 @@ satisfy the same rubric. All references in this version remain unapproved silver
 Development examples are not automatically training examples. There is no fixed rule requiring
 training data to outnumber evaluation data by a particular ratio. Diversity, reliable labels
 and split independence matter more than duplicating prompts. Before training, allocate a
-validation subset from development **by scenario group**, separately from the training subset.
-Use validation for checkpoint/hyperparameter selection; keep the 20 reserved prompts for final
-comparison. The corpus currently has no separate validation split or approved training export.
+validation subset **by scenario group**, separately from the training subset. Account/history
+overlap and shared evidence must also remain within one split. Use validation for
+checkpoint/hyperparameter selection. The original 20 reserved prompts have since been exposed
+for candidate mining: create and freeze a new independent test before training. The corpus
+currently has no separate validation split or approved training export.
 
 ## Proposed preference-training experiment
 
@@ -116,12 +124,14 @@ First evaluate the development pool and collect reviewed pairs. If training is t
 compare the frozen base model with DPO; a small SFT baseline can test whether the extra preference
 machinery helps. Select settings on development validation only. Measure semantic answer quality
 and tool-calling regressions, because updating the shared model can affect both. Nine known
-failures alone do not establish enough preference coverage or predict a training gain. No DPO
-trainer, preference export or fine-tuning run is implemented by this dataset increment.
+failures alone do not establish enough preference coverage or predict a training gain. Local
+draft preference files support review, but are not approved training exports. No DPO training
+was performed by this review workflow.
 
 ## How to use failures for SFT
 
-1. Freeze this split and a model/prompt version before running evaluations.
+1. Freeze a new group-based split and a model/prompt version before training. The historical
+   reserved file in this directory is now development material, not an independent test.
 2. Run only the development suite while iterating. Inspect poor responses and their failure
    causes; exclude tool-data bugs, ambiguous target labels and checker-only false positives.
 3. Review and correct a candidate reference. Keep a separate approval record including reviewer,
@@ -148,7 +158,7 @@ PYTHONPATH=. uv run python eval/build_writer_corpus.py
 uv run pytest -q tests/test_writer_corpus.py
 # Later, against an authorized model endpoint:
 PYTHONPATH=. uv run python scripts/eval_answer_quality.py --model-url http://127.0.0.1:11434 --suite development
-# Final evaluation only, after freezing model and prompt:
+# Historical reserved-suite replay; this file is now exposed development material:
 PYTHONPATH=. uv run python scripts/eval_answer_quality.py --model-url http://127.0.0.1:11434 --suite reserved --include-reserved
 ```
 
@@ -171,5 +181,7 @@ Database, Docker, Swift and training suites were not run for this dataset-only i
 
 The 50-prompt development run and 11 unapproved preference candidates are documented in
 [the development evaluation report](../../../../docs/evidence/writer-development-preferences-20261108.md).
-The reserved set was not run. Candidate contents and per-case reviews stay local; no training
-was started and no reference was promoted to human-approved gold.
+The reserved set was not run in that initial development experiment; the later 79-question
+replay did open it, as recorded in the current status above. Candidate contents and per-case
+reviews stay local. Saved human feedback has now been applied to revised drafts, but final
+confirmation and training eligibility remain separate. No training was started.
