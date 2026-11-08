@@ -1,15 +1,15 @@
 {
   "model_id": "Qwen/Qwen3-8B",
   "model_revision": "b968826d9c46dd6066d109eabc6255188de91218",
-  "nemo_revision": "61bc275da39d4a3d8b87368cfba7ef333ea61bea",
+  "nemo_revision": "a09162e1e66b292af6e0b188a685af69a6fe408e",
   "nemo_files": {
-    "examples/configs/dpo.yaml": "ed634d174b213f278facf3d1a1019ef76eff814f86f51f6e89c1e6c31a53c44c",
-    "examples/run_dpo.py": "41782b129f4012610e9eaa447ca82cd9c30e1fb754ffe34ecb34550c01fb73ee",
-    "nemo_rl/algorithms/dpo.py": "487ac7a3338f8fa46944366bcc7d3b1f24686e4f09038db63f5ae5b79f07e4fd",
+    "examples/configs/dpo.yaml": "03bdbff8ba626a6c65bbdae7877132f09abdac7db07e00489030fbb6281f27f4",
+    "examples/run_dpo.py": "a34c9616590d6647af7d5391c0ab9ecbd14cdf9f96ad0db871d5fe58c3ecd9ed",
+    "nemo_rl/algorithms/dpo.py": "56a48a7be7bb721f2971a6d9164dec8922e6d16ab74ba1eec1b4f4d615ef0b49",
     "nemo_rl/data/datasets/preference_datasets/binary_preference_dataset.py": "f943612508248047acbd3b714b05e67c55253b225d61c0e65e784da87d0a4586",
-    "nemo_rl/data/utils.py": "8489f1773217765d583a01c08cb3f746650c4dbb96ddb42a399570c05a022dc8",
-    "nemo_rl/data/processors.py": "d6a747c9861e6a86edf7e67992941a5823da13521dc503bec8edb3ea237a6b22",
-    "nemo_rl/utils/config.py": "af5d4bef1a2299505fa9f3615ceec39079fcd5ed41d5c118fa540c429b6d809b"
+    "nemo_rl/data/utils.py": "b1f77893c98b5b5c902eb4b40d6cedb6b0655b8d8863e68530b366a48c588cd8",
+    "nemo_rl/data/processors.py": "06666bc3982862c236d81a43850e679cc5c284c937c0dc01b27ed51488e77f1c",
+    "nemo_rl/utils/config.py": "6ea2f21904b5e8bf794e7009e3f27e8b649f7dba2048d3a9994ce7b5ebf2ca05"
   },
   "precision": "bfloat16",
   "quantization": null,
@@ -30,5 +30,6 @@
   "learning_rate": 5e-06,
   "beta": 0.1,
   "seed": 42,
-  "writer_system_sha256": "f23563cf2970e6b342f2b7875356a7afd9d9357a793ec85f497036fa23da2fd9"
+  "writer_system_sha256": "f23563cf2970e6b342f2b7875356a7afd9d9357a793ec85f497036fa23da2fd9",
+  "nemo_image": "nvcr.io/nvidia/nemo-rl@sha256:b129624365f4f04e146104ad9465c5b34602aeadc8b0eb5dcdc2b6be4889ff43"
 }

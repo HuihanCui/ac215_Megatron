@@ -5,10 +5,11 @@ Megatron Core backend, BF16 frozen base weights and LoRA adapters. It is **not N
 The application router, tool selection, SQL tools and evidence validation are unchanged.
 The reconciliation models and `make train-vertex` remain separate workloads.
 
-Status: CPU contract checks and local candidate provenance auditing are available. No GPU
-training, four-card throughput measurement, image build or trained-model deployment is claimed.
-The pinned upstream source is an inspected development revision, not a tested production image.
-An A100 smoke run is still required before declaring this runtime compatible.
+Status: CPU contract checks, reviewed data export and Vertex staging code are available.
+The runtime now pins the official NeMo RL v0.8.0 AMD64 image and its matching source revision.
+The image build and full-weight preparation were submitted to Cloud Build on 2026-11-08.
+An A100 smoke run is still required before declaring this runtime compatible; no trained-model
+deployment or four-card throughput result is claimed.
 
 ## Fixed experiment
 
@@ -39,8 +40,11 @@ restore and export on the GPU before accepting the pilot. Ten epochs is a ceilin
 
 ## Data approval and export
 
-The proposed pool is 24 training and 7 validation candidates, with five additional blocked
-cases excluded. Seven of the 31 candidates retain pending-replacement confirmation metadata.
+The reviewed pool is 24 training and 7 validation pairs, with five additional blocked
+cases excluded. Seven training candidates previously retained pending-replacement metadata.
+Their saved wording was checked against captured evidence under the owner's instruction to
+proceed, with a separate assistant-review record. Original human comments were not overwritten
+or relabeled as human approval. The export preserves all chosen wording and exact model inputs.
 Previously reviewed development validation is not an independent benchmark.
 
 `data.inspect` checks the exact captured messages and rejected model completion, synthetic
@@ -80,11 +84,14 @@ The bundle manifest binds content hashes, split membership and approvals. Changi
 after review invalidates the approval; changing the export invalidates launch. Dataset contents
 remain ignored and must be versioned privately with DVC before transfer; never commit them.
 
-## GPU runtime preparation (not yet executed)
+## GPU runtime preparation
 
 1. Fetch the exact NeMo revision in `config.json`, initialize its submodules and retain its
    `uv.lock`. Use NVIDIA's [container build instructions](https://docs.nvidia.com/nemo/rl/nightly/docker.html)
-   with that revision as `NRL_GIT_REF`; keep the resulting image digest. Build/download before
+   with that revision as `NRL_GIT_REF`, or use the matching `nemo_image` digest in config.json.
+   The current source pin was reviewed against the previous development revision: the text DPO
+   preference preprocessing is unchanged; unrelated rollout and checkpoint I/O changes do not
+   alter this local-checkpoint experiment. Build/download before
    allocating GPUs. Inspect the pinned source's `docs/docker.md` if the documentation moves.
    The service's [Dockerfile.writer](../Dockerfile.writer) adds this launcher to that image:
    build it with `--build-arg NEMO_IMAGE=<registry/image>@sha256:<digest>` using
@@ -117,7 +124,35 @@ Ray; do not wrap this entry point in a second `torchrun` launcher.
 `--mode train` starts a **fresh** run in a new output directory after a successful smoke run;
 it does not silently resume from the smoke checkpoint. The upstream trainer supports resume,
 but a production resume procedure has not been verified here. No automated topology sweep,
-cloud API call or resource provisioning is included.
+automatic resource provisioning is performed by the launcher.
+
+## Vertex execution and artifact transport
+
+[cloudbuild-snapshot.yaml](cloudbuild-snapshot.yaml) downloads and hashes full weights on CPU.
+Its exact-object uploads work with an object-prefix IAM grant; `storage.objects.list` is not
+required. [cloudbuild.yaml](cloudbuild.yaml) builds the training image from a minimal source
+context. Neither build requires a GPU. The Dockerfile verifies NeMo's source revision and seven
+interface hashes. The GCS SDK lives in a separate, hash-locked I/O environment so it cannot
+change NeMo's training dependencies.
+
+[vertex.py](vertex.py) writes a REST CustomJob specification: one `a2-highgpu-4g` worker with
+four A100 40 GB GPUs, 500 GB boot disk, FLEX_START scheduling, a 30-minute queue limit and
+a two-hour job limit. It does not submit the job. FLEX_START uses the preemptible quota bucket
+but is not a Spot-preemptible job. Quota availability does not prove physical capacity.
+
+[cloud.py](cloud.py) downloads only manifest-listed inputs, checks their SHA-256 values, runs
+the existing launcher, and periodically uploads output changes. The final `receipt.json` is
+uploaded last after a full output sync. Partial logs/checkpoints survive normal process failure
+or termination when shutdown time permits; abrupt VM loss may retain only the last periodic copy.
+A successful process without a checkpoint is not marked complete. Completion does not establish
+checkpoint restore or model quality; those require separate verification before accepting training.
+Inputs and outputs must use separate prefixes, and a generation-precondition claim prevents
+two jobs from silently sharing an output directory. Use a new prefix for every attempt.
+
+The preference bundle is tracked by an ignored private DVC repository and uploaded to GCS.
+If local DVC lacks Application Default Credentials, the authenticated Google CLI can transport
+that exact DVC cache and pointer; record this fallback rather than claiming `dvc push` succeeded.
+Training receives only train/validation JSONL and its manifest, never the holdout or review sheets.
 
 The process timeout is not a billing cap and does not stop a VM. Run in a dedicated disposable
 container and set an independent VM/Vertex job lifetime. Container teardown must stop Ray

@@ -1,0 +1,113 @@
+"""Cloud contract tests use in-memory objects; no GCP calls or health records."""
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from writer_dpo.cloud import fetch_manifest, gcs_path, receipt, upload_results
+from writer_dpo.vertex import job_spec
+
+
+class MemoryStore:
+    def __init__(self, objects):
+        self.objects = objects
+        self.writes = []
+
+    def bucket(self, name):
+        return self
+
+    def blob(self, name):
+        store = self
+
+        class Blob:
+            def download_to_filename(self, path):
+                Path(path).write_bytes(store.objects[name])
+
+            def upload_from_filename(self, path):
+                store.objects[name] = Path(path).read_bytes()
+                store.writes.append(name)
+
+        return Blob()
+
+
+def inputs(name="train.jsonl", content=b"synthetic preference"):
+    manifest = json.dumps({"files": {name: hashlib.sha256(content).hexdigest()}}).encode()
+    store = MemoryStore({"bundle/manifest.json": manifest, "bundle/" + name: content})
+    return store, hashlib.sha256(manifest).hexdigest()
+
+
+def test_manifest_stages_exact_files_only(tmp_path):
+    store, digest = inputs()
+    store.objects["bundle/unreviewed.jsonl"] = b"must not enter training"
+    fetch_manifest(store, "gs://bucket/bundle", digest, tmp_path / "data", "manifest.json")
+    assert sorted(p.name for p in (tmp_path / "data").iterdir()) == ["manifest.json", "train.jsonl"]
+
+
+@pytest.mark.parametrize("tamper", ["manifest", "content", "path"])
+def test_remote_input_tampering_fails(tmp_path, tamper):
+    store, digest = inputs("../escape" if tamper == "path" else "train.jsonl")
+    if tamper == "manifest":
+        digest = "0" * 64
+    if tamper == "content":
+        store.objects["bundle/train.jsonl"] = b"changed after approval"
+    with pytest.raises(ValueError):
+        fetch_manifest(store, "gs://bucket/bundle", digest, tmp_path / "data", "manifest.json")
+    assert not (tmp_path / "escape").exists()
+
+
+def test_logs_are_refreshed_and_receipt_is_not_published_early(tmp_path):
+    store = MemoryStore({})
+    log = tmp_path / "training.log"
+    log.write_text("start")
+    (tmp_path / "receipt.json").write_text("{}")
+    cache = {}
+    upload_results(store, tmp_path, "gs://bucket/run", cache)
+    upload_results(store, tmp_path, "gs://bucket/run", cache)
+    assert store.writes == ["run/training.log"]
+    log.write_text("start\nfailed")
+    upload_results(store, tmp_path, "gs://bucket/run", cache)
+    assert store.objects["run/training.log"] == b"start\nfailed"
+    assert "run/receipt.json" not in store.objects
+
+
+def test_exit_zero_without_checkpoint_is_not_a_completed_smoke(tmp_path):
+    (tmp_path / "exit.json").write_text('{"training_completed":true}')
+    (tmp_path / "preflight.json").write_text("{}")
+    assert receipt(tmp_path, 0, {})["completed"] is False
+    (tmp_path / "checkpoints").mkdir()
+    (tmp_path / "checkpoints" / "adapter.pt").write_bytes(b"synthetic checkpoint stub")
+    result = receipt(tmp_path, 0, {})
+    assert result["completed"] is True
+    assert result["restore_verified"] is False
+    assert receipt(tmp_path, 1, {})["completed"] is False
+
+
+def test_vertex_spec_binds_four_gpus_and_finite_lifetime():
+    spec = job_spec(
+        "us-docker.pkg.dev/p/r/i@sha256:" + "a" * 64,
+        "training@example.com",
+        "gs://bucket/bundle",
+        "b" * 64,
+        "gs://bucket/model",
+        "c" * 64,
+        "gs://bucket/run",
+    )
+    job = spec["jobSpec"]
+    worker = job["workerPoolSpecs"][0]
+    assert worker["machineSpec"] == {
+        "machineType": "a2-highgpu-4g",
+        "acceleratorType": "NVIDIA_TESLA_A100",
+        "acceleratorCount": 4,
+    }
+    assert worker["replicaCount"] == "1"
+    assert job["scheduling"]["maxWaitDuration"] == "1800s"
+    assert job["scheduling"]["timeout"] == "7200s"
+    assert job["scheduling"]["strategy"] == "FLEX_START"
+
+
+@pytest.mark.parametrize("uri", ["https://bucket/x", "gs://bucket", "gs://bucket/../secret"])
+def test_invalid_storage_paths_rejected(uri):
+    with pytest.raises(ValueError):
+        gcs_path(uri)
