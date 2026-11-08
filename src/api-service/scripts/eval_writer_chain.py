@@ -219,6 +219,17 @@ async def run(args):
         accounts[EDGE_ACCOUNT] = json.loads((output / "edge-credential.json").read_text())
     core = app.state.assistant
     await core.model.describe()
+    writer_url = getattr(args, "writer_url", None)
+    writer_name = getattr(args, "writer_model", None)
+    writer_identity = getattr(args, "writer_identity", None)
+    if any((writer_url, writer_name, writer_identity)):
+        if not all((writer_url, writer_name, writer_identity)):
+            raise ValueError(
+                "Writer URL, served model name and immutable identity are required together"
+            )
+        from scripts.eval_writer_checkpoint import WriterDispatchModel, writer_model
+
+        core.model = WriterDispatchModel(core.model, writer_model(writer_url, writer_name))
     recorder = CaptureModel(core.model)
     core.model = recorder
     if args.limit:
@@ -240,6 +251,17 @@ async def run(args):
         "data_version": report["version"],
         "manifest_sha256": report["manifest_sha256"],
         "model": core.model.info.model_dump(mode="json"),
+        "writer_override": (
+            {
+                "name": writer_name,
+                "checkpoint_identity": writer_identity,
+                "enable_thinking": False,
+                "max_tokens": 800,
+                "temperature": 0.0,
+            }
+            if writer_url
+            else None
+        ),
         "predictor": json.loads((args.model_dir / "serving.json").read_text()),
         "git_head": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
         "runner_sha256": digest(Path(__file__)),
@@ -379,6 +401,9 @@ if __name__ == "__main__":
     parser.add_argument("--import-dir", type=Path, required=True)
     parser.add_argument("--model-url", required=True)
     parser.add_argument("--model-dir", type=Path, required=True)
+    parser.add_argument("--writer-url", help="Optional separate OpenAI-compatible final writer")
+    parser.add_argument("--writer-model", help="Served writer model/adapter name")
+    parser.add_argument("--writer-identity", help="Immutable writer checkpoint or adapter hash")
     suites = parser.add_mutually_exclusive_group()
     suites.add_argument("--edge-diagnostics", action="store_true")
     suites.add_argument("--multimetric", action="store_true")

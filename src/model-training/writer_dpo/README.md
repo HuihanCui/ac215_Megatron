@@ -1,0 +1,198 @@
+# Qwen3-8B writer preference-training preparation
+
+This component prepares a **final-writer-only DPO experiment** using NeMo RL with the
+Megatron Core backend, BF16 frozen base weights and LoRA adapters. It is **not NF4 QLoRA**.
+The application router, tool selection, SQL tools and evidence validation are unchanged.
+The reconciliation models and `make train-vertex` remain separate workloads.
+
+Status: CPU contract checks and local candidate provenance auditing are available. No GPU
+training, four-card throughput measurement, image build or trained-model deployment is claimed.
+The pinned upstream source is an inspected development revision, not a tested production image.
+An A100 smoke run is still required before declaring this runtime compatible.
+
+## Fixed experiment
+
+The versioned [config.json](config.json) pins `Qwen/Qwen3-8B`, its HF revision, the NeMo RL
+commit and hashes of the inspected upstream training/data interfaces. NeMo's own `uv.lock`
+and Megatron Bridge submodule pin the GPU environment; do not install this into the CPU
+reconciliation environment or mix arbitrary package versions.
+
+| Setting | Value |
+| --- | --- |
+| Hardware | One node, four BF16-capable GPUs; planned A100 40 GB |
+| Parallelism | TP=2, DP=2, PP=1, CP=1 |
+| Adapter | LoRA rank 16, alpha 32, no dropout |
+| Precision | BF16; no four-bit loading and no FP8 |
+| Preference batch | 4 pairs globally, microbatch 1; each pair has two completions |
+| Learning rate / DPO beta | 5e-6 / 0.1; pilot choices, not tuned results |
+| Sequence bound | 8192 tokens; reject masked overlength examples |
+| Smoke | At most 3 optimizer steps, same model/data/topology as training |
+| Training | At most 10 epochs and 60 steps, whichever is reached first |
+| Validation | All validation rows at start, each epoch and end |
+| Checkpoints | Top two by validation loss; never select on the holdout |
+| Execution bound | 7200 seconds for the training subprocess |
+
+DP is derived by Megatron from world size / TP / PP / CP; it is not an invented NeMo
+configuration field. The initial experiment does not compare topologies. A smoke run validates
+execution and checkpoint creation, not answer quality or scaling performance. Check checkpoint
+restore and export on the GPU before accepting the pilot. Ten epochs is a ceiling, not a target.
+
+## Data approval and export
+
+The proposed pool is 24 training and 7 validation candidates, with five additional blocked
+cases excluded. Seven of the 31 candidates retain pending-replacement confirmation metadata.
+Previously reviewed development validation is not an independent benchmark.
+
+`data.inspect` checks the exact captured messages and rejected model completion, synthetic
+provenance, trace hashes, output shape and evidence references. It rejects changed writer
+instructions, held-out traces, blocked candidates and train/validation group, prompt or evidence
+overlap. It does not certify prose semantics: the reviewer must judge the chosen completion
+against the actual evidence. Historical fixture replays remain labeled as reconstructions;
+they are not relabeled as full-chain cohort runs.
+
+Run from `src/model-training` with the service environment (or Python with PyYAML for preparation).
+All paths below are examples of local artifact locations, not committed datasets:
+
+```sh
+python -m writer_dpo.data \
+  --candidates ../../.local/outputs/writer-split-plan-20261108 \
+  --system-prompt .local/writer-dpo-preparation-20261108/system-prompt.txt \
+  --trace-root ../api-service/.local/eval/writer-multimetric-1108/full \
+  --output .local/writer-review-next
+```
+
+The system prompt must be the unmodified `SYSTEM` from the application's
+[narrative.py](../../api-service/healthops/assistant/narrative.py), not an Excel evidence summary.
+The initial local preparation already saved that exact string. Audit output contains IDs,
+hashes and a draft approval file. A reviewer approves the **specific prompt/chosen/rejected
+hash and split**, identifies themselves and resolves any pending replacement. Do not approve
+all rows automatically. Approval does not convert assistant-written prose into clinical truth.
+
+To export after review, repeat the command with `--approvals <reviewed-file.json>` and a **new**
+`--output .local/writer-bundle`. Export strips review commentary, spreadsheet summaries and
+extra metadata. Only these three NeMo fields enter the loss:
+
+- `prompt`: exact captured system/user message list, including the evidence packet;
+- `chosen`: reviewed assistant JSON string (`answer` plus `evidence_ids`);
+- `rejected`: exact observed assistant completion string.
+
+The bundle manifest binds content hashes, split membership and approvals. Changing a completion
+after review invalidates the approval; changing the export invalidates launch. Dataset contents
+remain ignored and must be versioned privately with DVC before transfer; never commit them.
+
+## GPU runtime preparation (not yet executed)
+
+1. Fetch the exact NeMo revision in `config.json`, initialize its submodules and retain its
+   `uv.lock`. Use NVIDIA's [container build instructions](https://docs.nvidia.com/nemo/rl/nightly/docker.html)
+   with that revision as `NRL_GIT_REF`; keep the resulting image digest. Build/download before
+   allocating GPUs. Inspect the pinned source's `docs/docker.md` if the documentation moves.
+   The service's [Dockerfile.writer](../Dockerfile.writer) adds this launcher to that image:
+   build it with `--build-arg NEMO_IMAGE=<registry/image>@sha256:<digest>` using
+   `src/model-training` as build context. Its entry point runs `writer_dpo.launch`; pass the
+   launch arguments below to the container. No datasets or model weights are copied into it.
+2. In that environment, with this service on `PYTHONPATH`, run
+   `python -m writer_dpo.snapshot --output <absolute-path>/.local/qwen3-8b`.
+   This explicitly downloads the pinned HF **full weights**, not the Ollama GGUF. It records
+   hashes for the model and tokenizer. This command downloads large files; it was not run as
+   part of CPU preparation. Keep the snapshot and bundle mounted read-only during training.
+3. Mount the checked NeMo checkout, service source and local artifacts at stable absolute paths
+   inside a dedicated GPU container. The checkout must retain its Git revision metadata.
+   Execute the following from NeMo's environment, with service source on `PYTHONPATH`:
+
+```sh
+python -m writer_dpo.launch \
+  --bundle /workspace/.local/writer-bundle \
+  --nemo-root /opt/nemo-rl \
+  --snapshot /workspace/.local/qwen3-8b \
+  --output /workspace/.local/writer-smoke-01 \
+  --mode smoke --execute
+```
+
+Without `--execute`, the command verifies pins and artifacts and writes configuration only.
+With it, the actual NeMo tokenizer/data processor runs first: any zero-weight overlength
+example aborts rather than silently disappearing from training. The GPU count and BF16
+capability are checked before the upstream trainer starts. NeMo manages its workers through
+Ray; do not wrap this entry point in a second `torchrun` launcher.
+
+`--mode train` starts a **fresh** run in a new output directory after a successful smoke run;
+it does not silently resume from the smoke checkpoint. The upstream trainer supports resume,
+but a production resume procedure has not been verified here. No automated topology sweep,
+cloud API call or resource provisioning is included.
+
+The process timeout is not a billing cap and does not stop a VM. Run in a dedicated disposable
+container and set an independent VM/Vertex job lifetime. Container teardown must stop Ray
+workers, including after failure. Record image digest, CUDA/driver versions, GPU names, logs,
+checkpoint hashes and actual wall time in the run evidence. TensorBoard/GPU metrics are enabled;
+W&B is off by default and requires an explicitly configured runtime secret if enabled later.
+
+## Evaluation before and after training
+
+The [20 frozen scenarios](../../api-service/eval/writer-holdout-v1/README.md) already exist in
+code, with a manifest hash and conditional rubrics. Do not regenerate or tune on them. The
+historical baseline reached valid writer inputs for 11 scenarios; nine were blocked upstream.
+They must not acquire invented evidence just to increase the writer denominator.
+
+Use two separate measurements:
+
+1. **Writer replay:** identical 11 captured prompts, base versus adapted writer. Run the base
+   again using the same serving stack, tokenizer and precision as the adapter. Historical
+   Ollama Q4 results remain contextual, not a controlled BF16 fine-tuning comparison.
+2. **Full-chain regression:** unchanged 20 scenarios / 22 turns, with the original router and
+   tool model. The evaluation-only dispatch adapter replaces exactly the writer call.
+
+From `src/api-service`, after an authorized OpenAI-compatible serving endpoint exists:
+
+```sh
+uv run python -m scripts.eval_writer_checkpoint \
+  --model-url "$WRITER_URL" --model "$WRITER_NAME" \
+  --checkpoint-identity "$CHECKPOINT_HASH" --serving-precision bfloat16 \
+  --output .local/eval/writer-checkpoint-base
+```
+
+Repeat for the selected adapter, using a different output directory. The endpoint must honor
+`chat_template_kwargs.enable_thinking=false`. This is a vLLM-style interface contract, not a
+verified deployment. Export Megatron adapters using the pinned upstream conversion tool and
+verify loading before serving; this preparation does not claim that conversion has run.
+
+Each replay writes raw outputs, mechanical checks and **pending** semantic review labels.
+Fill `semantic_verdict` (`pass`, `partial`, `fail`) and `review_reason` against the frozen rubric,
+preferably blind to model identity. A JSON/checker pass is not answer-quality success.
+
+```sh
+uv run python -m scripts.compare_writer_checkpoints \
+  .local/eval/writer-checkpoint-base .local/eval/writer-checkpoint-adapter
+```
+
+The comparison requires all 11 inputs, matching serving settings and complete reviews. Report
+pass counts and case-level regressions; this tiny test does not establish broad generalization.
+
+For the separate full-chain run, use the existing isolated synthetic `healthops_test` database
+and importer described in the holdout README:
+
+```sh
+uv run python -m scripts.eval_writer_chain --holdout \
+  --database-url "$HEALTHOPS_TEST_DATABASE_URL" \
+  --import-dir .local/eval/writer-holdout-v1/import \
+  --model-url "$BASE_OLLAMA_URL" --model-dir .local/reconcile/w14 \
+  --writer-url "$WRITER_URL" --writer-model "$WRITER_NAME" \
+  --writer-identity "$CHECKPOINT_HASH" \
+  --output .local/eval/writer-holdout-v1/after-dpo
+```
+
+This changes the evaluation harness only, not the live API's model routing. Keep the serving
+precision/runtime identical for paired full-chain comparisons too. Do not deploy a candidate
+based only on validation loss or reuse these test failures as training data.
+
+## Local verification
+
+```sh
+# In src/model-training:
+uv run pytest -q tests/test_writer_dpo.py
+# In src/api-service:
+uv run pytest -q tests/test_writer_checkpoint.py tests/test_writer_holdout.py \
+  tests/test_writer_chain.py tests/test_chain_preferences.py
+```
+
+Tests cover approval binding, trace identity, leakage, tampering, batch loss, configuration
+limits, timeout behavior and writer-only dispatch. They use tiny synthetic fixtures and fake
+models; no real health data, inference endpoint or paid GPU is contacted.
