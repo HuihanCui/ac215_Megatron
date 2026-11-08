@@ -152,3 +152,10 @@ Expansion verification (November 8, 2026): 41 corpus/writer regression tests pas
 with Ruff lint/format, Markdown file links and public-content checks. No inference was run on
 the expanded 70 prompts, no human labels were approved, and no new accuracy result is available.
 Database, Docker, Swift and training suites were not run for this dataset-only increment.
+
+## Development run and preference review
+
+The 50-prompt development run and 11 unapproved preference candidates are documented in
+[the development evaluation report](../../../../docs/evidence/writer-development-preferences-20261108.md).
+The reserved set was not run. Candidate contents and per-case reviews stay local; no training
+was started and no reference was promoted to human-approved gold.

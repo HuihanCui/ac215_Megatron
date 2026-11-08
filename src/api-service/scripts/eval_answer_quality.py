@@ -6,6 +6,7 @@ Raw outputs stay in the service's ignored .local/eval directory.
 
 import argparse
 import asyncio
+import hashlib
 import json
 import time
 from datetime import UTC, datetime
@@ -61,6 +62,8 @@ async def run(base_url, suite="original", *, include_reserved=False):
         ROOT / ".local/eval" / ("answer-quality-" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
     )
     folder.mkdir(parents=True, exist_ok=False)
+    (folder / "cases.snapshot.json").write_text(json.dumps(cases, indent=2))
+    corpus_hash = hashlib.sha256((ROOT / "eval" / SUITES[suite]).read_bytes()).hexdigest()
     results = []
     for case in cases:
         cards, facts, payload = writer_input(case)
@@ -79,6 +82,8 @@ async def run(base_url, suite="original", *, include_reserved=False):
         item = {
             "id": case["id"],
             "scenario_group": case.get("scenario_group"),
+            "input_messages": payload,
+            "evidence_packet": facts,
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
             "seconds": round(time.monotonic() - started, 2),
@@ -99,6 +104,7 @@ async def run(base_url, suite="original", *, include_reserved=False):
                 {
                     "model": model.info.model_dump(),
                     "suite": suite,
+                    "corpus_sha256": corpus_hash,
                     "scope": "writer_only_not_router_or_tool_calling",
                     "results": results,
                 },
