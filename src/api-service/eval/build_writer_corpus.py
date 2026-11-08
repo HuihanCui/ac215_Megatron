@@ -1,6 +1,7 @@
 """Build reviewable synthetic writing references, never automatic gold labels.
 
-Fifty prompts cover 25 scenario groups. Both paraphrases of a group share a split.
+Seventy prompts cover 35 scenario groups (50 development, 20 reserved).
+Both paraphrases of a group share a split.
 No model is called, no database is read, and no training file is exported.
 """
 
@@ -13,7 +14,8 @@ from eval.build_answer_quality_additional import comparison
 from eval.build_answer_quality_set import daily
 
 ROOT = Path(__file__).parent / "writer-corpus"
-VERSION = "writer-silver-v1"
+VERSION = "writer-silver-v2"
+RESERVED_V1_SHA256 = "58cbe48d6203019175049d63ec10116d0fe4e776aed76811896ce21ed27bf98b"
 FAMILIES = (
     "partial_day",
     "sparse_constant",
@@ -26,7 +28,7 @@ FAMILIES = (
     "google_closer",
     "single_channel",
 )
-# Each row contains three pairs: two possible development groups and one reserved group.
+# Preserve the original three question pairs; append a new development pair per family.
 QUESTIONS = {
     "partial_day": [
         "Did my activity crash today?",
@@ -35,6 +37,8 @@ QUESTIONS = {
         "Can we call today an activity drop already?",
         "Should I read today's smaller number as a real activity decline?",
         "What can today's unfinished step recording actually tell me?",
+        "Is the lower number so far today enough to judge my activity?",
+        "Explain what is still uncertain about today's step count.",
     ],
     "sparse_constant": [
         "Were my steps the same every day?",
@@ -43,6 +47,8 @@ QUESTIONS = {
         "Do repeated recorded values establish a constant daily pattern?",
         "Are the blank dates also days with this same count?",
         "How much consistency can you infer when some dates have no readings?",
+        "Can matching observations tell us what happened on unrecorded dates?",
+        "Should I assume the blank dates follow the same activity pattern?",
     ],
     "nonmonotonic": [
         "Was this a steady decline?",
@@ -51,6 +57,8 @@ QUESTIONS = {
         "Was the downward change continuous?",
         "Does a lower final number mean the whole period trended steadily down?",
         "Describe the ups and downs, not just the endpoint difference.",
+        "Was every change in this period downward?",
+        "Summarize whether the counts fell smoothly or fluctuated.",
     ],
     "mixed_bases": [
         "Give me the daily average across these records.",
@@ -59,6 +67,8 @@ QUESTIONS = {
         "Combine these dates into one average.",
         "Is averaging these differently defined readings meaningful?",
         "What prevents a comparable daily average here?",
+        "Could these daily totals and interval sums share one meaningful mean?",
+        "Explain why a single daily average may be unsupported.",
     ],
     "overlap": [
         "Why does one source have no usable total?",
@@ -67,6 +77,8 @@ QUESTIONS = {
         "Which source has overlapping records?",
         "Does an overlap warning invalidate the other source too?",
         "Explain which source I can summarize without transferring the other warning.",
+        "Is the unavailable total a source-specific problem?",
+        "Describe the overlap issue without questioning the other source's values.",
     ],
     "missing": [
         "Do blank step records mean I was inactive?",
@@ -75,6 +87,8 @@ QUESTIONS = {
         "Does no recording mean no walking?",
         "Can absence of readings tell you how much I moved?",
         "Should these blanks be filled with zero steps?",
+        "Can we distinguish no movement from no measurement here?",
+        "What conclusions should we avoid from the empty step history?",
     ],
     "tie": [
         "Which channel is nearer the model estimate?",
@@ -83,6 +97,8 @@ QUESTIONS = {
         "Which source is less distant?",
         "Do these equal offsets give either source an advantage?",
         "Can you identify a closer reading when distances match?",
+        "Do the readings differ in closeness to the estimated center?",
+        "Explain why neither reading wins this distance comparison.",
     ],
     "apple_closer": [
         "Which reading is closest, and why?",
@@ -91,6 +107,8 @@ QUESTIONS = {
         "Explain the nearest source without calling it ground truth.",
         "Which source is nearer this experimental estimate, not necessarily more accurate?",
         "State the closer source and the limit of that conclusion.",
+        "Which source has the smaller offset and what does that imply?",
+        "Tell me which reading is nearer while keeping the model uncertainty clear.",
     ],
     "google_closer": [
         "Which recorded source is nearer q50?",
@@ -99,6 +117,8 @@ QUESTIONS = {
         "Which offset is smaller here?",
         "Who is closer to this model output, and does that establish accuracy?",
         "Explain the smaller distance without treating the model as truth.",
+        "Which channel is nearer the estimate without proving device accuracy?",
+        "Give the source with the smallest distance and explain the caveat.",
     ],
     "single_channel": [
         "Which device is more accurate with these readings?",
@@ -107,6 +127,8 @@ QUESTIONS = {
         "Should I trust this sole source over the missing one?",
         "Can we rank two devices when only one has a usable value?",
         "What prevents a device comparison in this window?",
+        "Does missing data from the other device make this one better?",
+        "Can the only available value settle the device-accuracy question?",
     ],
 }
 
@@ -227,52 +249,55 @@ def scenario(family, variant):
 def records():
     output = []
     group_number = 0
-    for index, family in enumerate(FAMILIES):
-        # Fifteen dev groups, ten reserved groups; never split a paraphrase pair.
-        variants = [0, 1, 2] if index < 5 else [0, 2]
-        for variant in variants:
-            split = "reserved_test" if variant == 2 else "development"
-            group = f"{family}-{variant}"
-            cards, answer, required = scenario(family, variant)
-            start = date(2025, 1, 1) + timedelta(days=group_number * 10)
-            group_number += 1
-            for card in cards:
-                for i, row in enumerate(card.rows):
-                    row.date = str(start + timedelta(days=i))
-                card.start_date = str(start)
-                card.end_date = str(start + timedelta(days=max(0, len(card.rows) - 1)))
-            end = max(date.fromisoformat(c.end_date) for c in cards)
-            today = end if family == "partial_day" else end + timedelta(days=3)
-            for paraphrase in range(2):
-                output.append(
-                    {
-                        "id": f"writer-v1-{group}-{paraphrase}",
-                        "version": VERSION,
-                        "scenario_group": group,
-                        "synthetic_cohort": f"writer-fixture-{group_number:02d}",
-                        "family": family,
-                        "split": split,
-                        "data_kind": "synthetic",
-                        "language": "en",
-                        "question": QUESTIONS[family][variant * 2 + paraphrase],
-                        "today": str(today),
-                        "cards": [c.model_dump(mode="json") for c in cards],
-                        "reference_answer": answer,
-                        "required_facts": required,
-                        "forbidden_claims": [
-                            "Unsupported health or causal inference",
-                            "Invented values or sources",
-                        ],
-                        "manual_rubric": required
-                        + [
-                            "Direct answer in the requested language",
-                            "Preserve source, date and unit scope",
-                        ],
-                        "label_provenance": "assistant_authored_silver",
-                        "review_status": "pending_human_review",
-                        "training_eligible": False,
-                    }
-                )
+    plans = [
+        (family, variant)
+        for index, family in enumerate(FAMILIES)
+        for variant in ([0, 1, 2] if index < 5 else [0, 2])
+    ]
+    plans.extend((family, 3) for family in FAMILIES)
+    for family, variant in plans:
+        split = "reserved_test" if variant == 2 else "development"
+        group = f"{family}-{variant}"
+        cards, answer, required = scenario(family, variant)
+        start = date(2025, 1, 1) + timedelta(days=group_number * 10)
+        group_number += 1
+        for card in cards:
+            for i, row in enumerate(card.rows):
+                row.date = str(start + timedelta(days=i))
+            card.start_date = str(start)
+            card.end_date = str(start + timedelta(days=max(0, len(card.rows) - 1)))
+        end = max(date.fromisoformat(c.end_date) for c in cards)
+        today = end if family == "partial_day" else end + timedelta(days=3)
+        for paraphrase in range(2):
+            output.append(
+                {
+                    "id": f"writer-v{2 if variant == 3 else 1}-{group}-{paraphrase}",
+                    "version": VERSION if variant == 3 else "writer-silver-v1",
+                    "scenario_group": group,
+                    "synthetic_cohort": f"writer-fixture-{group_number:02d}",
+                    "family": family,
+                    "split": split,
+                    "data_kind": "synthetic",
+                    "language": "en",
+                    "question": QUESTIONS[family][variant * 2 + paraphrase],
+                    "today": str(today),
+                    "cards": [c.model_dump(mode="json") for c in cards],
+                    "reference_answer": answer,
+                    "required_facts": required,
+                    "forbidden_claims": [
+                        "Unsupported health or causal inference",
+                        "Invented values or sources",
+                    ],
+                    "manual_rubric": required
+                    + [
+                        "Direct answer in the requested language",
+                        "Preserve source, date and unit scope",
+                    ],
+                    "label_provenance": "assistant_authored_silver",
+                    "review_status": "pending_human_review",
+                    "training_eligible": False,
+                }
+            )
     return output
 
 
@@ -283,15 +308,20 @@ def write():
         rows = [r for r in records() if r["split"] == split]
         content = "".join(json.dumps(r, ensure_ascii=True, sort_keys=True) + "\n" for r in rows)
         name = f"{split}.synthetic.jsonl"
+        if (
+            split == "reserved_test"
+            and hashlib.sha256(content.encode()).hexdigest() != RESERVED_V1_SHA256
+        ):
+            raise ValueError("Reserved v1 suite changed; do not silently rewrite the holdout")
         (ROOT / name).write_text(content)
         hashes[name] = hashlib.sha256(content.encode()).hexdigest()
     (ROOT / "manifest.json").write_text(
         json.dumps(
             {
                 "version": VERSION,
-                "new_prompts": 50,
-                "scenario_groups": 25,
-                "development_prompts": 30,
+                "new_prompts": 70,
+                "scenario_groups": 35,
+                "development_prompts": 50,
                 "reserved_test_prompts": 20,
                 "label_provenance": "assistant_authored_silver_not_gold",
                 "independent_human_review": False,
@@ -311,4 +341,4 @@ def write():
 
 if __name__ == "__main__":
     write()
-    print("Wrote 30 development and 20 reserved prompts; all references await review.")
+    print("Wrote 50 development and 20 unchanged reserved prompts; all references await review.")

@@ -7,11 +7,11 @@ No model evaluation or training was performed when this corpus was created.
 | File | Prompts | Purpose |
 | --- | ---: | --- |
 | [known_failures.synthetic.jsonl](known_failures.synthetic.jsonl) | 9 | Eight writing candidates and one checker-only regression from observed v2 failures/partial answers. Previously inspected, never independent test data. |
-| [development.synthetic.jsonl](development.synthetic.jsonl) | 30 | Development evaluation and possible future training-candidate mining after review. |
+| [development.synthetic.jsonl](development.synthetic.jsonl) | 50 | Development evaluation and possible future training-candidate mining after review. |
 | [reserved_test.synthetic.jsonl](reserved_test.synthetic.jsonl) | 20 | Reserved final evaluation; never export into training or use for prompt/threshold selection. |
 
-The new 50 prompts represent **25 scenario groups**, with two paraphrases per group. Development
-has 15 groups and reserved evaluation has 10. Group IDs, synthetic cohorts, dates and question
+The 70 prompts represent **35 scenario groups**, with two paraphrases per group. Development
+has 25 groups and reserved evaluation has 10. Group IDs, synthetic cohorts, dates and question
 strings do not cross the split. All ten failure families appear on both sides, but templates
 and label authorship are shared. This is a reserved development-project test set, not an
 independently authored or statistically independent benchmark. The new cases are English only;
@@ -54,6 +54,57 @@ Record pass/partial/fail with a reason and evidence pointer. Numeric/date tests 
 checks, not substitutes for this review. Prefer independent human review for final labels and
 adjudicate disagreements; an LLM judge can assist, but cannot certify its own reference.
 
+## Review approval and training size
+
+Human review should check evidence and reasoning, not just endorse the author's wording.
+A project-approved reference needs a reviewer, evidence pointers, a decision and rationale.
+Check arithmetic against the fixture or deterministic tools and adjudicate ambiguous claims.
+Approval is an operational evaluation label, not proof of clinical truth; several answers can
+satisfy the same rubric. All references in this version remain unapproved silver labels.
+
+Development examples are not automatically training examples. There is no fixed rule requiring
+training data to outnumber evaluation data by a particular ratio. Diversity, reliable labels
+and split independence matter more than duplicating prompts. Before training, allocate a
+validation subset from development **by scenario group**, separately from the training subset.
+Use validation for checkpoint/hyperparameter selection; keep the 20 reserved prompts for final
+comparison. The corpus currently has no separate validation split or approved training export.
+
+## Proposed preference-training experiment
+
+DPO is a reasonable candidate for improving directness, uncertainty and evidence-grounded
+writing in an instruction-tuned model. It is not established as better than SFT for this corpus.
+SFT learns conditional behavior from reviewed targets; it does not necessarily mean memorizing
+one author's style. DPO also optimizes the likelihood of specific answer strings, contrasting
+preferred and rejected answers. It can still learn unwanted style or verbosity biases.
+
+Standard DPO is offline preference optimization, rather than an online PPO/GRPO rollout loop.
+It avoids fitting a separate reward model and usually compares against a fixed reference
+policy. That **reference model** is distinct from this corpus's written `reference_answer`.
+See the [original DPO paper](https://arxiv.org/abs/2305.18290) and the
+[TRL DPO dataset documentation](https://huggingface.co/docs/trl/dpo_trainer).
+
+A proposed pair has the same complete prompt (system instructions, question, evidence, date
+and output protocol), a `chosen` answer, and a `rejected` answer. Both answers must address the
+same evidence. For example, with matching values on recorded days and gaps on other days:
+
+- Chosen: "The recorded days match, but missing dates prevent a conclusion about every day."
+- Rejected: "Your steps were the same every day."
+- Preference reason: the rejected answer converts missing observations into a claim of stability.
+
+This example is illustrative, not an approved training pair. Actual exports must preserve the
+production JSON format, including `answer` and `evidence_ids`. A stronger model's rewrite is
+only a candidate chosen answer: independently review it and the observed model answer. Exclude
+ambiguous preferences, two bad answers, tool-data bugs and checker-only failures. Prefer focused
+corrections and control length/style differences when possible so factual quality, not length,
+drives the preference. Keep successful behavior represented as well.
+
+First evaluate the development pool and collect reviewed pairs. If training is then authorized,
+compare the frozen base model with DPO; a small SFT baseline can test whether the extra preference
+machinery helps. Select settings on development validation only. Measure semantic answer quality
+and tool-calling regressions, because updating the shared model can affect both. Nine known
+failures alone do not establish enough preference coverage or predict a training gain. No DPO
+trainer, preference export or fine-tuning run is implemented by this dataset increment.
+
 ## How to use failures for SFT
 
 1. Freeze this split and a model/prompt version before running evaluations.
@@ -87,7 +138,9 @@ PYTHONPATH=. uv run python scripts/eval_answer_quality.py --model-url http://127
 PYTHONPATH=. uv run python scripts/eval_answer_quality.py --model-url http://127.0.0.1:11434 --suite reserved --include-reserved
 ```
 
-Reconstruction is deterministic. [manifest.json](manifest.json) pins the two new JSONL files by
+Version 2 appends 20 development prompts in ten new scenario groups; the original 30 development
+prompts and 20 reserved prompts remain byte-identical. A hardcoded reserved-file hash also stops
+the generator from silently changing the holdout. Reconstruction is deterministic. [manifest.json](manifest.json) pins the two new JSONL files by
 SHA-256; Git records the freeze/version history. Version the corpus if its content changes.
 The generator does not rewrite the separately authored known-failure references. The evaluator
 allowlists question, cards, today and language: references, rubrics and review metadata are never
@@ -95,7 +148,7 @@ sent to the model. It requires explicit reserved-suite selection; it does not ru
 Raw outputs remain in ignored `.local/eval/`. No real records, database, cloud provisioning or
 training are needed to validate this corpus.
 
-Creation verification (November 8, 2026): 40 corpus/writer regression tests passed, along with
-Ruff lint/format, Markdown file links and public-content checks. No inference was run on the
-new fifty prompts, no human labels were approved, and no new accuracy result is available.
+Expansion verification (November 8, 2026): 41 corpus/writer regression tests passed, together
+with Ruff lint/format, Markdown file links and public-content checks. No inference was run on
+the expanded 70 prompts, no human labels were approved, and no new accuracy result is available.
 Database, Docker, Swift and training suites were not run for this dataset-only increment.

@@ -20,11 +20,11 @@ def read(name):
     return [json.loads(line) for line in (ROOT / name).read_text().splitlines()]
 
 
-def test_fifty_prompts_keep_scenarios_cohorts_and_paraphrases_in_one_split():
+def test_seventy_prompts_keep_scenarios_cohorts_and_paraphrases_in_one_split():
     dev = read("development.synthetic.jsonl")
     reserved = read("reserved_test.synthetic.jsonl")
-    assert len(dev) == 30 and len(reserved) == 20
-    assert len({r["scenario_group"] for r in dev}) == 15
+    assert len(dev) == 50 and len(reserved) == 20
+    assert len({r["scenario_group"] for r in dev}) == 25
     assert len({r["scenario_group"] for r in reserved}) == 10
     for field in ("id", "scenario_group", "synthetic_cohort", "question"):
         assert not {r[field] for r in dev} & {r[field] for r in reserved}
@@ -84,7 +84,21 @@ def test_labels_and_rubrics_never_leak_into_model_input():
 
 
 def test_reserved_set_is_explicit_and_development_loader_cannot_mix_it_in():
-    assert len(load_cases("development")) == 30
+    assert len(load_cases("development")) == 50
     with pytest.raises(ValueError, match="include-reserved"):
         load_cases("reserved")
     assert len(load_cases("reserved", include_reserved=True)) == 20
+
+
+def test_expansion_preserves_the_frozen_holdout_and_original_development_records():
+    assert hashlib.sha256((ROOT / "reserved_test.synthetic.jsonl").read_bytes()).hexdigest() == (
+        "58cbe48d6203019175049d63ec10116d0fe4e776aed76811896ce21ed27bf98b"
+    )
+    original = [
+        r for r in read("development.synthetic.jsonl") if r["version"] == "writer-silver-v1"
+    ]
+    assert len(original) == 30
+    content = "".join(json.dumps(r, ensure_ascii=True, sort_keys=True) + "\n" for r in original)
+    assert hashlib.sha256(content.encode()).hexdigest() == (
+        "0a920b997c7f791afedf5f95d5286f51a1f49e22e680b4d28c882a7527d08330"
+    )
