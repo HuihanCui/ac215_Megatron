@@ -115,8 +115,13 @@ result above does not validate this new deployment. See the [personal pilot guid
   reply sends the server-issued conversation ID and version. PostgreSQL retains clarification
   context for a one-hour continuation window; completed execution is not conversational memory.
   The screen history stays in memory. "New question" drops the local continuation.
-- Changing the server URL, saving a token, selecting another data source or connecting as a different user clears the history,
+- Changing the server URL, saving a token or connecting as a different user clears the history,
   cancels the running request and makes a late response stale (`AssistantConversation`).
+- Switching between All channels, Apple Health and Google Health preserves the in-memory
+  transcript, including each turn's original source label. New questions use the selected source.
+  A source change ends the previous clarification, clears its saved checkpoint and cancels any
+  pending request without deleting its turn. Late responses cannot change the retained history.
+  Completed history is not restored after closing the app.
 - The data status and the explanation status are shown as two separate chips. The "verified"
   chip appears only for a known `answered` + `verified` pair; unknown statuses decode as
   `unknown` and are shown as unverified. Rows are displayed with the server's own text:
