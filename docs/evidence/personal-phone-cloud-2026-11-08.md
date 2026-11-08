@@ -115,3 +115,14 @@ those permissions passed. The pre-existing local tool test remained outside this
 The focused 58-test run includes the two-source completeness/repair regression. These are scripted
 model/control-flow tests, not a new real-model accuracy evaluation. Full Docker and data/training
 service suites were not rerun. Cloud rollout verification is recorded separately when complete.
+
+Source-coverage rollout: commit `d9b6e60`, clean archived API source (unrelated local changes
+excluded), Cloud Build `0b55253f-14e6-4923-8e4e-52d473ad9dad`, image
+`sha256:5f361d9fd0129afccf75f1462ab980c07f6fc129137ca299dc21d2ba510ff532`.
+Personal revision `healthops-personal-api-00003-nt6` is Ready and receives 100% of traffic.
+Post-rollout checks: readiness 200; anonymous identity 401; authenticated identity 200 with
+personal mode; Google connection 200 with configured/connected both true. The existing OAuth
+secret versions and dedicated database identity were retained. The synthetic service was not
+redeployed. No live-model accuracy evaluation or personal health-value comparison was run for
+this fix; phone re-questioning remains the end-user acceptance step. Fitbit high-frequency
+heart-rate ingestion remains unsupported.
