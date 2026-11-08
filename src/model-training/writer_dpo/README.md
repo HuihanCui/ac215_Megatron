@@ -136,8 +136,10 @@ context. Neither build requires a GPU. The Dockerfile verifies NeMo's source rev
 interface hashes. The GCS SDK lives in a separate, hash-locked I/O environment so it cannot
 change NeMo's training dependencies. Its installation uses `uv --no-config` to exclude
 upstream project dependency overrides. Supply `_RUNTIME_MIRROR` to the image build: the
-pinned base is pushed to Artifact Registry before custom layers, so a later layer failure
-does not discard the expensive base-image transfer. The build has a one-hour timeout.
+pinned base is copied to Artifact Registry with checksum-verified `crane` v0.22.1 before
+custom layers. The copy must retain the source digest. This avoids Docker unpack/recompression
+during mirroring, which exceeded an hour in an observed build. The application build then
+uses the immutable mirrored reference. The build has a one-hour timeout.
 
 [vertex.py](vertex.py) writes a REST CustomJob specification: one `a2-highgpu-4g` worker with
 four A100 40 GB GPUs, 500 GB boot disk, FLEX_START scheduling, a 30-minute queue limit and
