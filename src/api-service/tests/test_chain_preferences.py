@@ -1,0 +1,105 @@
+"""Preference export guards using tiny scripted fixtures, never observed health records."""
+
+import copy
+import json
+
+import pytest
+from test_assistant_narrative import draft, run_writer
+
+from healthops.assistant import narrative
+from scripts.build_chain_preferences import candidate
+
+
+def fixture():
+    response, _ = run_writer(draft("The available recordings differ."))
+    response.routing_status = "ready"
+    question = "Describe the recorded resting heart rate."
+    context = {
+        "user_dialogue": [{"role": "user", "content": question}],
+        "confirmed_request": response.request_spec,
+    }
+    packet = narrative.packet(response.cards, str(response.time_semantics.today))
+    raw = draft("The available recordings differ.").text
+    trace = {
+        "id": "scripted-fixture",
+        "case": {"split": "development", "data_kind": "synthetic", "questions": [question]},
+        "gold_tool_query": response.evidence[0],
+        "turns": [
+            {
+                "http_status": 200,
+                "request": {"provider": None},
+                "response": response.model_dump(mode="json"),
+                "model_calls": [
+                    {
+                        "messages": narrative.messages(json.dumps(context), packet, "en"),
+                        "tools": [],
+                        "raw_text": raw,
+                    }
+                ],
+            }
+        ],
+    }
+    review = {
+        "disposition": "candidate",
+        "quality": "partial",
+        "evidence_review": "approved_silver",
+        "reason": "Scripted test only",
+        "evidence_support": ["sources[0]"],
+        "chosen_answer": (
+            "The recorded readings differ; these samples do not establish a full-day average."
+        ),
+    }
+    return trace, review
+
+
+def test_preserves_exact_prompt_and_rejected_output_without_approving_training():
+    trace, review = fixture()
+    original = copy.deepcopy(trace)
+    row = candidate(trace, review)
+    call = trace["turns"][0]["model_calls"][0]
+    assert row["prompt"] == call["messages"]
+    assert row["rejected"][0]["content"] == call["raw_text"]
+    assert row["training_eligible"] is False
+    assert row["review_status"] == "pending_independent_human_review"
+    assert trace == original
+
+
+@pytest.mark.parametrize("field,value", [("split", "reserved"), ("data_kind", "personal")])
+def test_non_development_or_personal_traces_cannot_be_candidates(field, value):
+    trace, review = fixture()
+    trace["case"][field] = value
+    with pytest.raises(ValueError, match="Only synthetic development"):
+        candidate(trace, review)
+
+
+@pytest.mark.parametrize(
+    "mutation,reason",
+    [
+        ("writer_missing", "Evidence/trace"),
+        ("packet_changed", "Evidence/trace"),
+        ("dialogue_changed", "dialogue differs"),
+        ("provider_missing", "Selected provider"),
+        ("unreviewed", "reviewed writing defect"),
+        ("unsupported_chosen", "unsupported_number"),
+    ],
+)
+def test_rejects_upstream_gaps_tampering_and_unsupported_chosen(mutation, reason):
+    trace, review = fixture()
+    last = trace["turns"][0]
+    if mutation == "writer_missing":
+        last["model_calls"] = []
+    elif mutation == "packet_changed":
+        call = last["model_calls"][0]
+        payload = json.loads(call["messages"][1]["content"])
+        payload["evidence"]["sources"][0]["provider"] = "invented"
+        call["messages"][1]["content"] = json.dumps(payload)
+    elif mutation == "dialogue_changed":
+        trace["case"]["questions"] = ["A different question"]
+    elif mutation == "provider_missing":
+        last["request"]["provider"] = "google_health"
+    elif mutation == "unreviewed":
+        review["evidence_review"] = "pending"
+    else:
+        review["chosen_answer"] = "You recorded 999999 bpm."
+    with pytest.raises(ValueError, match=reason):
+        candidate(trace, review)

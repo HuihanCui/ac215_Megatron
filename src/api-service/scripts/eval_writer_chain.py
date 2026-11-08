@@ -1,0 +1,353 @@
+"""Capture real writer inputs through the authenticated API using isolated synthetic users.
+
+HTTP uses ASGI in-process; routing, PostgreSQL tools, clarification persistence,
+the pinned CPU predictor and remote chat model are real. No production endpoint,
+personal database or handwritten evidence cards are used. This is not a trainer.
+"""
+
+import argparse
+import asyncio
+import copy
+import json
+import os
+import subprocess
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import UUID, uuid5
+
+import httpx
+from sqlalchemy import func, select
+from sqlalchemy.engine import make_url
+
+from eval.writer_chain_cases import (
+    ACCOUNTS,
+    EDGE_ACCOUNT,
+    cases,
+    edge_diagnostics,
+    edge_observations,
+)
+from healthops.assistant.cards import build_cards
+from healthops.assistant.contracts import AskResponse
+from healthops.assistant.narrative import SYSTEM as WRITER_SYSTEM
+from healthops.assistant.narrative import packet
+from healthops.cli import issue_token
+from healthops.config import Settings
+from healthops.main import create_app
+from healthops.models import Observation, User
+from healthops.synthetic_import import NAMESPACE, digest
+
+ROOT = Path(__file__).resolve().parents[1]
+EDGE_ID = uuid5(NAMESPACE, EDGE_ACCOUNT)
+
+
+def write(path, value):
+    path.write_text(json.dumps(value, indent=2, ensure_ascii=True) + "\n")
+    path.chmod(0o600)
+
+
+def guard_database(url):
+    parsed = make_url(url)
+    if (
+        parsed.get_backend_name() != "postgresql"
+        or parsed.database != "healthops_test"
+        or parsed.host not in {"127.0.0.1", "localhost", "::1"}
+        or parsed.query
+    ):
+        raise ValueError("Only an isolated loopback healthops_test database is accepted")
+
+
+class CaptureModel:
+    """Observe the actual model interface without substituting inputs or responses."""
+
+    def __init__(self, model):
+        self.model = model
+        self.calls = []
+
+    @property
+    def info(self):
+        return self.model.info
+
+    async def complete(self, messages, tools):
+        item = {"messages": copy.deepcopy(messages), "tools": copy.deepcopy(tools)}
+        self.calls.append(item)
+        try:
+            turn = await self.model.complete(messages, tools)
+            item.update(
+                raw_text=turn.text,
+                tool_calls=[vars(c) for c in turn.tool_calls],
+                prompt_tokens=turn.prompt_tokens,
+                completion_tokens=turn.completion_tokens,
+            )
+            return turn
+        except (Exception, asyncio.CancelledError) as exc:
+            item["error_type"] = type(exc).__name__
+            raise
+
+
+def writer_calls(calls):
+    return [c for c in calls if c["messages"] and c["messages"][0].get("content") == WRITER_SYSTEM]
+
+
+def audit(response, calls, gold):
+    """Check provenance/known scope, not clinical truth or prose semantics."""
+    cards = build_cards(response.evidence)
+    checks = {
+        "ready": response.routing_status == "ready",
+        "cards_from_tool_results": response.cards == cards,
+        "expected_tool_result": any(
+            e.get("tool") == gold["tool"] and e.get("result") == gold["result"]
+            for e in response.evidence
+        ),
+    }
+    writers = writer_calls(calls)
+    checks["writer_called_once"] = len(writers) == 1
+    checks["writer_input_matches_cards"] = False
+    checks["writer_dialogue_matches_scope"] = False
+    if len(writers) == 1:
+        supplied = json.loads(writers[0]["messages"][1]["content"])
+        checks["writer_input_matches_cards"] = supplied["evidence"] == packet(
+            cards, str(response.time_semantics.today)
+        )
+        context = json.loads(supplied["user_request"])
+        checks["writer_dialogue_matches_scope"] = (
+            context["confirmed_request"] == response.request_spec
+        )
+    return checks
+
+
+def load_accounts(folder, factory):
+    report = json.loads((folder / "report.json").read_text())
+    manifest = ROOT.parents[1] / "data/manifests/synthetic-v0.2.yaml"
+    if (
+        report["status"] != "completed"
+        or report["version"] != "synthetic-v0.2"
+        or report["manifest_sha256"] != digest(manifest)
+        or {u["user_id"] for u in report["users"]} != set(ACCOUNTS)
+    ):
+        raise ValueError("Manifest-verified three-account v0.2 import required")
+    accounts = {}
+    with factory() as session:
+        allowed = {EDGE_ID}
+        for user in report["users"]:
+            uid = uuid5(
+                NAMESPACE, f"{report['version']}:{report['manifest_sha256']}:{user['user_id']}"
+            )
+            allowed.add(uid)
+            stored = session.get(User, uid)
+            count = session.scalar(
+                select(func.count()).select_from(Observation).where(Observation.user_id == uid)
+            )
+            if (
+                str(uid) != user["api_user_id"]
+                or stored is None
+                or stored.display_name != user["display_name"]
+                or count != user["records"]
+            ):
+                raise ValueError("Imported identity or record-count mismatch")
+            credential = json.loads((folder / f"{uid}.json").read_text())
+            if credential["user_id"] != str(uid):
+                raise ValueError("Credential identity mismatch")
+            accounts[user["user_id"]] = credential
+        if not set(session.scalars(select(User.id))).issubset(allowed):
+            raise ValueError("Database contains an account outside this synthetic run")
+    return report, accounts
+
+
+async def run(args):
+    guard_database(args.database_url)
+    output = args.output.resolve()
+    if not output.is_relative_to((ROOT / ".local/eval").resolve()):
+        raise ValueError("Raw traces must stay under api-service/.local/eval")
+    output.mkdir(parents=True, exist_ok=False, mode=0o700)
+    settings = Settings(
+        _env_file=None,
+        environment="local",
+        data_mode="synthetic",
+        database_url=args.database_url,
+        assistant_model_base_url=args.model_url,
+        assistant_model_backend="ollama",
+        assistant_model_name="qwen3:8b",
+        assistant_thinking=False,
+        assistant_narrative_enabled=True,
+        assistant_allow_today_override=True,
+        assistant_rate_limit_per_minute=120,
+        reconcile_model_dir=str(args.model_dir),
+        google_oauth_client_id=None,
+        google_oauth_client_secret=None,
+        google_oauth_redirect_uri=None,
+        connection_key=None,
+    )
+    app = create_app(settings)
+    factory = app.state.session_factory
+    report, accounts = load_accounts(args.import_dir, factory)
+    with factory() as session:
+        user = session.get(User, EDGE_ID)
+        if user and user.display_name != EDGE_ACCOUNT:
+            raise ValueError("Edge-account collision")
+        if user is None:
+            session.add(User(id=EDGE_ID, display_name=EDGE_ACCOUNT))
+            session.commit()
+        issue_token(session, EDGE_ID, output / "edge-credential.json")
+    accounts[EDGE_ACCOUNT] = json.loads((output / "edge-credential.json").read_text())
+    core = app.state.assistant
+    await core.model.describe()
+    recorder = CaptureModel(core.model)
+    core.model = recorder
+    rows = edge_diagnostics() if args.edge_diagnostics else cases()
+    if args.limit:
+        rows = rows[: args.limit]
+    write(output / "cases.json", rows)
+    metadata = {
+        "status": "running",
+        "execution": "authenticated_ASGI_API_real_PostgreSQL_and_models",
+        "suite": "supplemental_explicit_edge_probes" if args.edge_diagnostics else "development_50",
+        "http_transport": "in_process_ASGI_not_Cloud_Run_or_phone",
+        "data_version": report["version"],
+        "manifest_sha256": report["manifest_sha256"],
+        "model": core.model.info.model_dump(mode="json"),
+        "predictor": json.loads((args.model_dir / "serving.json").read_text()),
+        "git_head": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        "runner_sha256": digest(Path(__file__)),
+        "source_sha256": {
+            str(p.relative_to(ROOT)): digest(p) for p in sorted((ROOT / "healthops").rglob("*.py"))
+        },
+        "cases_sha256": digest(output / "cases.json"),
+        "inference_settings": {
+            k: getattr(settings, k)
+            for k in (
+                "assistant_max_model_turns",
+                "assistant_max_tool_calls",
+                "assistant_max_output_tokens",
+                "assistant_deadline_seconds",
+                "assistant_temperature",
+                "assistant_thinking",
+                "assistant_narrative_enabled",
+                "assistant_allow_today_override",
+                "assistant_rate_limit_per_minute",
+            )
+        },
+    }
+    write(output / "run.json", metadata)
+    results = []
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://synthetic.test"
+    ) as client:
+        headers = {
+            "Authorization": "Bearer " + accounts[EDGE_ACCOUNT]["token"],
+            "X-HealthOps-Data-Kind": "synthetic",
+        }
+        upload = await client.post(
+            "/v1/observations/batch", headers=headers, json={"observations": edge_observations()}
+        )
+        upload.raise_for_status()
+        write(
+            output / "edge-upload.json",
+            {"response": upload.json(), "observations": edge_observations()},
+        )
+        for case in rows:
+            credential = accounts[case["source_user_id"]]
+            spec = core.toolbox.registry[case["expected_tool"]]
+            with factory() as session:
+                gold_result = spec.run(
+                    session,
+                    UUID(credential["user_id"]),
+                    spec.params.model_validate(case["expected_arguments"]),
+                )
+            gold = {
+                "tool": case["expected_tool"],
+                "arguments": case["expected_arguments"],
+                "result": gold_result.model_dump(mode="json"),
+            }
+            turns, continuation = [], {}
+            for index, question in enumerate(case["questions"]):
+                recorder.calls = []
+                request = {
+                    "question": question,
+                    "timezone": case["timezone"],
+                    "provider": case["provider"],
+                    "today": case["today"],
+                    **continuation,
+                }
+                started = time.monotonic()
+                response = await client.post(
+                    "/v1/assistant/ask",
+                    json=request,
+                    headers={"Authorization": "Bearer " + credential["token"]},
+                )
+                item = {
+                    "request": request,
+                    "http_status": response.status_code,
+                    "response": response.json(),
+                    "model_calls": copy.deepcopy(recorder.calls),
+                    "seconds": round(time.monotonic() - started, 3),
+                }
+                turns.append(item)
+                if response.status_code != 200:
+                    break
+                body = AskResponse.model_validate(response.json())
+                if index < len(case["questions"]) - 1:
+                    if not body.conversation_id or body.routing_status != "needs_clarification":
+                        item["blocked_reason"] = "expected_clarification_not_produced"
+                        break
+                    continuation = {
+                        "conversation_id": str(body.conversation_id),
+                        "conversation_version": body.conversation_version,
+                    }
+                else:
+                    item["evidence_checks"] = audit(body, recorder.calls, gold)
+                    item["writer_review_status"] = "pending_semantic_review"
+            result = {
+                "id": case["id"],
+                "case": case,
+                "gold_tool_query": gold,
+                "turns": turns,
+                "training_eligible": False,
+            }
+            results.append(result)
+            write(output / f"{case['id']}.json", result)
+            checks = turns[-1].get("evidence_checks", {})
+            print(
+                json.dumps(
+                    {
+                        "id": case["id"],
+                        "writer_called": bool(writer_calls(turns[-1]["model_calls"])),
+                        "evidence_ok": bool(checks) and all(checks.values()),
+                    }
+                ),
+                flush=True,
+            )
+            write(
+                output / "summary.json",
+                {
+                    "completed": len(results),
+                    "planned": len(rows),
+                    "evidence_ready_for_review": sum(
+                        bool(r["turns"][-1].get("evidence_checks"))
+                        and all(r["turns"][-1]["evidence_checks"].values())
+                        for r in results
+                    ),
+                },
+            )
+    metadata["status"] = "completed"
+    write(output / "run.json", metadata)
+    app.state.session_factory.kw["bind"].dispose()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--database-url", default=os.environ.get("HEALTHOPS_TEST_DATABASE_URL"))
+    parser.add_argument("--import-dir", type=Path, required=True)
+    parser.add_argument("--model-url", required=True)
+    parser.add_argument("--model-dir", type=Path, required=True)
+    parser.add_argument("--edge-diagnostics", action="store_true")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=ROOT / ".local/eval" / datetime.now(UTC).strftime("writer-chain-%Y%m%dT%H%M%SZ"),
+    )
+    parser.add_argument("--limit", type=int)
+    arguments = parser.parse_args()
+    if not arguments.database_url:
+        parser.error("Explicit isolated test database URL is required")
+    asyncio.run(run(arguments))

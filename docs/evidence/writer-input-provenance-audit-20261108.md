@@ -1,5 +1,9 @@
 # Writer input provenance audit
 
+**Follow-up:** [the full-chain synthetic run](writer-full-chain-20261108.md) now captures
+production-derived inputs and new completions. It preserves the historical artifacts below
+and separates upstream failures from reviewed writing candidates.
+
 ## Finding and training disposition
 
 The existing 50 development prompts use handcrafted cards, not evidence captured from the
