@@ -95,10 +95,7 @@ def audit(response, calls, gold):
     checks = {
         "ready": response.routing_status == "ready",
         "cards_from_tool_results": response.cards == cards,
-        "expected_tool_result": any(
-            e.get("tool") == gold["tool"] and e.get("result") == gold["result"]
-            for e in response.evidence
-        ),
+        "expected_tool_result": expected_results_present(response.evidence, gold),
     }
     writers = writer_calls(calls)
     checks["writer_called_once"] = len(writers) == 1
@@ -114,6 +111,15 @@ def audit(response, calls, gold):
             context["confirmed_request"] == response.request_spec
         )
     return checks
+
+
+def expected_results_present(evidence, gold):
+    """Require every requested metric/source query, not merely one successful tool."""
+    queries = gold if isinstance(gold, list) else [gold]
+    return bool(queries) and all(
+        any(e.get("tool") == q["tool"] and e.get("result") == q["result"] for e in evidence)
+        for q in queries
+    )
 
 
 def load_accounts(folder, factory):
@@ -194,14 +200,25 @@ async def run(args):
     await core.model.describe()
     recorder = CaptureModel(core.model)
     core.model = recorder
-    rows = edge_diagnostics() if args.edge_diagnostics else cases()
+    if args.multimetric:
+        from eval.writer_multimetric_cases import cases as multimetric_cases
+
+        rows = multimetric_cases()
+    else:
+        rows = edge_diagnostics() if args.edge_diagnostics else cases()
     if args.limit:
         rows = rows[: args.limit]
     write(output / "cases.json", rows)
     metadata = {
         "status": "running",
         "execution": "authenticated_ASGI_API_real_PostgreSQL_and_models",
-        "suite": "supplemental_explicit_edge_probes" if args.edge_diagnostics else "development_50",
+        "suite": (
+            "development_multimetric_18"
+            if args.multimetric
+            else "supplemental_explicit_edge_probes"
+            if args.edge_diagnostics
+            else "development_50"
+        ),
         "http_transport": "in_process_ASGI_not_Cloud_Run_or_phone",
         "data_version": report["version"],
         "manifest_sha256": report["manifest_sha256"],
@@ -247,18 +264,20 @@ async def run(args):
         )
         for case in rows:
             credential = accounts[case["source_user_id"]]
-            spec = core.toolbox.registry[case["expected_tool"]]
-            with factory() as session:
-                gold_result = spec.run(
-                    session,
-                    UUID(credential["user_id"]),
-                    spec.params.model_validate(case["expected_arguments"]),
-                )
-            gold = {
-                "tool": case["expected_tool"],
-                "arguments": case["expected_arguments"],
-                "result": gold_result.model_dump(mode="json"),
-            }
+            queries = case.get("expected_queries") or [
+                {"tool": case["expected_tool"], "arguments": case["expected_arguments"]}
+            ]
+            golds = []
+            for query in queries:
+                spec = core.toolbox.registry[query["tool"]]
+                with factory() as session:
+                    gold_result = spec.run(
+                        session,
+                        UUID(credential["user_id"]),
+                        spec.params.model_validate(query["arguments"]),
+                    )
+                golds.append(query | {"result": gold_result.model_dump(mode="json")})
+            gold = golds if "expected_queries" in case else golds[0]
             turns, continuation = [], {}
             for index, question in enumerate(case["questions"]):
                 recorder.calls = []
@@ -340,7 +359,9 @@ if __name__ == "__main__":
     parser.add_argument("--import-dir", type=Path, required=True)
     parser.add_argument("--model-url", required=True)
     parser.add_argument("--model-dir", type=Path, required=True)
-    parser.add_argument("--edge-diagnostics", action="store_true")
+    suites = parser.add_mutually_exclusive_group()
+    suites.add_argument("--edge-diagnostics", action="store_true")
+    suites.add_argument("--multimetric", action="store_true")
     parser.add_argument(
         "--output",
         type=Path,

@@ -64,6 +64,18 @@ def test_preserves_exact_prompt_and_rejected_output_without_approving_training()
     assert trace == original
 
 
+def test_multimetric_candidate_requires_all_expected_tool_results():
+    trace, review = fixture()
+    first = trace["gold_tool_query"]
+    trace["gold_tool_query"] = [first]
+    assert candidate(trace, review)["training_eligible"] is False
+    absent = copy.deepcopy(first)
+    absent["result"] = {"metric": "hrv_rmssd", "missing_test_result": True}
+    trace["gold_tool_query"].append(absent)
+    with pytest.raises(ValueError, match="Evidence/trace"):
+        candidate(trace, review)
+
+
 @pytest.mark.parametrize("field,value", [("split", "reserved"), ("data_kind", "personal")])
 def test_non_development_or_personal_traces_cannot_be_candidates(field, value):
     trace, review = fixture()

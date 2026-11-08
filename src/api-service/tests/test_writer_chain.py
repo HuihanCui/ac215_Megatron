@@ -15,7 +15,52 @@ from eval.writer_chain_cases import (
 from healthops.assistant.model import ModelError, ModelTurn
 from healthops.assistant.toolbox import build_registry
 from healthops.schemas import ObservationBatch
-from scripts.eval_writer_chain import CaptureModel, guard_database, writer_calls
+from scripts.eval_writer_chain import (
+    CaptureModel,
+    expected_results_present,
+    guard_database,
+    writer_calls,
+)
+
+
+def test_multimetric_cases_use_cohort_records_and_preserve_both_hrv_definitions():
+    from eval.writer_multimetric_cases import cases as multimetric_cases
+
+    rows = multimetric_cases()
+    assert len(rows) == len({r["id"] for r in rows}) == 18
+    assert sum(len(r["questions"]) for r in rows) == 22
+    assert {r["source_user_id"] for r in rows} == set(ACCOUNTS)
+    for row in rows:
+        assert row["split"] == "development" and row["data_kind"] == "synthetic"
+        assert not ({"cards", "evidence", "reference_answer"} & row.keys())
+        assert len(row["expected_queries"]) >= 2
+        for query in row["expected_queries"]:
+            build_registry()[query["tool"]].params.model_validate(query["arguments"])
+            assert query["arguments"]["provider"] == row["provider"]
+    both = [r for r in rows if r["family"] == "rhr_both_hrv"]
+    assert len(both) == 3
+    for row in both:
+        assert {q["arguments"]["metric"] for q in row["expected_queries"]} == {
+            "resting_heart_rate",
+            "hrv_sdnn",
+            "hrv_rmssd",
+        }
+    assert multimetric_cases() == rows
+
+
+def test_multimetric_audit_rejects_missing_metric_or_wrong_source():
+    first = {
+        "tool": "daily_summary",
+        "result": {"metric": "resting_heart_rate", "provider": "healthkit"},
+    }
+    second = {"tool": "daily_summary", "result": {"metric": "hrv_sdnn", "provider": "healthkit"}}
+    assert expected_results_present([first, second], [first, second])
+    assert expected_results_present([first], first)  # Existing single-query traces.
+    assert not expected_results_present([first], [first, second])
+    wrong = copy.deepcopy(second)
+    wrong["result"]["provider"] = "google_health"
+    assert not expected_results_present([first, wrong], [first, second])
+    assert not expected_results_present([first], [])
 
 
 def test_cases_use_records_and_tool_expectations_not_handwritten_cards():
