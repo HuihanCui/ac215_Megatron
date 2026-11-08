@@ -2,6 +2,12 @@
 # Reviewed datasets and model weights are staged separately; never copy the repository.
 steps:
   - name: gcr.io/cloud-builders/docker
+    args: [pull, '${_NEMO_IMAGE}']
+  - name: gcr.io/cloud-builders/docker
+    args: [tag, '${_NEMO_IMAGE}', '${_RUNTIME_MIRROR}']
+  - name: gcr.io/cloud-builders/docker
+    args: [push, '${_RUNTIME_MIRROR}']
+  - name: gcr.io/cloud-builders/docker
     args:
       - build
       - --build-arg
@@ -16,4 +22,4 @@ options:
   logging: CLOUD_LOGGING_ONLY
   machineType: E2_HIGHCPU_8
   diskSizeGb: 500
-timeout: 1800s
+timeout: 3600s

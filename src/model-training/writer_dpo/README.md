@@ -134,7 +134,10 @@ not required. Both CLI `rsync` and CLI `cp` attempted bucket listing in the obse
 so the preparation now uses the SDK directly and publishes its manifest last. [cloudbuild.yaml](cloudbuild.yaml) builds the training image from a minimal source
 context. Neither build requires a GPU. The Dockerfile verifies NeMo's source revision and seven
 interface hashes. The GCS SDK lives in a separate, hash-locked I/O environment so it cannot
-change NeMo's training dependencies.
+change NeMo's training dependencies. Its installation uses `uv --no-config` to exclude
+upstream project dependency overrides. Supply `_RUNTIME_MIRROR` to the image build: the
+pinned base is pushed to Artifact Registry before custom layers, so a later layer failure
+does not discard the expensive base-image transfer. The build has a one-hour timeout.
 
 [vertex.py](vertex.py) writes a REST CustomJob specification: one `a2-highgpu-4g` worker with
 four A100 40 GB GPUs, 500 GB boot disk, FLEX_START scheduling, a 30-minute queue limit and
