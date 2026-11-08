@@ -135,6 +135,7 @@ def test_single_device_cannot_claim_attribution_or_invent_other_channel():
     assert not claim.valid
     text, _, valid = render_explanation(FindingsParams(findings=[f"value_on_date e1 {DAY}"]), [c])
     assert valid and "google_health: no usable reading" in text
+    assert text.startswith("A device comparison is not possible")
     assert "no device attribution" in text
 
 

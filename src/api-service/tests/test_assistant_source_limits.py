@@ -97,3 +97,22 @@ def test_explicit_apple_selection_does_not_add_google_notice():
 def test_connector_capability_notice_matches_current_import_contract():
     assert "daily-resting-heart-rate" in DATA_TYPES
     assert "heart-rate" not in DATA_TYPES
+
+
+def test_apple_overlap_warning_does_not_contaminate_google_card():
+    evidence = daily(
+        "steps",
+        "count",
+        "cumulative",
+        {
+            "healthkit": [day("2026-10-01", warnings=["overlapping_intervals"])],
+            "google_health": [day("2026-10-01", interval_total_sum="1200")],
+        },
+        warnings=["overlapping_intervals", "interval_totals_used"],
+    )
+    apple, google = build_cards([evidence])
+    assert "overlapping_intervals" in apple.warnings
+    assert "overlapping_intervals" not in google.warnings
+    assert not any("overlap" in text for text in google.warning_text)
+    assert "interval_totals_used" in google.warnings
+    assert google.rows[0].value == "1200"

@@ -279,6 +279,15 @@ def _daily_cards(evidence_id: str, result: dict[str, Any]) -> list[Card]:
             )
         ]
     cards = []
+    # Result warnings include the union of every provider's day warnings. Those
+    # belong only on the affected provider card, not on every returned channel.
+    day_codes = {
+        code
+        for provider in providers
+        for day in provider.get("days", [])
+        for code in day.get("warnings", [])
+    }
+    common_codes = set(result.get("warnings", [])) - day_codes
     for provider in providers:
         rows = [_day_row(day, metric_class, unit) for day in provider.get("days", [])]
         kinds = {row.kind for row in rows if row.kind != "none"}
@@ -288,7 +297,7 @@ def _daily_cards(evidence_id: str, result: dict[str, Any]) -> list[Card]:
             statistic = "mixed statistics; see each row"
         else:
             statistic = STATISTIC_LABELS["none"]
-        codes = set(result.get("warnings", [])) | {w for row in rows for w in row.warnings}
+        codes = common_codes | {w for row in rows for w in row.warnings}
         cards.append(
             Card(
                 evidence_id=f"{evidence_id}.{provider['provider']}",

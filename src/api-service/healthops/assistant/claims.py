@@ -339,6 +339,11 @@ def _verify_reconciliation(claim: Claim, card: Card) -> VerifiedClaim:
         text = f"No usable {card.metric} reading on {card.start_date}; no estimate is produced."
     else:
         text = (
+            "A device comparison is not possible: only one channel has a usable reading. "
+            if "single_device" in r.get("warnings", [])
+            else ""
+        )
+        text += (
             f"On {card.start_date}, the model estimate for {card.metric} is "
             f"{format_value(r['q50'], card.unit)}; nominal 90% prediction interval "
             f"{format_value(r['q05'], card.unit)} to {format_value(r['q95'], card.unit)}. "
