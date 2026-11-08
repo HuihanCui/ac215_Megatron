@@ -1,0 +1,72 @@
+# Personal phone cloud acceptance preparation — 2026-11-08 UTC
+
+Source commit: `5aaedff` (`milestone3`). Work occurred on November 7 in New York.
+
+## Deployment and isolation
+
+- New `healthops-personal-api` Cloud Run service, revision `healthops-personal-api-00001-4s9`,
+  with a dedicated runtime service account and database secret.
+- Separate `healthops_personal` PostgreSQL database in the existing Cloud SQL instance;
+  migration and runtime roles are separate. No existing personal history was copied.
+- Shared V100/Ollama model service retained with its existing two-hour automatic STOP.
+  This setup does not provide confidentiality from team project administrators.
+- Both the personal service and synthetic revision `healthops-ms3-api-phone-boundary-1107`
+  use the same immutable image:
+  `sha256:18212a3d4a4582f4952486e4c5bc6309c1b2c0dda88b274be519862fa41a6bd0`.
+- Cloud Build: `497033fd-a978-4675-b22b-42d4c3846ce9`.
+- Personal invocation allows HTTPS end users; all identity, health-data, tool and assistant
+  routes still require an expiring HealthOps bearer token. Synthetic invocation retains IAM.
+- Public reference ingestion: 12 sources, 570 chunks. No health observations were inserted by
+  provisioning or smoke checks. No credentials, health values or device identifiers are included here.
+
+## Observed checks
+
+| Check | Result |
+|---|---|
+| Swift package suite | 64 passed; fake network and synthetic fixtures |
+| API and repository tests | 466 passed, 3 existing Transformer warnings; isolated `healthops_test` |
+| Signed iOS build and installation | Succeeded; owner confirmed the app opens after developer trust |
+| Personal `/health/ready` | HTTP 200 |
+| Missing/invalid token, or synthetic token on personal service | HTTP 401 |
+| Personal token on synthetic service | HTTP 401 after Cloud Run IAM authentication |
+| Synthetic/missing upload declaration on personal service | HTTP 403 before ingestion |
+| Personal upload declaration on synthetic service | HTTP 403 before ingestion |
+| Evaluation date override on personal service | HTTP 422 |
+| Personal SQL runtime reading synthetic tables | Denied |
+| Synthetic SQL runtime connecting to personal DB | Denied |
+| Personal SQL runtime creating schema objects | CREATE privilege absent |
+| Empty-account chart | HTTP 200, no records |
+
+The test run includes a pre-existing local addition in `tests/test_tools.py`; that addition was
+not included in this commit. Unrelated training changes were also left untouched. Python lint,
+diff whitespace, local Markdown links and the public-content policy passed. Docker rebuild/full
+container tests and data/training service suites were not rerun for this boundary change.
+
+## Model and clarification smoke
+
+The fixed `qwen3:8b` model ran on V100 with full observed GPU offload
+(`size_vram = size = 9,969,650,892` bytes, 32,768 context). This was a deployment smoke, not a new
+accuracy benchmark or validation on real health data.
+
+Both initial questions with English month names requested time clarification, despite an explicit
+date. This is an observed date-understanding limitation; successful HTTP responses are not counted
+as correct first-turn answers. Replies using an explicit ISO date range resumed persisted state:
+
+- Empty personal account: `daily_summary → state_findings`, `insufficient_data`, `verified`, complete
+  coverage with `no_records`. The observation table was still empty after the probe.
+- Existing v0.2 synthetic account: `daily_summary → state_findings`, `answered`, `verified`, complete
+  coverage; the answer retained the recorded-interval coverage qualification.
+
+The synthetic candidate was tested at zero default traffic, then promoted to 100%. Current live
+and boundary tags point to this revision; obsolete candidate tags were removed without deleting
+historical revisions.
+
+## Remaining device acceptance
+
+Installation and the owner's confirmation that the app opens are not evidence of HealthKit upload
+or answer correctness. The owner still needs to enter the private endpoint/token, verify `personal`,
+grant read access and explicit upload consent, sync a small steps window, and compare the displayed
+chart/answer privately against accessible Apple Health records. Counts/status may be recorded;
+real health values must not enter public evidence or synthetic evaluations.
+
+See the [personal pilot guide](../personal-phone-pilot.md) for the interaction and known limits.

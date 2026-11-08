@@ -86,3 +86,6 @@ project's model server, so this is not confidentiality isolation from its admini
 
 Reconciliation is synthetic-trained and not clinically validated. Initial acceptance should focus
 on recorded observations; an estimate or device attribution does not establish physiological truth.
+
+Deployment observations and remaining device checks are recorded in the
+[cloud preparation evidence](evidence/personal-phone-cloud-2026-11-08.md).
