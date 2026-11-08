@@ -87,6 +87,13 @@ node. The same chat model chooses both deterministic tools and `lookup_reference
 restricted to a fallback after data tools. Registered schemas, authenticated identity injection,
 context/tool/turn budgets, deadlines and claim verification remain authoritative.
 
+An opt-in `verify -> narrate -> END` branch lets the same model write the final response from
+verified evidence. It is disabled by default; enable `HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED=true`
+for the experimental writer. Output is labelled `model_generated`, since number/date/reference
+checks do not verify prose semantics. Invalid output or timeout falls back to the verified
+template. See the [answer-quality probe](eval/answer-quality.md) and
+[API contract](../../docs/api-contract.md) for checks and limits.
+
 Graph state holds messages, the latest model turn, model-turn count, invalid-argument retry state,
 pending findings and the next route. Evidence and response state remain in a request-local
 `_RunState` captured by the graph; this is intentionally not a durable/serializable checkpoint.

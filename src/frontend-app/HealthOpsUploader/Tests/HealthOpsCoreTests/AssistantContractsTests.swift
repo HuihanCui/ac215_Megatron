@@ -6,6 +6,14 @@ import XCTest
 /// If the server contract changes, tests/test_assistant_fixtures.py regenerates the files and
 /// this suite shows what the phone would make of them.
 final class AssistantContractsTests: XCTestCase {
+    func testGeneratedAnswerNeverGetsVerifiedBadge() throws {
+        let data = Data(#"{"status":"answered","explanation_status":"model_generated","answer":"Synthetic AI summary","cards":[],"claims":[]}"#.utf8)
+        let response = try JSONDecoder().decode(AskResponse.self, from: data)
+        XCTAssertEqual(response.explanationStatus, .modelGenerated)
+        XCTAssertEqual(AnswerPresentation(response).explanationBadge, .generated)
+        XCTAssertNotEqual(AnswerPresentation(response).explanationBadge, .verified)
+    }
+
     func load(_ name: String) throws -> AskResponse {
         let url = Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures/assistant")
         let data = try Data(contentsOf: XCTUnwrap(url, "missing fixture \(name)"))

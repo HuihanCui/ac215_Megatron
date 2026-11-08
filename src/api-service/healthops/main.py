@@ -106,6 +106,8 @@ def build_assistant(
             evidence_budget_bytes=settings.assistant_evidence_budget_bytes,
             max_concurrency=settings.assistant_max_concurrency,
             allow_today_override=settings.assistant_allow_today_override,
+            narrative_enabled=settings.assistant_narrative_enabled,
+            narrative_timeout_seconds=settings.assistant_narrative_timeout_seconds,
         ),
     )
 

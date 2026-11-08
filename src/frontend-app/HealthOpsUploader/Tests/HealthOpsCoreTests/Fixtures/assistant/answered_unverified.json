@@ -169,6 +169,9 @@
     "thinking": null
   },
   "model_text": null,
+  "narrative_prompt_version": null,
+  "narrative_reason": null,
+  "narrative_status": "disabled",
   "numeric_consistency": {
     "note": "Numeric consistency diagnostic: numbers in the answer were looked up in the tool results. It does not verify direction, unit, window, provider or interpretation.",
     "numbers_in_answer": [],

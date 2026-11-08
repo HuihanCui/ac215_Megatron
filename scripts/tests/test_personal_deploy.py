@@ -107,3 +107,15 @@ def test_google_connector_rejects_raw_secret_in_configuration():
     c["google_oauth"]["client_secret"] = "not-a-real-secret"
     with pytest.raises(ValueError):
         module.command(c)
+
+
+def test_narrative_is_opt_in_and_does_not_change_database_or_oauth_secrets():
+    baseline = module.command(oauth_config())
+    enabled = module.command(oauth_config() | {"narrative_enabled": True})
+    assert not any("NARRATIVE_ENABLED" in arg for arg in baseline)
+    assert any("HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED=true" in arg for arg in enabled)
+    assert [a for a in baseline if a.startswith("--set-secrets=")] == [
+        a for a in enabled if a.startswith("--set-secrets=")
+    ]
+    with pytest.raises(ValueError):
+        module.command(oauth_config() | {"narrative_enabled": "false"})

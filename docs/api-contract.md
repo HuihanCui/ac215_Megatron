@@ -341,7 +341,7 @@ to `out_of_scope`; `answer` is the fixed sentence for that category and the mode
 channel but no `provider` was chosen in the interface; names in the question are never applied
 as filters), `no_tool_answer` (the model replied in text with no successful tool result behind
 it, whether it called no tool or only failed ones), `tool_error`, `budget_exceeded`,
-`model_error`. `explanation_status` is `verified`, `unverified` or `not_applicable`.
+`model_error`. `explanation_status` is `verified`, `model_generated`, `unverified` or `not_applicable`.
 
 **Cards and claims.** `cards` are built deterministically from the evidence: one daily table
 per provider (date, value exactly as the tool returned it, a display form such as
@@ -366,7 +366,27 @@ If the corrected finding is still invalid/incomplete, or the model answers in pr
 `explanation_status` is `unverified` and `answer` is the fixed fallback text while the cards
 still show the data. Model prose is returned only as `model_text` for debugging; clients must
 not display it as an answer or execute JSON embedded in it. `answer` is therefore always
-template text or a fixed message.
+template text or a fixed message when the optional writer below is disabled.
+
+**Optional natural-language writer.** `HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED=true` adds one
+tool-free call to the same model after successful claim and coverage verification. Summary,
+comparison and reconciliation cards are supported; reference quotations retain the existing
+path. The writer receives compact cards, the original question/clarification dialogue, and
+per-source descriptive statistics computed in Python. Missing dates are never filled; mixed
+statistical bases are not averaged together. Single-channel experimental quantiles stay in the
+card and are excluded from the writer input, because they cannot answer a device comparison.
+
+The writer's JSON must cite every supplied evidence ID. Basic checks reject unknown/missing IDs,
+new numerical values, unsupported ISO dates, tool calls and markup. These checks do **not** prove
+correct attribution, direction, causality, medical safety, or that the user's question was answered.
+Accepted prose is `answer` with `explanation_status=model_generated`, never `verified`.
+`claims` still contains the separately verified structured findings. `completion_status=complete`
+describes that structured evidence coverage, not semantic correctness of the rewritten prose.
+`narrative_status` is `disabled`, `generated`, `fallback`, or `not_eligible`; `narrative_reason`
+and `narrative_prompt_version` support diagnostics. Generation uses the same model-turn,
+context, concurrency and total-time budgets, plus a separate maximum 30-second writer timeout
+by default. Failure preserves the verified template and records the fallback reason.
+This experimental stage does not relax Router refusals or permit new tool/database actions.
 
 **Scope and coverage.** Routed requests enforce the confirmed metrics, tool family, exact
 windows and source context before any data query. `coverage` reports query/result/answer state

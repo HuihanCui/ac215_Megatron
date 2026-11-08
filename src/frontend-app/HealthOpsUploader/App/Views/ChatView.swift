@@ -187,6 +187,7 @@ struct AnswerView: View {
             return response.cards.contains(where: { $0.kind == .reference })
                 ? "source match checked · not a safety review"
                 : "explanation verified against the cards"
+        case .generated: return "AI answer · review the evidence"
         case .unverified: return "explanation not verified; read the cards"
         case .notApplicable: return "no explanation step"
         }
@@ -195,6 +196,7 @@ struct AnswerView: View {
     private var explanationTone: Chip.Tone {
         switch presentation.explanationBadge {
         case .verified: return .good
+        case .generated: return .neutral
         case .unverified: return .warning
         case .notApplicable: return .neutral
         }

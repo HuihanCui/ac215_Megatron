@@ -1,10 +1,11 @@
 import Foundation
 
 // Swift mirror of the Assistant v0 response (docs/api-contract.md). Only what the phone shows
-// is decoded: data status, explanation status, the template answer, the verified claims, the
+// is decoded: data status, explanation status, the answer, the verified claims, the
 // deterministic cards and the disclaimer. Debug fields (`model_text`, `tool_calls`, `evidence`,
 // `model`, `limits`, `numeric_consistency`) are deliberately not decoded, so no code path in
-// the app can display model prose or raw tool arguments. Every enum keeps an `unknown` case:
+// the app can display debug prose or raw tool arguments. Model-written answers are explicitly
+// labelled model_generated and never earn a verified badge. Every enum keeps an `unknown` case:
 // a new server value must never crash decoding, and `unknown` is never shown as success.
 
 public struct AskRequest: Encodable, Equatable, Sendable {
@@ -51,6 +52,7 @@ public enum DataStatus: String, TolerantEnum {
 
 public enum ExplanationStatus: String, TolerantEnum {
     case verified
+    case modelGenerated = "model_generated"
     case unverified
     case notApplicable = "not_applicable"
     case unknown
@@ -225,6 +227,7 @@ public struct AskResponse: Decodable, Equatable, Sendable {
 public struct AnswerPresentation: Equatable, Sendable {
     public enum ExplanationBadge: Equatable, Sendable {
         case verified  // every finding checked against the cards
+        case generated  // AI prose passed basic checks, not semantic verification
         case unverified  // fallback text shown; cards still carry the data
         case notApplicable  // refusal, clarification or error: no explanation step
     }
@@ -238,7 +241,7 @@ public struct AnswerPresentation: Equatable, Sendable {
         case .answered: dataStatusLabel = "data found"
         case .insufficientData: dataStatusLabel = "no usable data in that window"
         case .refused: dataStatusLabel = "declined"
-        case .needsClarification: dataStatusLabel = "choose a data source"
+        case .needsClarification: dataStatusLabel = "clarification needed"
         case .noToolAnswer: dataStatusLabel = "no data query was made"
         case .toolError: dataStatusLabel = "data query failed"
         case .budgetExceeded: dataStatusLabel = "stopped at the request limit"
@@ -249,6 +252,8 @@ public struct AnswerPresentation: Equatable, Sendable {
         // status with a verified explanation is still shown as unverified.
         if response.status == .answered, response.explanationStatus == .verified {
             explanationBadge = .verified
+        } else if [.answered, .insufficientData].contains(response.status), response.explanationStatus == .modelGenerated {
+            explanationBadge = .generated
         } else if response.explanationStatus == .notApplicable, response.status != .unknown {
             explanationBadge = .notApplicable
         } else {

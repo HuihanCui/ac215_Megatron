@@ -2,7 +2,8 @@
 
 The model chooses tools and, at the end, structured claims. Python validates arguments, runs
 tools, builds data cards, verifies the claims against those cards and renders the explanation
-from fixed templates. The model's prose is never shown as the answer.
+from fixed templates. An opt-in final writer can replace that template with model prose
+after basic checks; it is labelled model_generated, never semantically verified.
 """
 
 import asyncio
@@ -58,6 +59,8 @@ class AssistantSettings:
     evidence_budget_bytes: int = 262_144
     max_concurrency: int = 2
     allow_today_override: bool = False
+    narrative_enabled: bool = False
+    narrative_timeout_seconds: float = 30.0
 
 
 class TodayOverrideNotAllowed(Exception):
@@ -178,6 +181,9 @@ class _RunState:
         self.channel_named = False
         self.request_spec: RequestSpec | None = None
         self.verification_attempts: list[VerificationAttempt] = []
+        self.narrative_status = "disabled"
+        self.narrative_reason = None
+        self.narrative_facts = None
 
     def finish(self, status: AskStatus, answer: str) -> None:
         if self.status is None:
@@ -195,7 +201,7 @@ class _GraphState(TypedDict):
     findings: FindingsParams | None
     verification_retry_used: bool
     repair_tools: list[str]
-    route: Literal["model", "tools", "verify", "end"]
+    route: Literal["model", "tools", "verify", "narrate", "end"]
 
 
 class Assistant:
@@ -249,7 +255,12 @@ class Assistant:
         return self._response(state)
 
     def _build_graph(
-        self, request: AskRequest, user_id: UUID, state: _RunState, deadline: _Deadline
+        self,
+        request: AskRequest,
+        user_id: UUID,
+        state: _RunState,
+        deadline: _Deadline,
+        context: str | None = None,
     ):
         """Build a request-local graph; authenticated identity stays outside model messages.
 
@@ -592,12 +603,54 @@ class Assistant:
                     "repair_tools": repair_tools,
                     "route": "model",
                 }
-            return {"route": "end"}
+            return {"route": "narrate" if accepted and self.settings.narrative_enabled else "end"}
+
+        async def narrate_node(graph: _GraphState):
+            from healthops.assistant import narrative
+
+            cards = build_cards(state.evidence)
+            language = state.request_spec.language if state.request_spec else "en"
+            state.narrative_status = "fallback"
+            if graph["model_turns"] >= self.settings.max_model_turns:
+                state.narrative_reason = "model_turn_budget"
+                return {"route": "end"}
+            try:
+                facts = narrative.packet(cards, str(state.semantics.today))
+            except ValueError:
+                state.narrative_status = "not_eligible"
+                state.narrative_reason = "unsupported_card_kind"
+                return {"route": "end"}
+            payload = narrative.messages(context or request.question, facts, language)
+            if len(json.dumps(payload)) > self.settings.model_context_budget_chars:
+                state.narrative_reason = "context_budget"
+                return {"route": "end"}
+            # One optional generation within the same semaphore, total deadline and
+            # turn budget. Failed narration keeps the already verified template answer.
+            try:
+                async with asyncio.timeout(
+                    min(self.settings.narrative_timeout_seconds, max(0, deadline.remaining - 0.1))
+                ):
+                    turn = await self.model.complete(payload, [])
+                answer, reason = narrative.validate(turn, facts)
+            except (ModelError, TimeoutError):
+                answer, reason = None, "model_unavailable_or_timeout"
+            state.narrative_reason = reason
+            if answer is not None:
+                state.answer = answer
+                for text in narrative.qualifications(cards, language):
+                    if text not in state.answer:
+                        state.answer += " " + text
+                state.explanation_status = "model_generated"
+                state.narrative_status = "generated"
+                state.narrative_facts = facts
+            return {"model_turns": graph["model_turns"] + 1, "route": "end"}
 
         builder = StateGraph(_GraphState)
         builder.add_node("model", model_node)
         builder.add_node("tools", tools_node)
         builder.add_node("verify", verify_node)
+        builder.add_node("narrate", narrate_node)
+        builder.add_edge("narrate", END)
         builder.add_edge(START, "model")
         builder.add_conditional_edges(
             "model", lambda graph: graph["route"], {"tools": "tools", "end": END}
@@ -608,7 +661,9 @@ class Assistant:
             {"model": "model", "verify": "verify", "end": END},
         )
         builder.add_conditional_edges(
-            "verify", lambda graph: graph["route"], {"model": "model", "end": END}
+            "verify",
+            lambda graph: graph["route"],
+            {"model": "model", "narrate": "narrate", "end": END},
         )
         # No checkpointer or external tracing: health evidence stays in the current request.
         return builder.compile()
@@ -621,7 +676,7 @@ class Assistant:
         deadline: _Deadline,
         context: str | None = None,
     ):
-        graph = self._build_graph(request, user_id, state, deadline)
+        graph = self._build_graph(request, user_id, state, deadline, context)
         with tracing_context(enabled=False):
             await graph.ainvoke(
                 {
@@ -667,7 +722,7 @@ class Assistant:
                 text = WARNING_TEXT["google_heart_rate_not_synced"]
                 if text not in state.answer:
                     state.answer += " " + text
-        if state.explanation_status != "verified":
+        if state.explanation_status not in {"verified", "model_generated"}:
             # A failed claim must not hide the tool's safety qualifications. Keep the
             # answer unverified; only append server-owned warnings, never model prose.
             warnings = dict.fromkeys(
@@ -680,7 +735,9 @@ class Assistant:
                 if text not in state.answer:
                     state.answer += " " + text
         diagnostic = (
-            numeric.check(state.answer, state.evidence)
+            numeric.check(
+                state.answer, [state.narrative_facts] if state.narrative_facts else state.evidence
+            )
             if status in ("answered", "insufficient_data")
             else NumericConsistency(status="not_applicable", numbers_in_answer=[], unmatched=[])
         )
@@ -701,11 +758,16 @@ class Assistant:
                 "complete"
                 if report
                 and all(item.reported for item in report)
-                and explanation_status == "verified"
+                and explanation_status in {"verified", "model_generated"}
                 else "incomplete"
             )
         )
         return AskResponse(
+            narrative_status=state.narrative_status,
+            narrative_reason=state.narrative_reason,
+            narrative_prompt_version="grounded-answer-v1"
+            if self.settings.narrative_enabled
+            else None,
             coverage=report,
             completion_status=completion,
             verification_attempts=state.verification_attempts,

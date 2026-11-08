@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     assistant_model_context_budget_chars: int = 24_000
     assistant_evidence_budget_bytes: int = 262_144
     assistant_max_concurrency: int = 2
+    assistant_narrative_enabled: bool = False
+    assistant_narrative_timeout_seconds: float = Field(default=30.0, gt=0, le=60)
     # Evaluation only: lets a request pin "today" so relative dates are reproducible.
     assistant_allow_today_override: bool = False
 

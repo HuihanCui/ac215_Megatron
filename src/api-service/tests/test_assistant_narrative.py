@@ -1,0 +1,182 @@
+"""Scripted writer tests: guarantees are protocol checks, not semantic correctness."""
+
+import asyncio
+import json
+
+import pytest
+from test_assistant import NY, USER, FakeToolbox, call
+from test_assistant_cards import daily, day
+from test_assistant_guards import data, findings, query, spec
+from test_reconcile import card as reconcile_card
+from test_reconcile import result as reconcile_result
+
+from healthops.assistant import narrative
+from healthops.assistant.cards import build_cards
+from healthops.assistant.contracts import AskRequest
+from healthops.assistant.model import ModelTurn, ScriptedChatModel
+from healthops.assistant.orchestrator import Assistant, AssistantSettings
+
+
+def facts():
+    return narrative.packet(
+        build_cards(
+            [
+                daily(
+                    "steps",
+                    "count",
+                    "cumulative",
+                    {
+                        "healthkit": [
+                            day("2026-10-01", daily_total="1000"),
+                            day("2026-10-02", daily_total="2000"),
+                        ]
+                    },
+                )
+            ]
+        ),
+        "2026-10-03",
+    )
+
+
+def draft(answer="Recorded steps increased between the two available dates.", ids=None):
+    return ModelTurn(
+        text=json.dumps(
+            {"answer": answer, "evidence_ids": ids if ids is not None else ["e1.healthkit"]}
+        )
+    )
+
+
+def test_descriptive_facts_are_computed_without_filling_missing_days():
+    summary = facts()["sources"][0]["recorded_values_summary"]
+    assert summary["mean_of_available_daily_values"] == "1500.00"
+    assert summary["first_to_last_change"] == "1000"
+    assert summary["first_date"] == "2026-10-01"
+
+
+@pytest.mark.parametrize(
+    "turn,reason",
+    [
+        (draft("You recorded 999999 steps."), "unsupported_number"),
+        (draft("On 2030-01-01 the count was 1000."), "unsupported_date"),
+        (draft(ids=["invented"]), "evidence_coverage_mismatch"),
+        (draft(ids=[]), "invalid_response_shape"),
+        (ModelTurn(text="unstructured text"), "invalid_response_shape"),
+        (ModelTurn(tool_calls=[call("daily_summary", metric="steps")]), "unexpected_tool_call"),
+        (draft("<script>run()</script>"), "unexpected_markup"),
+    ],
+)
+def test_writer_basic_checks_reject_invalid_outputs(turn, reason):
+    answer, actual = narrative.validate(turn, facts())
+    assert answer is None and actual == reason
+
+
+def test_valid_numeric_prose_passes_basic_checks_but_not_semantic_certification():
+    answer, error = narrative.validate(draft("The recorded daily mean was 1500 steps."), facts())
+    assert answer and error is None
+    # Deliberately document the limit: membership cannot prove meaning or attribution.
+    swapped = draft("The first date had 2000 steps and the second had 1000 steps.")
+    assert narrative.validate(swapped, facts())[1] is None
+
+
+def test_single_channel_estimate_is_not_given_to_the_writer():
+    packet = narrative.packet([reconcile_card(reconcile_result(gh_days=[]))], "2026-08-20")
+    item = packet["sources"][0]
+    assert not item["comparison_possible"]
+    assert "model_estimate" not in item
+    assert "deviation" not in json.dumps(item)
+
+
+def run_writer(turn, **settings):
+    model = ScriptedChatModel(
+        [ModelTurn(tool_calls=[query()]), findings("window_summary e1.healthkit"), turn]
+    )
+    assistant = Assistant(
+        model,
+        FakeToolbox({"daily_summary": data()}),
+        AssistantSettings(narrative_enabled=True, **settings),
+    )
+    response = asyncio.run(
+        assistant.ask(
+            AskRequest(question="Analyze my recorded resting heart rate.", timezone=NY),
+            USER,
+            request_spec=spec(),
+        )
+    )
+    return response, model
+
+
+def test_verified_tools_feed_one_tool_free_writer_and_new_status():
+    response, model = run_writer(draft("The available readings differ; gaps limit the comparison."))
+    assert response.explanation_status == "model_generated"
+    assert response.narrative_status == "generated"
+    assert response.completion_status == "complete"
+    assert response.claims and all(c.valid for c in response.claims)
+    assert len(model.requests) == 3 and model.requests[-1][1] == []
+    assert "Analyze my recorded" in model.requests[-1][0][1]["content"]
+
+
+def test_bad_draft_keeps_verified_template_and_explains_fallback():
+    response, _ = run_writer(draft("Your heart rate was 999999 bpm."))
+    assert response.narrative_status == "fallback"
+    assert response.narrative_reason == "unsupported_number"
+    assert response.explanation_status == "verified"
+    assert "999999" not in response.answer
+
+
+def test_writer_cannot_exceed_total_model_turn_budget():
+    response, model = run_writer(draft(), max_model_turns=2)
+    assert response.narrative_reason == "model_turn_budget"
+    assert response.explanation_status == "verified"
+    assert len(model.requests) == 2
+
+
+def test_writer_timeout_keeps_existing_verified_answer():
+    class SlowWriter(ScriptedChatModel):
+        async def complete(self, messages, tools):
+            if not tools:
+                await asyncio.sleep(1)
+            return await super().complete(messages, tools)
+
+    model = SlowWriter([ModelTurn(tool_calls=[query()]), findings("window_summary e1.healthkit")])
+    assistant = Assistant(
+        model,
+        FakeToolbox({"daily_summary": data()}),
+        AssistantSettings(
+            narrative_enabled=True,
+            narrative_timeout_seconds=0.01,
+        ),
+    )
+    response = asyncio.run(
+        assistant.ask(AskRequest(question="q", timezone=NY), USER, request_spec=spec())
+    )
+    assert response.narrative_status == "fallback"
+    assert response.narrative_reason == "model_unavailable_or_timeout"
+    assert response.explanation_status == "verified"
+
+
+def test_failed_claims_never_reach_writer():
+    from test_assistant_guards import run
+
+    response, model, _ = run(
+        [
+            ModelTurn(tool_calls=[query()]),
+            findings("window_summary invalid"),
+            findings("window_summary still_invalid"),
+        ],
+        narrative_enabled=True,
+    )
+    assert response.explanation_status == "unverified"
+    assert response.narrative_status != "generated"
+    assert len(model.requests) == 3
+
+
+def test_committed_quality_set_is_reproducible_and_explicitly_synthetic():
+    from pathlib import Path
+
+    from eval.build_answer_quality_set import cases
+
+    path = Path(__file__).parents[1] / "eval/answer_quality.synthetic.jsonl"
+    committed = [json.loads(line) for line in path.read_text().splitlines()]
+    assert committed == cases()
+    assert len({c["id"] for c in committed}) == 10
+    assert all(c["data_kind"] == "synthetic" and c["manual_rubric"] for c in committed)

@@ -873,7 +873,7 @@ def test_langgraph_routes_findings_to_a_separate_verifier():
         request, USER, _RunState(resolve(NY, date(2026, 10, 2))), _Deadline(30)
     )
     nodes = graph.get_graph().nodes
-    assert {"model", "tools", "verify", "__start__", "__end__"} == set(nodes)
+    assert {"model", "tools", "verify", "narrate", "__start__", "__end__"} == set(nodes)
     assert graph.checkpointer is None
 
 
