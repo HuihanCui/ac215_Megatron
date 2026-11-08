@@ -16,15 +16,38 @@ from healthops.assistant.model import ModelError, OllamaChatModel
 from healthops.assistant.narrative import PROMPT_VERSION, messages, packet, qualifications, validate
 
 ROOT = Path(__file__).resolve().parents[1]
+SUITES = {
+    "original": "answer_quality.synthetic.jsonl",
+    "additional": "answer_quality.additional.synthetic.jsonl",
+    "development": "writer-corpus/development.synthetic.jsonl",
+    "reserved": "writer-corpus/reserved_test.synthetic.jsonl",
+}
 
 
-async def run(base_url, suite="original"):
-    filename = {
-        "original": "answer_quality.synthetic.jsonl",
-        "additional": "answer_quality.additional.synthetic.jsonl",
-    }[suite]
+def load_cases(suite, *, include_reserved=False):
+    if suite == "reserved" and not include_reserved:
+        raise ValueError(
+            "Reserved evaluation requires --include-reserved; never use it for tuning."
+        )
+    filename = SUITES[suite]
     cases = [json.loads(line) for line in (ROOT / "eval" / filename).read_text().splitlines()]
-    assert cases and all(c["data_kind"] == "synthetic" for c in cases)
+    if not cases or any(c["data_kind"] != "synthetic" for c in cases):
+        raise ValueError("Only the committed synthetic suites are accepted")
+    expected_split = {"development": "development", "reserved": "reserved_test"}.get(suite)
+    if expected_split and any(c.get("split") != expected_split for c in cases):
+        raise ValueError("Suite contains a record from the wrong split")
+    return cases
+
+
+def writer_input(case):
+    """Allowlist input fields so labels/rubrics never become model input."""
+    cards = [Card.model_validate(c) for c in case["cards"]]
+    facts = packet(cards, case["today"])
+    return cards, facts, messages(case["question"], facts, case["language"])
+
+
+async def run(base_url, suite="original", *, include_reserved=False):
+    cases = load_cases(suite, include_reserved=include_reserved)
     model = OllamaChatModel(
         base_url,
         "qwen3:8b",
@@ -40,13 +63,12 @@ async def run(base_url, suite="original"):
     folder.mkdir(parents=True, exist_ok=False)
     results = []
     for case in cases:
-        cards = [Card.model_validate(c) for c in case["cards"]]
-        facts = packet(cards, case["today"])
+        cards, facts, payload = writer_input(case)
         started = time.monotonic()
         raw = None
         prompt_tokens = completion_tokens = None
         try:
-            turn = await model.complete(messages(case["question"], facts, case["language"]), [])
+            turn = await model.complete(payload, [])
             raw = turn.text
             prompt_tokens, completion_tokens = turn.prompt_tokens, turn.completion_tokens
             answer, reason = validate(turn, facts)
@@ -56,6 +78,7 @@ async def run(base_url, suite="original"):
             answer = " ".join([answer, *qualifications(cards, case["language"], case["today"])])
         item = {
             "id": case["id"],
+            "scenario_group": case.get("scenario_group"),
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
             "seconds": round(time.monotonic() - started, 2),
@@ -88,6 +111,11 @@ async def run(base_url, suite="original"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-url", required=True)
-    parser.add_argument("--suite", choices=["original", "additional"], default="original")
+    parser.add_argument("--suite", choices=sorted(SUITES), default="original")
+    parser.add_argument(
+        "--include-reserved",
+        action="store_true",
+        help="Explicitly evaluate the frozen reserved set; not for prompt tuning",
+    )
     args = parser.parse_args()
-    asyncio.run(run(args.model_url, args.suite))
+    asyncio.run(run(args.model_url, args.suite, include_reserved=args.include_reserved))

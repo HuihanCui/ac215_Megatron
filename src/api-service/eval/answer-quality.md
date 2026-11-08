@@ -38,3 +38,9 @@ Do not alter cases or rubrics after viewing failures to increase the reported sc
 The runner now records prompt/completion token counts when provided by the model server.
 
 Observed v2 results and remaining failures: [writer v2 retest](../../../docs/evidence/answer-writing-v2-retest.md).
+
+For reviewed-label preparation and train/test separation, see the
+[writer reference corpus](writer-corpus/README.md): nine known-failure regressions plus fifty
+new prompts split into thirty development and twenty reserved prompts. All target answers are
+unapproved assistant-authored silver references. No SFT or new model evaluation is implied by
+their creation, and labels are excluded from model input.
