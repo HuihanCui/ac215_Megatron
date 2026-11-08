@@ -13,7 +13,7 @@ All data is synthetic (`synthetic-v0.2`); ground truth is the synthesizer's own.
 | Steps | prepare on `n1-standard-8` (CPU) → train w14 → train w30, each on **`g2-standard-4` + 1 × NVIDIA L4**, one at a time → compare on `n1-standard-8` |
 | Durations | prepare 8.0 min; train w14 4.4 min (fit 202.4 s, 30 epochs); train w30 3.8 min (fit 166.5 s, 20 epochs, early stopping); compare 40 s. Whole pipeline 25.6 min |
 | Outputs | `gs://ac215-project-509705-healthops-data/pipelines/runs/20261107T231608Z/{prepared,w14,w30,comparison}/` |
-| W&B | project `healthops-m3`, group `pipeline-synthetic-v0.2-20261107T231608Z`: `transformer-w14-synthetic-v0.2` (`7331sv3j`), `transformer-w30-synthetic-v0.2` (`xumnr6fr`), `compare-transformer-w14-w30-synthetic-v0.2` |
+| W&B | project `healthops-m3`, group `pipeline-synthetic-v0.2-20261107T231608Z`, five runs: `transformer-w14-synthetic-v0.2` (`7331sv3j`) and `transformer-w30-synthetic-v0.2` (`xumnr6fr`), each training step's own `comparison-w14` / `comparison-w30` run against the baselines, and the compare step's `compare-transformer-w14-w30-synthetic-v0.2` (`oag0ep19`) |
 | Full tables | the pipeline's `comparison/COMPARISON.md`, copied to [pipeline-20261107T231608Z-COMPARISON.md](pipeline-20261107T231608Z-COMPARISON.md) |
 
 Both models were trained from the same prepared table (209,733 training windows; 5,000 users split
