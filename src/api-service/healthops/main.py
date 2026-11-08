@@ -4,7 +4,7 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
@@ -186,10 +186,21 @@ def create_app(
 
     @app.get("/v1/me", response_model=UserOut)
     def me(user: UserDep):
-        return user
+        return UserOut.model_validate(user).model_copy(update={"data_mode": settings.data_mode})
 
     @app.post("/v1/observations/batch", response_model=BatchResult)
-    def upload(batch: ObservationBatch, user: UserDep, session: SessionDep):
+    def upload(
+        batch: ObservationBatch,
+        user: UserDep,
+        session: SessionDep,
+        data_kind: Annotated[str | None, Header(alias="X-HealthOps-Data-Kind")] = None,
+    ):
+        # An accidental phone upload must fail before any database write. This declaration
+        # is an environment guard, not proof that a malicious client's payload is synthetic.
+        if settings.data_mode != "development" and data_kind != settings.data_mode:
+            raise HTTPException(403, "Upload data kind does not match this environment.")
+        if data_kind == "personal" and settings.data_mode != "personal":
+            raise HTTPException(403, "Personal uploads require a personal environment.")
         try:
             return ingest_batch(session, user.id, batch.observations)
         except SourceConflict as exc:

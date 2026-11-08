@@ -1,7 +1,7 @@
 # HealthOps Uploader (iOS adapter)
 
 A SwiftUI app that reads HealthKit samples on the phone, asks for explicit upload consent, and
-uploads canonical observations to the local HealthOps API with replay-safe incremental sync.
+uploads canonical observations to the configured HealthOps API with replay-safe incremental sync.
 It replaces the display-string prototype outside this repository; nothing was copied from it.
 
 Status: **upload and Ask paths exercised on a physical iPhone 15 against the cloud development
@@ -10,6 +10,9 @@ the owner's own HealthKit history (seven metrics, 14 days) into a dedicated acco
 values are in this repository. Fitbit data arrives through the server-side Google Health
 connector (Setup step 5), not through the phone. Do not
 describe this as a live wearable integration.
+
+The new separate Cloud Run personal pilot requires its own acceptance run; the historical device
+result above does not validate this new deployment. See the [personal pilot guide](../../../docs/personal-phone-pilot.md).
 
 ## Layout
 
@@ -25,6 +28,15 @@ describe this as a live wearable integration.
 | `project.yml`, `HealthOpsUploader.xcodeproj` | XcodeGen spec and the generated project (committed so XcodeGen is optional). |
 
 ## Sync rules implemented
+
+- A physical phone requires HTTPS and `data_mode=personal` from authenticated `/v1/me`.
+  Simulator uploads require development or synthetic mode. Unknown modes block uploads.
+- Tokens are bound to the server URL in the device-only Keychain. After updating from an
+  unscoped-token build, save the account token again. The initial upload selection is steps
+  from yesterday; users review consent and explicitly start sync before any upload.
+- Each upload declares its data kind. Non-development servers reject mismatches or a missing
+  declaration before writing observations. This guards accidental environment mixing; it is
+  not proof of payload provenance.
 
 - A page (at most 200 samples, one request) is read with `HKAnchoredObjectQuery`, mapped,
   encoded deterministically and **persisted as pending together with its candidate anchor**

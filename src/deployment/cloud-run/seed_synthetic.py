@@ -74,6 +74,7 @@ def upload(report, spool, output, api_url):
                 headers={
                     "X-Serverless-Authorization": f"Bearer {identity}",
                     "Authorization": f"Bearer {tokens[uid]}",
+                    "X-HealthOps-Data-Kind": "synthetic",
                 },
                 json={"observations": pending[uid]},
             )

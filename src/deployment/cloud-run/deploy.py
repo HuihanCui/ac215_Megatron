@@ -40,6 +40,7 @@ def command(config):
         raise ValueError("This deployment expects a private VPC model endpoint")
     env = {
         "HEALTHOPS_ENVIRONMENT": "cloud-dev",
+        "HEALTHOPS_DATA_MODE": "synthetic",
         "HEALTHOPS_ASSISTANT_MODEL_BASE_URL": config["model_url"],
         "HEALTHOPS_ASSISTANT_MODEL_BACKEND": "ollama",
         "HEALTHOPS_ASSISTANT_MODEL_NAME": "qwen3:8b",

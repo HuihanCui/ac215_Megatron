@@ -103,6 +103,7 @@ def test_upload_batches_by_account_and_preserves_two_auth_layers(tmp_path, monke
     assert all(
         c[1]["X-Serverless-Authorization"] == "Bearer fixture-identity" for c in calls
     )
+    assert all(c[1]["X-HealthOps-Data-Kind"] == "synthetic" for c in calls)
     assert all("user_id" not in row for c in calls for row in c[2])
 
 

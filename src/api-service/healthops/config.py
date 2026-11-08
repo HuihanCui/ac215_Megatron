@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     # "local": loopback development. "cloud-dev": one single-tester GPU VM behind HTTPS with
     # development bearer tokens, synthetic data only; not a multi-tenant or production setting.
     environment: str = "local"
+    # Declared by deployment, never inferred from account names or uploaded values.
+    data_mode: Literal["development", "synthetic", "personal"] = "development"
     # Per-user cap on assistant questions (sliding minute). GPU inference is never anonymous
     # and never unlimited: authentication happens before the limiter and the model.
     assistant_rate_limit_per_minute: int = 10
