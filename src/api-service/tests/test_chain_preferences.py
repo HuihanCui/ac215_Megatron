@@ -76,7 +76,10 @@ def test_multimetric_candidate_requires_all_expected_tool_results():
         candidate(trace, review)
 
 
-@pytest.mark.parametrize("field,value", [("split", "reserved"), ("data_kind", "personal")])
+@pytest.mark.parametrize(
+    "field,value",
+    [("split", "reserved"), ("split", "heldout_test"), ("data_kind", "personal")],
+)
 def test_non_development_or_personal_traces_cannot_be_candidates(field, value):
     trace, review = fixture()
     trace["case"][field] = value

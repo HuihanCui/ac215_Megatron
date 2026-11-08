@@ -12,7 +12,10 @@ applies saved feedback to 23 production-input candidates and retains 13 initiall
 candidates separately. The returned review has 29 wording approvals; seven supplied replacements
 have now been applied and synchronized with local draft outputs, pending confirmation. Five
 arithmetic-answer pairs still conflict with the captured writer's no-new-statistics instruction.
-No approved training export, frozen writer validation set or independent writer test set exists yet.
+No approved training export exists yet. A [new-account 20-scenario test](../writer-holdout-v1/README.md)
+is now frozen at the question/rubric level but has not run or captured writer evidence. A local
+24-train/7-development-validation proposal groups related cases; it is not an independent
+validation benchmark. The five blocked candidates remain excluded.
 
 These are **assistant-authored silver references, not gold ground truth**. Every record is
 synthetic, has `review_status=pending_human_review`, and has `training_eligible=false`.

@@ -122,19 +122,21 @@ def expected_results_present(evidence, gold):
     )
 
 
-def load_accounts(folder, factory):
+def load_accounts(folder, factory, *, required_accounts=None, allow_edge=True):
+    required_accounts = set(ACCOUNTS if required_accounts is None else required_accounts)
     report = json.loads((folder / "report.json").read_text())
     manifest = ROOT.parents[1] / "data/manifests/synthetic-v0.2.yaml"
     if (
         report["status"] != "completed"
         or report["version"] != "synthetic-v0.2"
         or report["manifest_sha256"] != digest(manifest)
-        or {u["user_id"] for u in report["users"]} != set(ACCOUNTS)
+        or {u["user_id"] for u in report["users"]} != required_accounts
+        or len(report["users"]) != len(required_accounts)
     ):
-        raise ValueError("Manifest-verified three-account v0.2 import required")
+        raise ValueError("Manifest-verified exact-account v0.2 import required")
     accounts = {}
     with factory() as session:
-        allowed = {EDGE_ID}
+        allowed = {EDGE_ID} if allow_edge else set()
         for user in report["users"]:
             uid = uuid5(
                 NAMESPACE, f"{report['version']}:{report['manifest_sha256']}:{user['user_id']}"
@@ -162,6 +164,22 @@ def load_accounts(folder, factory):
 
 async def run(args):
     guard_database(args.database_url)
+    holdout = getattr(args, "holdout", False)
+    required_accounts = ACCOUNTS
+    if holdout:
+        from eval.writer_holdout_cases import ACCOUNTS as holdout_accounts
+        from eval.writer_holdout_cases import frozen_cases as holdout_cases
+
+        if args.limit:
+            raise ValueError("Run the frozen holdout as a whole; use development for smoke tests")
+        required_accounts = holdout_accounts
+        rows = holdout_cases()
+    elif args.multimetric:
+        from eval.writer_multimetric_cases import cases as multimetric_cases
+
+        rows = multimetric_cases()
+    else:
+        rows = edge_diagnostics() if args.edge_diagnostics else cases()
     output = args.output.resolve()
     if not output.is_relative_to((ROOT / ".local/eval").resolve()):
         raise ValueError("Raw traces must stay under api-service/.local/eval")
@@ -186,26 +204,23 @@ async def run(args):
     )
     app = create_app(settings)
     factory = app.state.session_factory
-    report, accounts = load_accounts(args.import_dir, factory)
-    with factory() as session:
-        user = session.get(User, EDGE_ID)
-        if user and user.display_name != EDGE_ACCOUNT:
-            raise ValueError("Edge-account collision")
-        if user is None:
-            session.add(User(id=EDGE_ID, display_name=EDGE_ACCOUNT))
-            session.commit()
-        issue_token(session, EDGE_ID, output / "edge-credential.json")
-    accounts[EDGE_ACCOUNT] = json.loads((output / "edge-credential.json").read_text())
+    report, accounts = load_accounts(
+        args.import_dir, factory, required_accounts=required_accounts, allow_edge=not holdout
+    )
+    if not holdout:
+        with factory() as session:
+            user = session.get(User, EDGE_ID)
+            if user and user.display_name != EDGE_ACCOUNT:
+                raise ValueError("Edge-account collision")
+            if user is None:
+                session.add(User(id=EDGE_ID, display_name=EDGE_ACCOUNT))
+                session.commit()
+            issue_token(session, EDGE_ID, output / "edge-credential.json")
+        accounts[EDGE_ACCOUNT] = json.loads((output / "edge-credential.json").read_text())
     core = app.state.assistant
     await core.model.describe()
     recorder = CaptureModel(core.model)
     core.model = recorder
-    if args.multimetric:
-        from eval.writer_multimetric_cases import cases as multimetric_cases
-
-        rows = multimetric_cases()
-    else:
-        rows = edge_diagnostics() if args.edge_diagnostics else cases()
     if args.limit:
         rows = rows[: args.limit]
     write(output / "cases.json", rows)
@@ -213,7 +228,9 @@ async def run(args):
         "status": "running",
         "execution": "authenticated_ASGI_API_real_PostgreSQL_and_models",
         "suite": (
-            "development_multimetric_18"
+            "heldout_new_accounts_20"
+            if holdout
+            else "development_multimetric_18"
             if args.multimetric
             else "supplemental_explicit_edge_probes"
             if args.edge_diagnostics
@@ -250,18 +267,21 @@ async def run(args):
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://synthetic.test"
     ) as client:
-        headers = {
-            "Authorization": "Bearer " + accounts[EDGE_ACCOUNT]["token"],
-            "X-HealthOps-Data-Kind": "synthetic",
-        }
-        upload = await client.post(
-            "/v1/observations/batch", headers=headers, json={"observations": edge_observations()}
-        )
-        upload.raise_for_status()
-        write(
-            output / "edge-upload.json",
-            {"response": upload.json(), "observations": edge_observations()},
-        )
+        if not holdout:
+            headers = {
+                "Authorization": "Bearer " + accounts[EDGE_ACCOUNT]["token"],
+                "X-HealthOps-Data-Kind": "synthetic",
+            }
+            upload = await client.post(
+                "/v1/observations/batch",
+                headers=headers,
+                json={"observations": edge_observations()},
+            )
+            upload.raise_for_status()
+            write(
+                output / "edge-upload.json",
+                {"response": upload.json(), "observations": edge_observations()},
+            )
         for case in rows:
             credential = accounts[case["source_user_id"]]
             queries = case.get("expected_queries") or [
@@ -362,6 +382,7 @@ if __name__ == "__main__":
     suites = parser.add_mutually_exclusive_group()
     suites.add_argument("--edge-diagnostics", action="store_true")
     suites.add_argument("--multimetric", action="store_true")
+    suites.add_argument("--holdout", action="store_true", help="Frozen 20 new-account test cases")
     parser.add_argument(
         "--output",
         type=Path,
