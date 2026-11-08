@@ -19,7 +19,7 @@ from healthops.tools.local_days import MAX_SUMMARY_DAYS, LocalDayWindow
 from scripts.eval_answer_quality import load_cases
 
 
-def replay_daily(case):
+def daily_observations(case):
     """Construct one possible record history, not the original history of a cohort."""
     cards = [Card.model_validate(c) for c in case["cards"]]
     if not cards or any(c.kind != "daily_table" for c in cards):
@@ -90,7 +90,12 @@ def replay_daily(case):
                         aggregation=aggregation,
                     )
                 )
-    result = summarize_days(observations, Metric(first.metric), window)
+    return observations, Metric(first.metric), window
+
+
+def replay_daily(case):
+    observations, metric, window = daily_observations(case)
+    result = summarize_days(observations, metric, window)
     evidence = [{"tool": "daily_summary", "result": result.model_dump(mode="json")}]
     return build_cards(evidence)
 

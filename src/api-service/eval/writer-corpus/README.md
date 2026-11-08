@@ -1,5 +1,12 @@
 # Writing references and evaluation splits
 
+**Status update, 2026-11-08:** the user authorized a
+[79-question SQL-grounded replay and preference review](../../../../docs/evidence/writer-corpus-replay-20261108.md).
+The twenty formerly reserved questions were opened and used for candidate screening.
+They are no longer an independent holdout. The JSONL files and manifest remain frozen as
+historical artifacts; their `reserved_test` labels describe the original split, not current
+eligibility. Use a new unseen evaluation for future training/model-selection claims.
+
 These are **assistant-authored silver references, not gold ground truth**. Every record is
 synthetic, has `review_status=pending_human_review`, and has `training_eligible=false`.
 No model evaluation or training was performed when this corpus was created.
@@ -14,9 +21,10 @@ training. Human review of prose does not certify the upstream evidence.
 | --- | ---: | --- |
 | [known_failures.synthetic.jsonl](known_failures.synthetic.jsonl) | 9 | Eight writing candidates and one checker-only regression from observed v2 failures/partial answers. Previously inspected, never independent test data. |
 | [development.synthetic.jsonl](development.synthetic.jsonl) | 50 | Development evaluation and possible future training-candidate mining after review. |
-| [reserved_test.synthetic.jsonl](reserved_test.synthetic.jsonl) | 20 | Reserved final evaluation; never export into training or use for prompt/threshold selection. |
+| [reserved_test.synthetic.jsonl](reserved_test.synthetic.jsonl) | 20 | Former reserved evaluation, now exposed for review. No longer eligible as an independent final test. |
 
-The 70 prompts represent **35 scenario groups**, with two paraphrases per group. Development
+The original split design below is retained for provenance. The 70 prompts represent
+**35 scenario groups**, with two paraphrases per group. Development
 has 25 groups and reserved evaluation has 10. Group IDs, synthetic cohorts, dates and question
 strings do not cross the split. All ten failure families appear on both sides, but templates
 and label authorship are shared. This is a reserved development-project test set, not an

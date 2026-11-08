@@ -1,5 +1,9 @@
 # Production-derived synthetic writer evaluation
 
+Later follow-up: the user authorized opening and reviewing the historical 79-question corpus.
+See the [SQL-grounded writer replay](writer-corpus-replay-20261108.md) for that separate run
+and retirement of the twenty legacy holdout questions. Counts below describe this earlier run.
+
 ## Outcome
 
 The new development run uses persisted synthetic records, the authenticated API, real tools,
