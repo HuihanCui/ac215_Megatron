@@ -95,3 +95,23 @@ unpinned secret versions and invalid callback origins, and preserves the databas
 
 Google connection/mapping regression: 12 passed with fake Google and the isolated local test DB,
 covering encrypted token storage, one-time state, denied/unlinked accounts and mapping/sync behavior.
+
+## Source-coverage follow-up
+
+The owner confirmed Google authorization on the phone. A subsequent read-only check confirmed
+`configured=true`, `connected=true` and imported Google metric availability. Only source/metric
+presence was inspected; no personal measurement values are included in this evidence.
+
+The connector imports daily resting heart rate but not high-frequency heart-rate samples.
+The assistant now explicitly explains this boundary on `heart_rate` summary/comparison answers
+and evidence cards when Google Health or All channels is selected. It never substitutes
+`resting_heart_rate`, drops existing stored records, or claims the upstream Fitbit account has
+no heart-rate data. The notice survives failed claim verification without upgrading that result.
+
+Local verification: 293 assistant, source-boundary, Google connector, tool, knowledge, schema,
+evaluation-contract and iOS-contract tests passed; database tests used only `healthops_test`.
+The initial sandboxed attempt could not access the local database/Swift caches; the rerun with
+those permissions passed. The pre-existing local tool test remained outside this change.
+The focused 58-test run includes the two-source completeness/repair regression. These are scripted
+model/control-flow tests, not a new real-model accuracy evaluation. Full Docker and data/training
+service suites were not rerun. Cloud rollout verification is recorded separately when complete.

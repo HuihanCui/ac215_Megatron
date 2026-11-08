@@ -18,7 +18,7 @@ from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 
 from healthops.assistant import numeric
-from healthops.assistant.cards import build_cards
+from healthops.assistant.cards import WARNING_TEXT, build_cards
 from healthops.assistant.claims import FALLBACK_EXPLANATION, FindingsParams, render_explanation
 from healthops.assistant.contracts import (
     AskRequest,
@@ -660,6 +660,13 @@ class Assistant:
             "insufficient_data" if state.usable_data and not any(state.usable_data) else "answered"
         )
         cards = build_cards(state.evidence)
+        # Connector limitations are server-owned facts, independent of the model's
+        # selected claims. Show them even when the model omits them or verification fails.
+        for card in cards:
+            if "google_heart_rate_not_synced" in card.warnings:
+                text = WARNING_TEXT["google_heart_rate_not_synced"]
+                if text not in state.answer:
+                    state.answer += " " + text
         if state.explanation_status != "verified":
             # A failed claim must not hide the tool's safety qualifications. Keep the
             # answer unverified; only append server-owned warnings, never model prose.

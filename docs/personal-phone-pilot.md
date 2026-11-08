@@ -124,3 +124,17 @@ state binds it to the authenticated HealthOps user. The server exchanges the cod
 refresh token. The phone receives only a completion status. Sync remains an explicit action and
 stores only supported Fitbit-origin records under that same personal account; Apple Health copies
 returned by Google are skipped to avoid importing the same channel twice.
+
+### Heart-rate source coverage
+
+All channels searches records stored in HealthOps for the requested metric; it does not fetch
+every metric from upstream apps during a question. The Google connector imports steps, daily
+resting heart rate, RMSSD HRV and sleep, but currently omits high-frequency heart-rate samples.
+`heart_rate` and `resting_heart_rate` are different metrics and are never substituted for each other.
+
+For `heart_rate` summaries/comparisons with All channels or Google Health selected, the assistant
+adds a source limitation to the answer and evidence cards, including when claim verification fails.
+This is a connector capability notice, not a claim that the user's Fitbit has no readings.
+Explicit Apple Health queries do not receive that Google notice. Existing stored Google heart-rate
+records, if any, remain queryable; the notice does not filter them out. Ask for `resting_heart_rate`
+to inspect the daily resting-heart-rate records imported by the Google connector.

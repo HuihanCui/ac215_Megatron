@@ -24,6 +24,10 @@ STATISTIC_LABELS = {
 }
 
 WARNING_TEXT = {
+    "google_heart_rate_not_synced": "Source limitation: the Google Health connector does not "
+    "import heart_rate samples from Fitbit. This answer covers records already stored in "
+    "HealthOps, not all heart-rate data in Fitbit. You can ask about resting_heart_rate "
+    "separately; resting heart rate is a different metric and is not substituted here.",
     "sparse_window": "Fewer than half of the days in this window have data.",
     "no_records_in_window": "No records in this window. This says nothing about activity, "
     "device wear or authorization.",
@@ -178,6 +182,7 @@ def build_cards(evidence: list[dict[str, Any]]) -> list[Card]:
             continue
         evidence_id = f"e{index + 1}"
         tool = item["tool"]
+        first_card = len(cards)
         if tool == "reconcile_devices":
             cards.append(_reconcile_card(evidence_id, result))
         elif tool == "daily_summary":
@@ -188,6 +193,18 @@ def build_cards(evidence: list[dict[str, Any]]) -> list[Card]:
             cards.append(_availability_card(evidence_id, result))
         elif tool == "lookup_reference":
             cards.extend(_reference_cards(evidence_id, result))
+        # All channels means all stored sources, not every metric in each upstream app.
+        # Explain the connector boundary without inventing a missing Fitbit measurement
+        # or substituting its daily resting heart rate for ordinary heart-rate samples.
+        if (
+            tool in {"daily_summary", "period_comparison"}
+            and result.get("metric") == "heart_rate"
+            and item.get("arguments", {}).get("provider") in (None, "google_health")
+        ):
+            code = "google_heart_rate_not_synced"
+            for card in cards[first_card:]:
+                card.warnings.append(code)
+                card.warning_text.append(WARNING_TEXT[code])
     return cards
 
 
