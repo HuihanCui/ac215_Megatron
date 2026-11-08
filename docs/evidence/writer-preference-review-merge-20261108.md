@@ -68,3 +68,19 @@ Existing application regression suites remain useful but do not replace this wri
 
 After review, eligible pairs can seed a small preference-training experiment. Their count and
 approval do not establish that DPO or SFT will improve held-out performance.
+
+## Follow-up: applying saved final revisions
+
+The returned workbook contains 29 wording approvals and seven requested replacement answers.
+The seven replacements were checked against captured evidence and applied verbatim to the
+chosen-answer column; the other 29 answers remain unchanged. Saved decisions and comments
+remain intact, with a separate status explaining which replacements have been applied.
+The revised workbook's exact-output chunks and local draft JSONL now match all 36 current
+chosen answers. Replacement application is not recorded as a new human approval.
+
+The follow-up verified 4,044 exported cells, reconstructed 144 exact strings, and checked
+preservation of table ranges, row/column sizing, panes, validations, conditional rules and
+formulas. The incoming workbook is unchanged. All seven replacement completions pass the
+existing basic writer validator. The five arithmetic-contract holds remain unresolved, and
+all draft training-eligibility flags remain false. No model inference, application change,
+training run or independent validation/test creation occurred in this follow-up.

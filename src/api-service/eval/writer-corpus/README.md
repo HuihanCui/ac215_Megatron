@@ -8,10 +8,11 @@ historical artifacts; their `reserved_test` labels describe the original split, 
 eligibility. Use a new unseen evaluation for future training/model-selection claims.
 
 The [merged human-review update](../../../../docs/evidence/writer-preference-review-merge-20261108.md)
-applies saved feedback to 23 production-input candidates and retains 13 additional unreviewed
-candidates separately. Revised answers await final confirmation; five arithmetic-answer pairs
-also conflict with the captured writer's no-new-statistics instruction. No approved training
-export, frozen writer validation set or independent writer test set exists yet.
+applies saved feedback to 23 production-input candidates and retains 13 initially unreviewed
+candidates separately. The returned review has 29 wording approvals; seven supplied replacements
+have now been applied and synchronized with local draft outputs, pending confirmation. Five
+arithmetic-answer pairs still conflict with the captured writer's no-new-statistics instruction.
+No approved training export, frozen writer validation set or independent writer test set exists yet.
 
 These are **assistant-authored silver references, not gold ground truth**. Every record is
 synthetic, has `review_status=pending_human_review`, and has `training_eligible=false`.
