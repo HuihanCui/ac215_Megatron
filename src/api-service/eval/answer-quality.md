@@ -9,6 +9,8 @@ From `src/api-service`:
 ```bash
 PYTHONPATH=. uv run python eval/build_answer_quality_set.py
 PYTHONPATH=. uv run python scripts/eval_answer_quality.py --model-url http://127.0.0.1:11434
+PYTHONPATH=. uv run python eval/build_answer_quality_additional.py
+PYTHONPATH=. uv run python scripts/eval_answer_quality.py --model-url http://127.0.0.1:11434 --suite additional
 ```
 
 Use an already authorized model endpoint. Raw output stays under `.local/eval/answer-quality-*`.
@@ -27,3 +29,12 @@ Report protocol acceptance, human-reviewed quality and fallback rate separately.
 can still return a valid deterministic answer. An accepted writer can still swap source attribution
 or make an unsupported interpretation: regression tests explicitly demonstrate this limitation.
 Do not present a higher tool-call success rate as proof of narrative quality, or vice versa.
+
+The additional suite has twelve invented cases, frozen before the first v2 run: reversed tie,
+asymmetric device distances, single/no readings, Chinese partial-day interpretation, historical
+decline, localized dates, mixed statistical bases, sparse constant readings, and reversed warning
+ownership. It was authored by the implementer and is not an independent held-out benchmark.
+Do not alter cases or rubrics after viewing failures to increase the reported score.
+The runner now records prompt/completion token counts when provided by the model server.
+
+Observed v2 results and remaining failures: [writer v2 retest](../../../docs/evidence/answer-writing-v2-retest.md).

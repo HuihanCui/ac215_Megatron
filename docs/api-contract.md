@@ -377,7 +377,10 @@ statistical bases are not averaged together. Single-channel experimental quantil
 card and are excluded from the writer input, because they cannot answer a device comparison.
 
 The writer's JSON must cite every supplied evidence ID. Basic checks reject unknown/missing IDs,
-new numerical values, unsupported ISO dates, tool calls and markup. These checks do **not** prove
+unsupported numerical values, unsupported recognized dates, tool calls and markup. ISO dates,
+Arabic-digit Chinese calendar dates, and English month-name dates are validated against the
+fact packet before removal from numerical checks; ambiguous yearless dates are rejected.
+This is not a parser for all possible calendar expressions. These checks do **not** prove
 correct attribution, direction, causality, medical safety, or that the user's question was answered.
 Accepted prose is `answer` with `explanation_status=model_generated`, never `verified`.
 `claims` still contains the separately verified structured findings. `completion_status=complete`
@@ -387,6 +390,15 @@ and `narrative_prompt_version` support diagnostics. Generation uses the same mod
 context, concurrency and total-time budgets, plus a separate maximum 30-second writer timeout
 by default. Failure preserves the verified template and records the fallback reason.
 This experimental stage does not relax Router refusals or permit new tool/database actions.
+
+Writer prompt `grounded-answer-v2` receives Python-computed absolute distances and tied/closest
+channels for reconciliation, rather than the potentially confusing `attribution` field (which
+means farther from the estimate). These calculations do not establish device accuracy or prove
+the prose reproduces them faithfully. Daily summaries include signed change, magnitude and
+direction, allowing phrases such as "decreased by 1200" without accepting arbitrary sign flips.
+For a daily-table window containing today, the server appends an incomplete-day qualification
+even if the model omits it. It can repeat the model's qualification and cannot repair a
+contradictory sentence. The feature remains disabled by default pending semantic quality work.
 
 **Scope and coverage.** Routed requests enforce the confirmed metrics, tool family, exact
 windows and source context before any data query. `coverage` reports query/result/answer state

@@ -18,11 +18,12 @@ from healthops.assistant.narrative import PROMPT_VERSION, messages, packet, qual
 ROOT = Path(__file__).resolve().parents[1]
 
 
-async def run(base_url):
-    cases = [
-        json.loads(line)
-        for line in (ROOT / "eval/answer_quality.synthetic.jsonl").read_text().splitlines()
-    ]
+async def run(base_url, suite="original"):
+    filename = {
+        "original": "answer_quality.synthetic.jsonl",
+        "additional": "answer_quality.additional.synthetic.jsonl",
+    }[suite]
+    cases = [json.loads(line) for line in (ROOT / "eval" / filename).read_text().splitlines()]
     assert cases and all(c["data_kind"] == "synthetic" for c in cases)
     model = OllamaChatModel(
         base_url,
@@ -43,16 +44,20 @@ async def run(base_url):
         facts = packet(cards, case["today"])
         started = time.monotonic()
         raw = None
+        prompt_tokens = completion_tokens = None
         try:
             turn = await model.complete(messages(case["question"], facts, case["language"]), [])
             raw = turn.text
+            prompt_tokens, completion_tokens = turn.prompt_tokens, turn.completion_tokens
             answer, reason = validate(turn, facts)
         except ModelError as exc:
             answer, reason = None, type(exc).__name__
         if answer:
-            answer += " " + " ".join(qualifications(cards, case["language"]))
+            answer = " ".join([answer, *qualifications(cards, case["language"], case["today"])])
         item = {
             "id": case["id"],
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
             "seconds": round(time.monotonic() - started, 2),
             "basic_checks_passed": answer is not None,
             "reason": reason,
@@ -70,6 +75,7 @@ async def run(base_url):
             json.dumps(
                 {
                     "model": model.info.model_dump(),
+                    "suite": suite,
                     "scope": "writer_only_not_router_or_tool_calling",
                     "results": results,
                 },
@@ -82,5 +88,6 @@ async def run(base_url):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-url", required=True)
+    parser.add_argument("--suite", choices=["original", "additional"], default="original")
     args = parser.parse_args()
-    asyncio.run(run(args.model_url))
+    asyncio.run(run(args.model_url, args.suite))

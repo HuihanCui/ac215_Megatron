@@ -180,3 +180,122 @@ def test_committed_quality_set_is_reproducible_and_explicitly_synthetic():
     assert committed == cases()
     assert len({c["id"] for c in committed}) == 10
     assert all(c["data_kind"] == "synthetic" and c["manual_rubric"] for c in committed)
+
+
+@pytest.mark.parametrize(
+    "apple,google,expected,tie",
+    [
+        ("4100", "5900", ["google_health", "healthkit"], True),
+        ("4700", "6400", ["healthkit"], False),
+        ("3600", "5100", ["google_health"], False),
+    ],
+)
+def test_comparison_distance_is_computed_not_inferred_from_attribution(
+    apple, google, expected, tie
+):
+    from eval.build_answer_quality_additional import comparison
+
+    card = comparison(apple, google, "5000")
+    card.reconciliation["attribution"] = "misleading_field_is_not_forwarded"
+    item = narrative.packet([card], "2026-08-10")["sources"][0]
+    assert "attribution" not in item["model_estimate"]
+    assert item["comparison_to_estimate"]["closest_channels"] == expected
+    assert item["comparison_to_estimate"]["tie"] == tie
+
+
+def test_unsigned_decrease_is_supported_without_allowing_arbitrary_sign_changes():
+    from eval.build_answer_quality_set import daily
+
+    card = daily("healthkit", [4300, 2700, 1900])
+    evidence = narrative.packet([card], "2026-08-10")
+    summary = evidence["sources"][0]["recorded_values_summary"]
+    assert summary["first_to_last_change"] == "-2400"
+    assert summary["absolute_change"] == "2400"
+    assert summary["change_direction"] == "decrease"
+    assert narrative.validate(draft("Recorded steps decreased by 2400."), evidence)[1] is None
+    assert narrative.validate(draft("The reading was -4300."), evidence)[1] == "unsupported_number"
+
+
+@pytest.mark.parametrize(
+    "text,accepted",
+    [
+        ("\u572810\u67081\u65e5\u8bb0\u5f55\u4e861000\u6b65\u3002", True),
+        ("2026\u5e7410\u67082\u65e5\u8bb0\u5f55\u4e862000\u6b65\u3002", True),
+        ("October 1, 2026 had 1000 steps.", True),
+        ("2 October 2026 had 2000 steps.", True),
+        ("\u572810\u67089\u65e5\u8bb0\u5f55\u4e861000\u6b65\u3002", False),
+        ("2025\u5e7410\u67081\u65e5\u8bb0\u5f55\u4e861000\u6b65\u3002", False),
+        ("October 9, 2026 had 1000 steps.", False),
+        ("2026-02-30 had 1000 steps.", False),
+    ],
+)
+def test_calendar_text_is_validated_before_removing_it_from_numeric_check(text, accepted):
+    from healthops.assistant.narrative_checks import numeric_diagnostic
+
+    _, error = narrative.validate(draft(text), facts())
+    assert error == (None if accepted else "unsupported_date")
+    if accepted:
+        assert not numeric_diagnostic(text, facts()).unmatched
+
+
+def test_chinese_adjacent_invented_measurement_is_not_hidden_by_word_boundary():
+    assert (
+        narrative.validate(draft("\u8bb0\u5f55\u4e86999999\u6b65\u3002"), facts())[1]
+        == "unsupported_number"
+    )
+
+
+def test_yearless_date_with_two_possible_years_is_rejected():
+    evidence = facts()
+    evidence["other_date"] = "2025-10-01"
+    assert narrative.validate(draft("October 1 had 1000 steps."), evidence)[1] == "unsupported_date"
+
+
+def test_current_day_qualification_is_server_owned_and_historical_window_is_not_today():
+    from eval.build_answer_quality_set import daily
+
+    cards = [daily("healthkit", [2000, 3000, 100])]
+    assert any("incomplete" in s for s in narrative.qualifications(cards, "en", "2026-08-03"))
+    assert narrative.qualifications(cards, "en", "2026-08-04") == []
+    assert any(
+        "\u5c1a\u672a\u5b8c\u6574" in s for s in narrative.qualifications(cards, "zh", "2026-08-03")
+    )
+
+
+def test_graph_adds_today_qualification_even_when_writer_omits_it():
+    model = ScriptedChatModel(
+        [
+            ModelTurn(tool_calls=[query()]),
+            findings("window_summary e1.healthkit"),
+            draft("The available readings vary."),
+        ]
+    )
+    assistant = Assistant(
+        model,
+        FakeToolbox({"daily_summary": data()}),
+        AssistantSettings(narrative_enabled=True, allow_today_override=True),
+    )
+    response = asyncio.run(
+        assistant.ask(
+            AskRequest(question="Summarize these readings.", timezone=NY, today="2026-09-27"),
+            USER,
+            request_spec=spec(),
+        )
+    )
+    assert response.explanation_status == "model_generated"
+    assert "Today's recording may still be incomplete" in response.answer
+    assert response.narrative_prompt_version == "grounded-answer-v2"
+
+
+def test_additional_quality_set_is_reproducible_and_disjoint():
+    from pathlib import Path
+
+    from eval.build_answer_quality_additional import cases as additional
+    from eval.build_answer_quality_set import cases as original
+
+    path = Path(__file__).parents[1] / "eval/answer_quality.additional.synthetic.jsonl"
+    committed = [json.loads(line) for line in path.read_text().splitlines()]
+    assert committed == additional()
+    assert len({c["id"] for c in committed}) == 12
+    assert not {c["id"] for c in committed} & {c["id"] for c in original()}
+    assert all(c["data_kind"] == "synthetic" and c["manual_rubric"] for c in committed)

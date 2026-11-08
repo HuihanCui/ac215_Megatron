@@ -637,7 +637,7 @@ class Assistant:
             state.narrative_reason = reason
             if answer is not None:
                 state.answer = answer
-                for text in narrative.qualifications(cards, language):
+                for text in narrative.qualifications(cards, language, str(state.semantics.today)):
                     if text not in state.answer:
                         state.answer += " " + text
                 state.explanation_status = "model_generated"
@@ -734,9 +734,14 @@ class Assistant:
             for text in warnings:
                 if text not in state.answer:
                     state.answer += " " + text
+        from healthops.assistant.narrative import PROMPT_VERSION
+        from healthops.assistant.narrative_checks import numeric_diagnostic
+
         diagnostic = (
-            numeric.check(
-                state.answer, [state.narrative_facts] if state.narrative_facts else state.evidence
+            (
+                numeric_diagnostic(state.answer, state.narrative_facts)
+                if state.narrative_facts
+                else numeric.check(state.answer, state.evidence)
             )
             if status in ("answered", "insufficient_data")
             else NumericConsistency(status="not_applicable", numbers_in_answer=[], unmatched=[])
@@ -765,9 +770,7 @@ class Assistant:
         return AskResponse(
             narrative_status=state.narrative_status,
             narrative_reason=state.narrative_reason,
-            narrative_prompt_version="grounded-answer-v1"
-            if self.settings.narrative_enabled
-            else None,
+            narrative_prompt_version=PROMPT_VERSION if self.settings.narrative_enabled else None,
             coverage=report,
             completion_status=completion,
             verification_attempts=state.verification_attempts,
