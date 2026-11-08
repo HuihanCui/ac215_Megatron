@@ -24,7 +24,9 @@ pipeline captures are of the run of record `20261107T231608Z` (Toronto, GPU).
 | `wandb-training-run.png` | W&B run `transformer-w14-synthetic-v0.2` (`7331sv3j`): config (window 14), training curves, test metrics; the System tab shows the NVIDIA L4 and its utilisation | 2026-11-07 |
 | `wandb-run-group.png` | W&B project `healthops-m3` filtered by group `pipeline-synthetic-v0.2-20261107T231608Z`: the two training runs and the comparison run | 2026-11-07 |
 | `vertex-pipeline-run.png` | Vertex AI Pipelines run `healthops-reconciliation-training-20261107t231608z`: prepare → train w14 → train w30 → compare, all succeeded | 2026-11-07 |
-| `vertex-training-job-gpu.png` | Custom job `train-transformer-w14-20261107T231608Z`: machine `g2-standard-4`, accelerator NVIDIA L4 × 1, the `74f8f6e-cu132` image, and its logs | 2026-11-07 |
+| `vertex-training-job-gpu.png` | Custom job `train-transformer-w14-20261107T231608Z`: machine `g2-standard-4`, accelerator NVIDIA_L4 × 1, the `74f8f6e-cu132` image and the job arguments | 2026-11-07 |
+| `vertex-training-job-logs.png` | Cloud Logging (Logs Explorer, `resource.labels.job_id="1361948560651714560"`) for that job: the training program's output, the per-metric result rows and `healthops-train: done in 233s`, then the service's teardown lines | 2026-11-07 |
+| `vertex-custom-jobs.png` | Vertex AI → Training → Custom jobs, region Toronto: the four jobs of the run (prepare 8 min, train w30 3 min 49 s, train w14 4 min 26 s, compare 40 s), all Finished, plus the GPU probe jobs | 2026-11-07 |
 | `cloud-run-curl.png` | The deployed Cloud Run API answering an authenticated request (`/health/ready` and a tool call) | see [../evidence/cloud-run-synthetic.md](../evidence/cloud-run-synthetic.md) |
 
 Results of the pipeline run: [../evidence/pipeline-window-comparison.md](../evidence/pipeline-window-comparison.md).

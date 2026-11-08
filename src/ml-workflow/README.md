@@ -122,9 +122,14 @@ Smoke runs the same day: `20261107T195526Z` (CPU, `us-east4`), `20261107T200632Z
   gcloud ai custom-jobs list --region=us-east4 --project=ac215-project-509705 \
     --filter="displayName~train-transformer" --format="table(displayName,state,createTime)"
   gcloud ai custom-jobs stream-logs <job id> --region=us-east4 --project=ac215-project-509705
-  gcloud logging read 'resource.type="ml_job" AND jsonPayload.message=~"MAE"' \
-    --project=ac215-project-509705 --limit=50 --format="value(timestamp,jsonPayload.message)"
+  # Logs Explorer query for one job (the console's "View logs" opens the same):
+  #   resource.labels.job_id="<numeric job id>"
+  gcloud logging read 'resource.labels.job_id="<numeric job id>"' \
+    --project=ac215-project-509705 --limit=100 --format="value(timestamp,jsonPayload.message)"
   ```
+
+  The program's own lines (`healthops-train: ...`, the result rows, `done in <n>s`) are logged by
+  the worker as `workerpool0-0`; the service's provisioning and teardown lines sit beside them.
 
 - **Training curves and metrics**: W&B project `healthops-m3`; filter by the group
   `pipeline-<version>-<run_id>`. Each training run logs the loss per epoch, the test metrics,
