@@ -13,6 +13,7 @@
       "metric": "sleep_duration",
       "provider": "healthkit",
       "publisher": null,
+      "reconciliation": null,
       "rows": [
         {
           "date": "2026-10-01",

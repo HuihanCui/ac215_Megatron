@@ -24,3 +24,6 @@ src/frontend-app/**/*.xcworkspace/xcshareddata/swiftpm/
 /data/raw/raw-v*/
 /data/processed/canonical/canonical-v*/
 /data/synthetic/synthetic-v*/
+
+# Model build staging: checksum-pinned weights are fetched from GCS, never committed.
+/src/api-service/models/

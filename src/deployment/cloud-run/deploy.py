@@ -47,6 +47,12 @@ def command(config):
         "HEALTHOPS_ASSISTANT_MAX_CONCURRENCY": "1",
         "HEALTHOPS_ASSISTANT_ALLOW_TODAY_OVERRIDE": "false",
     }
+    if config.get("reconcile_model_dir"):
+        if config["reconcile_model_dir"] != "/app/models/reconcile":
+            raise ValueError(
+                "Expected the image-bundled reconciliation artifact directory"
+            )
+        env["HEALTHOPS_RECONCILE_MODEL_DIR"] = config["reconcile_model_dir"]
     return [
         "gcloud",
         "run",

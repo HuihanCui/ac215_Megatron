@@ -9,6 +9,10 @@ library (RAG) supplies quoted public guidance. A data pipeline maps real Apple W
 datasets to one canonical schema and generates a versioned synthetic cohort calibrated on them.
 Milestone 2 runs locally with Docker Compose; all committed sample data is synthetic or public.
 
+The optional [cross-device reconciliation tool](docs/reconciliation.md) connects the trained
+14-day Transformer to the assistant. It produces qualified daily estimates and intervals on CPU;
+Qwen selects the tool, and server-side checks enforce missing-data and short-history warnings.
+
 ## Milestone 3: what changed since Milestone 2
 
 Milestone 2 ended with everything running locally in Docker Compose. Since then the system has

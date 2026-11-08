@@ -66,6 +66,7 @@ public enum RowQuality: String, TolerantEnum {
 public enum CardKind: String, TolerantEnum {
     case dailyTable = "daily_table"
     case comparison
+    case reconciliation
     case availability
     case reference
     case unknown

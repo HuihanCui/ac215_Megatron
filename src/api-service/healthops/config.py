@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     # Evaluation only: lets a request pin "today" so relative dates are reproducible.
     assistant_allow_today_override: bool = False
 
+    # Trusted local artifact directory; disabled when unset. No download during requests.
+    reconcile_model_dir: str | None = None
+
     # Google Health connector (server-side OAuth). Disabled unless all three are set. The
     # client secret and the token-encryption key live only in the server environment.
     google_oauth_client_id: str | None = None

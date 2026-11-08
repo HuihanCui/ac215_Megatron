@@ -36,3 +36,13 @@ def test_reject_unpinned_or_unsafe_deployment_config(change):
     config = json.loads((PATH.parent / "config.example.json").read_text()) | change
     with pytest.raises(ValueError):
         module.command(config)
+
+
+def test_reconciliation_directory_is_image_bundled_and_optional():
+    config = json.loads((PATH.parent / "config.example.json").read_text())
+    cmd = module.command(config | {"reconcile_model_dir": "/app/models/reconcile"})
+    assert any(
+        "HEALTHOPS_RECONCILE_MODEL_DIR=/app/models/reconcile" in item for item in cmd
+    )
+    with pytest.raises(ValueError):
+        module.command(config | {"reconcile_model_dir": "gs://arbitrary-model"})

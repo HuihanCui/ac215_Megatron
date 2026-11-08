@@ -13,6 +13,7 @@
       "metric": null,
       "provider": null,
       "publisher": "HealthOps project",
+      "reconciliation": null,
       "rows": [],
       "section": "HRV definitions differ by channel",
       "series": [],

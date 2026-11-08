@@ -117,7 +117,19 @@ class RoutedAssistant:
                     response.conversation_expires_at = expires_at
             elif decision == "unsupported":
                 await save(False)
-                response = reply("refused", REFUSAL_TEXT[reason], decision, spec_json)
+                answer = REFUSAL_TEXT[reason]
+                if (
+                    reason == "out_of_scope"
+                    and spec.intent == "device_reconciliation"
+                    and spec.window
+                    and spec.window.start_date != spec.window.end_date
+                ):
+                    answer = (
+                        "Reconciliation estimates one day at a time using its history window. "
+                        "Please ask for one date and one supported metric: sleep duration, "
+                        "steps, or resting heart rate."
+                    )
+                response = reply("refused", answer, decision, spec_json)
             else:
                 # Compare-and-swap BEFORE executing tools: only one reply can consume a version.
                 await save(False)

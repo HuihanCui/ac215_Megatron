@@ -39,6 +39,7 @@ interactive OpenAPI page is `/docs` on a local instance.
 | POST `/v1/observations/batch` | Ingest 1-500 canonical observations atomically (replay-safe) |
 | GET `/v1/observations`, DELETE `/v1/observations/{id}` | History; delete one owned record |
 | GET `/v1/tools/availability`, `/v1/tools/daily-summary`, `/v1/tools/period-comparison` | Deterministic history tools |
+| GET `/v1/tools/reconcile` | Optional CPU Transformer: single-day cross-device estimate, interval, readings, attribution and warnings |
 | POST `/v1/assistant/ask` | The assistant: routes a question to the tools, verifies claims, returns a structured answer |
 
 Local instance (`make app` from the repository root; a token comes from the operator CLI,
@@ -52,6 +53,17 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"question": "How many steps did I take on August 1, 2026?", "timezone": "America/New_York"}' \
   http://127.0.0.1:8000/v1/assistant/ask
+```
+
+After enabling the optional [reconciliation model](../../docs/reconciliation.md), use the
+new v0.2 paired synthetic account token for these examples. The first date has paired step
+readings; the second predates that account's history and returns null estimates.
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:8000/v1/tools/reconcile?metric=steps&date=2026-08-07&timezone=America/New_York"
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:8000/v1/tools/reconcile?metric=steps&date=2026-01-01&timezone=America/New_York"
 ```
 
 The Cloud Run deployment ([src/deployment/cloud-run](../deployment/cloud-run/README.md)) takes
@@ -121,3 +133,10 @@ required metric/source cards and may return to the same model for one correction
 resetting budgets. `window_summary` and `available_series` are deterministic claim renderers.
 Responses include coverage and both verification attempts for evaluation. See
 [execution guard semantics](../../docs/assistant-execution-guards.md).
+
+## Cross-device model integration
+
+The optional `reconcile` extra loads the pinned 14-day Transformer once per API process.
+The assistant routes `device_reconciliation` to `reconcile_devices`; Python validates the
+evidence and renders mandatory intervals and insufficiency warnings. See
+[reconciliation setup, contracts, limitations and evaluation](../../docs/reconciliation.md).

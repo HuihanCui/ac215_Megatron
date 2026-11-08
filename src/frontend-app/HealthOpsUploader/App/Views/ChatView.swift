@@ -239,6 +239,8 @@ struct CardView: View {
             switch card.kind {
             case .dailyTable: dailyTable
             case .comparison: comparison
+            case .reconciliation:
+                if let text = card.text { Text(text).font(.callout) }
             case .availability:
                 Text("Availability summary; see the metrics listed by the server.")
                     .font(.caption).foregroundStyle(.secondary)

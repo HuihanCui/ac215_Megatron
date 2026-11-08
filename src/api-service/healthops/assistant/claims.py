@@ -28,6 +28,7 @@ CLAIM_TYPES = (
     "reference",
     "window_summary",
     "available_series",
+    "device_attribution",
 )
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -41,6 +42,7 @@ class Claim(BaseModel):
         "reference",
         "window_summary",
         "available_series",
+        "device_attribution",
     ]
     evidence_id: str = Field(description="Card id to cite, e.g. e1.healthkit")
     date: str | None = Field(default=None, description="ISO date for value_on_date or missing_data")
@@ -57,7 +59,7 @@ class FindingsParams(BaseModel):
         max_length=31,  # a month of per-day findings degrades the explanation, not the protocol
         description="Each item: '<type> <evidence_id> [<ISO date>]' with type one of "
         "value_on_date, window_difference, missing_data, window_summary, available_series, "
-        "reference. Example: "
+        "reference, device_attribution. Example: "
         "'value_on_date e1.healthkit 2026-10-01'.",
     )
 
@@ -128,6 +130,12 @@ def verify_claim(claim: Claim, cards: list[Card]) -> VerifiedClaim:
         return VerifiedClaim(claim=claim, valid=False, reason="unknown evidence id")
     if claim.date is not None and _calendar_date(claim.date) is None:
         return VerifiedClaim(claim=claim, valid=False, reason="not a calendar date")
+    if card.kind == "reconciliation":
+        return _verify_reconciliation(claim, card)
+    if claim.type == "device_attribution":
+        return VerifiedClaim(
+            claim=claim, valid=False, reason="Attribution needs reconciliation evidence"
+        )
     if claim.type == "reference" or card.kind == "reference":
         if claim.type != "reference" or card.kind != "reference":
             return VerifiedClaim(
@@ -295,7 +303,7 @@ def render_explanation(
         for claim in findings.claims
     ]
     if all(v.valid for v in verified):
-        return " ".join(v.sentence for v in verified if v.sentence), verified, True
+        return " ".join(dict.fromkeys(v.sentence for v in verified if v.sentence)), verified, True
     return FALLBACK_EXPLANATION, verified, False
 
 
@@ -308,3 +316,45 @@ __all__ = [
     "verify_claim",
     "format_value",
 ]
+
+
+def _verify_reconciliation(claim: Claim, card: Card) -> VerifiedClaim:
+    r = card.reconciliation or {}
+    reason = None
+    if claim.date is not None and claim.date != card.start_date:
+        reason = "Date differs from reconciliation evidence"
+    elif claim.type == "value_on_date" and (claim.date is None or r.get("q50") is None):
+        reason = "A dated estimate needs a usable reading on that date"
+    elif claim.type == "missing_data" and r.get("q50") is not None:
+        reason = "An estimate exists; do not claim it is missing"
+    elif claim.type == "device_attribution" and r.get("attribution") is None:
+        reason = "No device attribution is supported for a single channel, absent readings or tie"
+    elif claim.type not in {"value_on_date", "device_attribution", "missing_data"}:
+        reason = "Unsupported reconciliation claim"
+    if reason:
+        return VerifiedClaim(claim=claim, valid=False, reason=reason)
+    # Every accepted reconciliation claim renders the COMPLETE qualified result. The LLM
+    # cannot omit an interval/warning by selecting only an attribution or only a value.
+    if r.get("q50") is None:
+        text = f"No usable {card.metric} reading on {card.start_date}; no estimate is produced."
+    else:
+        text = (
+            f"On {card.start_date}, the model estimate for {card.metric} is "
+            f"{format_value(r['q50'], card.unit)}; nominal 90% prediction interval "
+            f"{format_value(r['q05'], card.unit)} to {format_value(r['q95'], card.unit)}. "
+        )
+        text += " ".join(
+            f"{p['provider']}: {format_value(p['value'], card.unit)}."
+            if p["value"] is not None
+            else f"{p['provider']}: no usable reading."
+            for p in r["providers"]
+        )
+        text += (
+            f" {r['attribution']} is farther from the model estimate; "
+            "this does not establish which device is more accurate."
+            if r["attribution"]
+            else " No channel can be singled out as farther from the estimate."
+        )
+        text += f" Context window: {r['window_days']} days ending on {card.start_date}."
+    text += " " + " ".join(card.warning_text)
+    return VerifiedClaim(claim=claim, valid=True, sentence=text)

@@ -90,7 +90,8 @@ personal-history VM or copy its disk. Record hardware differences when interpret
 
 `cloudbuild.yaml` builds from the API service directory, publishes the image and writes Cloud Logging
 logs. `.gcloudignore` excludes `.local`, `.env`, virtual environments and caches from the source upload.
-The runtime image is unchanged; deployment scripts do not change assistant behavior.
+For the optional trained reconciliation tool, use `cloudbuild-reconcile.yaml` and the
+[reconciliation setup](../../../docs/reconciliation.md). That image adds CPU inference and pinned weights.
 
 ```bash
 gcloud builds submit src/api-service \

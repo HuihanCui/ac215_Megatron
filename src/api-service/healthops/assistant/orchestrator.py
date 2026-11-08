@@ -72,7 +72,7 @@ CHANNEL_WORDS = re.compile(
 )
 # Tools that read the user's records; a channel named in the question must be chosen in the
 # interface before any of these run.
-DATA_TOOLS = frozenset({"availability", "daily_summary", "period_comparison"})
+DATA_TOOLS = frozenset({"availability", "daily_summary", "period_comparison", "reconcile_devices"})
 
 CLARIFICATION = (
     "Choose the data source in the interface; names of devices or channels written in the "
@@ -104,6 +104,23 @@ ARGUMENT_NOTES = {
 
 def card_hint(card) -> dict:
     """What the model may legitimately claim about one card: types and dates."""
+    if card.kind == "reconciliation":
+        r = card.reconciliation
+        return {
+            "evidence_id": card.evidence_id,
+            "claim_types": (
+                ["value_on_date"] + (["device_attribution"] if r["attribution"] else [])
+            )
+            if r["q50"] is not None
+            else ["missing_data"],
+            "date": card.start_date,
+            "findings_example": [f"value_on_date {card.evidence_id} {card.start_date}"]
+            if r["q50"] is not None
+            else [f"missing_data {card.evidence_id}"],
+            "note": "Copy the complete evidence_id exactly. Do not append .healthkit or "
+            ".google_health: this ONE card contains both channels. One value_on_date finding "
+            "includes the estimate, interval, attribution if possible, and every warning.",
+        }
     if card.kind == "daily_table":
         return {
             "evidence_id": card.evidence_id,
@@ -330,7 +347,11 @@ class Assistant:
                         "budget_exceeded", "The question needed more tool calls than allowed."
                     )
                     return {"route": "end"}
-                if state.channel_named and call.name in DATA_TOOLS:
+                if (
+                    state.channel_named
+                    and call.name in DATA_TOOLS
+                    and call.name != "reconcile_devices"
+                ):
                     state.finish("needs_clarification", CLARIFICATION)
                     return {"route": "end"}
                 state.tool_calls_made += 1
@@ -354,7 +375,8 @@ class Assistant:
                         )
                         target = (
                             metric
-                            if state.request_spec.intent in {"summary", "comparison"}
+                            if state.request_spec.intent
+                            in {"summary", "comparison", "device_reconciliation"}
                             else state.request_spec.intent
                         )
                         if not any(
@@ -541,6 +563,7 @@ class Assistant:
                             "comparison": "period_comparison",
                             "availability": "availability",
                             "reference": "lookup_reference",
+                            "device_reconciliation": "reconcile_devices",
                         }[state.request_spec.intent]
                     )
                 messages = list(graph["messages"])
@@ -636,6 +659,19 @@ class Assistant:
         status: AskStatus = state.status or (
             "insufficient_data" if state.usable_data and not any(state.usable_data) else "answered"
         )
+        cards = build_cards(state.evidence)
+        if state.explanation_status != "verified":
+            # A failed claim must not hide the tool's safety qualifications. Keep the
+            # answer unverified; only append server-owned warnings, never model prose.
+            warnings = dict.fromkeys(
+                text
+                for card in cards
+                if card.kind == "reconciliation"
+                for text in card.warning_text
+            )
+            for text in warnings:
+                if text not in state.answer:
+                    state.answer += " " + text
         diagnostic = (
             numeric.check(state.answer, state.evidence)
             if status in ("answered", "insufficient_data")
@@ -647,7 +683,7 @@ class Assistant:
             else "not_applicable"
         )
         report = (
-            coverage(state.request_spec, build_cards(state.evidence), state.records, state.claims)
+            coverage(state.request_spec, cards, state.records, state.claims)
             if state.request_spec
             else []
         )
@@ -670,7 +706,7 @@ class Assistant:
             explanation_status=explanation_status,
             answer=state.answer,
             claims=state.claims,
-            cards=build_cards(state.evidence),
+            cards=cards,
             model_text=state.model_text,
             tool_calls=state.records,
             evidence=self._bounded_evidence(state.evidence),

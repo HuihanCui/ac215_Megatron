@@ -67,7 +67,7 @@ class CardRow(BaseModel):
 
 class Card(BaseModel):
     evidence_id: str
-    kind: Literal["daily_table", "comparison", "availability", "reference"]
+    kind: Literal["daily_table", "comparison", "availability", "reference", "reconciliation"]
     title: str
     tool: str
     timezone: str
@@ -78,6 +78,8 @@ class Card(BaseModel):
     unit: str | None
     statistic: str | None
     rows: list[CardRow] = Field(default_factory=list)
+    # Reconciliation output copied verbatim, including quantiles, provenance and warnings.
+    reconciliation: dict[str, Any] | None = None
     # Comparison cards only.
     baseline: dict[str, Any] | None = None
     current: dict[str, Any] | None = None
@@ -176,7 +178,9 @@ def build_cards(evidence: list[dict[str, Any]]) -> list[Card]:
             continue
         evidence_id = f"e{index + 1}"
         tool = item["tool"]
-        if tool == "daily_summary":
+        if tool == "reconcile_devices":
+            cards.append(_reconcile_card(evidence_id, result))
+        elif tool == "daily_summary":
             cards.extend(_daily_cards(evidence_id, result))
         elif tool == "period_comparison":
             cards.extend(_comparison_cards(evidence_id, result))
@@ -383,4 +387,41 @@ def _availability_card(evidence_id: str, result: dict[str, Any]) -> Card:
         ],
         warnings=[],
         warning_text=list(result.get("notes", [])),
+    )
+
+
+def _reconcile_card(evidence_id: str, result: dict[str, Any]) -> Card:
+    unit = result["unit"]
+    if result["q50"] is None:
+        display = "No usable reading on the requested date; no estimate is produced."
+    else:
+        display = (
+            f"Model estimate: {format_value(result['q50'], unit)}. "
+            f"Nominal 90% interval: {format_value(result['q05'], unit)} to "
+            f"{format_value(result['q95'], unit)}. "
+        )
+        display += " ".join(
+            f"{p['provider']}: {format_value(p['value'], unit)}." for p in result["providers"]
+        )
+        display += (
+            f" {result['attribution']} is farther from the estimate."
+            if result["attribution"]
+            else " No channel attribution is supported."
+        )
+    return Card(
+        text=display,
+        evidence_id=evidence_id,
+        kind="reconciliation",
+        title="Cross-device model estimate",
+        tool="reconcile_devices",
+        timezone=result["window"]["timezone"],
+        start_date=result["date"],
+        end_date=result["date"],
+        provider=None,
+        metric=result["metric"],
+        unit=result["unit"],
+        statistic="synthetic-trained q50 estimate",
+        reconciliation=result,
+        warnings=result["warnings"],
+        warning_text=[result["definitions"][f"warning:{w}"] for w in result["warnings"]],
     )

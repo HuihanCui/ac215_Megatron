@@ -25,9 +25,53 @@ list-all endpoint. SQL row-level security is not implemented; isolation is in ap
 | GET `/v1/observations` | User-scoped history, oldest start time first |
 | DELETE `/v1/observations/{id}` | Delete one owned observation; unknown/other user's ID returns 404 |
 | GET `/v1/tools/...` | Deterministic history tools; see below |
+| GET `/v1/tools/reconcile` | Optional pinned CPU Transformer for a single-day cross-device estimate |
 | POST `/v1/assistant/ask` | Single-turn assistant over the tools; see below |
 
 `ready` is an initial schema check, not proof that every migration or external provider works.
+
+## Cross-device model tool
+
+`GET /v1/tools/reconcile` takes `metric` (`sleep_duration`, `steps`, `resting_heart_rate`),
+one ISO `date`, and an IANA `timezone`. Ownership comes from the bearer token. Invalid metric,
+timezone or supported-calendar bounds return 422; a deployment without a configured model
+returns 503. This is an estimate tool, distinct from deterministic recorded-data summaries.
+
+| Result field | Meaning |
+| --- | --- |
+| `date`, `metric`, `unit` | Query day and canonical unit: sleep seconds, step count, or bpm |
+| `q05`, `q50`, `q95`, `interval_level` | Decimal strings or null; median estimate and nominal 90% prediction interval, not a real-world calibration guarantee |
+| `providers[].provider`, `.value`, `.deviation` | Channel reading and signed reading-minus-q50; missing readings remain null |
+| `attribution` | Channel farther from q50; null for a tie, single channel, or no target-day readings. Does not establish device accuracy |
+| `window`, `window_days` | Model history window ending on the query day; length comes from checkpoint metadata |
+| `history_days` | Calendar span from first accessible supported observation to query day, capped at window length; not a count of observed days |
+| `window_days_with_any`, `window_days_with_both` | Days with one or two usable target-metric channels inside the window |
+| `model_version`, `data_version`, `artifact_sha256` | Training run/window/model, training dataset version and pinned checkpoint hash |
+| `warnings`, `definitions` | Sorted codes and server-owned explanatory text, including `warning:<code>` entries |
+
+No target-day reading means all quantiles and attribution are null; history alone cannot
+produce an estimate. `definitions` preserves the existing missing-record semantics: no
+accessible record is not proof of inactivity, device wear or permission state.
+
+| Warning | Required text / meaning |
+| --- | --- |
+| `history_short` | **Data may not be sufficient; the result may not be reliable.** Available history is shorter than the model window |
+| `sparse_window` | Same mandatory sentence; fewer than half the window days have usable target readings (seven for w14) |
+| `single_device` | Same mandatory sentence; only one channel has a target-day reading, so attribution is unavailable |
+| `wide_interval` | Same mandatory sentence; interval width exceeds 5,400 seconds, 5,000 steps or 8 bpm |
+| `no_reading_on_date`, `no_records_in_window` | No usable target reading on the requested date; no estimate or attribution |
+| `context_defaulted` | Uncollected context uses documented generator defaults, not inferred user facts |
+| `synthetic_model` | Synthetic training does not establish clinical validity or real-user calibration |
+| `sleep_alignment_differs` | Training uses latent bedtime; serving uses local start day. This can affect all outputs |
+| `multiple_devices_in_channel` | Several device labels occur in one channel; attribution compares channels, not individual devices |
+
+Existing aggregation warnings also propagate. The authoritative full sentences are in
+[`DEFINITIONS`](../src/api-service/healthops/tools/reconcile.py). The assistant emits a
+`reconciliation` evidence card; successful `state_findings` renders the complete interval,
+readings, attribution limitations and warnings. Failed verification still preserves warning
+text, retains the evidence card and remains explicitly unverified. Missing scope clarifies;
+month reconciliation, HRV reconciliation and health judgments are unsupported.
+See [setup and training/serving limitations](reconciliation.md).
 
 ## Input
 

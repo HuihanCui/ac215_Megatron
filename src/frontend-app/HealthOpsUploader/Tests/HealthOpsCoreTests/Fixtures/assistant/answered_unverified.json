@@ -13,6 +13,7 @@
       "metric": "resting_heart_rate",
       "provider": "healthkit",
       "publisher": null,
+      "reconciliation": null,
       "rows": [
         {
           "date": "2026-09-26",

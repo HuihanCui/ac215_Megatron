@@ -13,6 +13,7 @@
       "metric": "resting_heart_rate",
       "provider": null,
       "publisher": null,
+      "reconciliation": null,
       "rows": [],
       "section": null,
       "series": [],
