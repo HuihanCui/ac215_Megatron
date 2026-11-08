@@ -149,5 +149,6 @@ unrecognized database accounts. For v0.2 import, `--retain-import-report` explic
 previous completed v0.1 import after checking its manifest, derived UUIDs and account names.
 It retains the old accounts; it never deletes their data. The resulting synthetic database can
 therefore contain six accounts (three per version), while the new evaluation uses only v0.2.
-Creating the image is not proof that cloud import or deployment succeeded; see the
-[local execution report](evidence/reconciliation-local-2026-11-08.md) for actions actually performed.
+The [local execution report](evidence/reconciliation-local-2026-11-08.md) records the initial
+local-only handoff. The subsequent [cloud rollout](evidence/reconciliation-cloud-2026-11-08.md)
+records the v0.2 import, immutable image, deployed revisions and observed cloud diagnostics.

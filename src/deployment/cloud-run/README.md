@@ -1,8 +1,9 @@
 # Cloud Run API with a separate synthetic Cloud SQL database
 
-The development backend is deployed in GCP `us-east4`. This environment contains only
-three synthetic accounts; the previous VM's personal-history database was not copied or queried.
-See [deployment evidence](../../../docs/evidence/cloud-run-synthetic.md) for observed checks and limits.
+The API and database are deployed in GCP `us-east4`; the current model VM is in `us-central1`.
+This environment contains only synthetic accounts: three retained v0.1 accounts and three v0.2 accounts. The previous VM's personal-history database was not copied or queried.
+See the [current rollout](../../../docs/evidence/reconciliation-cloud-2026-11-08.md) and
+[initial deployment evidence](../../../docs/evidence/cloud-run-synthetic.md) for observed checks and limits.
 
 ## Architecture
 
@@ -11,7 +12,7 @@ Authorized operator / client
   -> HTTPS + Cloud Run IAM identity + application account token
   -> Cloud Run CPU API (healthops-ms3-api)
        -> private TLS -> Cloud SQL PostgreSQL 17 + pgvector
-       -> private HTTP -> Ollama on a dedicated L4 GPU VM
+       -> private HTTP -> Ollama on a dedicated V100 GPU VM
 ```
 
 Cloud Run executes the existing FastAPI application, including tools and the assistant loop.
@@ -28,8 +29,8 @@ Provisioned resources:
 | API | `healthops-ms3-api`, `us-east4`, 1 CPU / 1 GiB, min 0 / max 1, concurrency 4 |
 | Database instance | `healthops-ms3-synthetic`, PostgreSQL 17 Enterprise, `db-g1-small`, single zone, 10 GB SSD |
 | Database | `healthops_synthetic`, private IP only, TLS required by client URL |
-| Model VM | `healthops-ms3-model`, `us-east4-c`, `g2-standard-4`, one NVIDIA L4, 100 GB boot disk |
-| Model endpoint | `10.150.0.3:11434`, bound only to the VM private interface |
+| Model VM | `healthops-reconcile-v100-1107`, `us-central1-a`, `n1-standard-4`, one NVIDIA V100, 100 GB boot disk |
+| Model endpoint | `10.128.0.16:11434`, bound only to the VM private interface |
 | VPC | `healthops-net`; Cloud Run subnet `healthops-run` (`10.20.0.0/26`) |
 | Private service access | `healthops-sql-range`, Service Networking peering |
 | Registry | `us-east4-docker.pkg.dev/ac215-project-509705/healthops` |
@@ -37,19 +38,22 @@ Provisioned resources:
 | Build identity | `healthops-build`; registry writer, build-source reader, log writer |
 | Secret | `healthops-ms3-database-url`, pinned version `1` |
 
-The old `healthops-gpu` in `us-east4-a` could not start because that zone lacked L4 capacity.
-It remains stopped. The new VM uses a clean Deep Learning VM image, not a copy of the old disk.
+The personal-history `healthops-gpu` and the synthetic L4 `healthops-ms3-model` remain stopped.
+The November 8 rollout used V100 after L4 allocation failed in `us-east4-c` and `us-east4-a`.
+The new VM uses a clean Deep Learning VM image, not a copy of either old disk.
 Both the new and old disks remain billable while their VMs are stopped. The new VM has a two-hour
 maximum run duration with termination action STOP. Starting it again can still fail due to capacity.
 Cloud SQL continues running and billing independently; API scale-to-zero is not a total cost cap.
 
 ### Temporary V100 evaluation fallback
 
-V100 is an additional evaluation candidate, not a replacement for the persistent L4 VM.
+V100 was initially a temporary evaluation candidate. For the November 8 reconciliation rollout,
+the owner chose to retain the new V100 VM and model disk with the same two-hour automatic STOP.
 Check both regional `NVIDIA_V100_GPUS` and global `GPUS_ALL_REGIONS` quotas, then list
 `nvidia-tesla-v100` accelerator types to find supported zones. A supported zone and positive
 quota do not guarantee allocation. Use one GPU, a 7,200-second automatic STOP, and delete the
-temporary VM and its auto-delete boot disk after testing. STOP alone does not remove disk costs.
+temporary VM and its auto-delete boot disk after testing unless retention is authorized.
+STOP alone does not remove disk costs.
 
 On 2026-11-02 UTC, `n1-standard-4` with one V100 allocated in `us-central1-a` after two
 configuration-availability failures in `us-east1`. The clean DLVM image
@@ -78,6 +82,9 @@ sudo env MODEL_PRIVATE_IP=YOUR_PRIVATE_IP docker compose \
   -f compose.model.yml -f compose.v100.yml up -d
 ```
 
+On the November 8 host, first startup still discovered CPU only. Recreating the container restored
+CUDA discovery; verify offload after startup instead of assuming host GPU detection is sufficient.
+
 Keep Ollama 0.35.1, compare both model digests to the frozen baseline, and confirm GPU offload
 and effective context size before grading answers. A 16 GB V100 has less memory than a 24 GB L4;
 do not silently change quantization or context to obtain a passing result.
@@ -92,6 +99,9 @@ personal-history VM or copy its disk. Record hardware differences when interpret
 logs. `.gcloudignore` excludes `.local`, `.env`, virtual environments and caches from the source upload.
 For the optional trained reconciliation tool, use `cloudbuild-reconcile.yaml` and the
 [reconciliation setup](../../../docs/reconciliation.md). That image adds CPU inference and pinned weights.
+The build uses explicit `python:3.12-slim` steps for manifest parsing and checksum verification;
+the slim Cloud SDK step only downloads the artifacts. Grant the build identity object-read access
+to the pinned artifact prefix, using a bucket IAM condition, rather than the entire data bucket.
 
 ```bash
 gcloud builds submit src/api-service \
@@ -128,7 +138,8 @@ The original local importer remains local-only. `seed_synthetic.py` is an explic
 path: checksum/provenance validation -> account creation -> authenticated HTTP ingestion in batches
 of at most 500. It reuses `prepare()` and `provision()` from `healthops.synthetic_import`.
 It refuses a DB name other than `healthops_synthetic`, a different tunnel address/port, non-TLS
-connections, untrusted API URLs, and databases containing identities outside the selected cohort.
+connections, untrusted API URLs, and databases containing identities outside the selected cohort
+or a separately validated retained import.
 Credentials and reports belong in ignored `.local/`, never Git.
 
 Prerequisites: the API service Python environment with the `synthetic` extra; restored DVC dataset;
@@ -136,7 +147,7 @@ Google identity with Cloud Run invocation rights; a mode-0600 migration URL file
 following tunnel. Keep this command running in a separate terminal:
 
 ```bash
-gcloud compute ssh healthops-ms3-model --zone=us-east4-c \
+gcloud compute ssh healthops-reconcile-v100-1107 --zone=us-central1-a \
   --project=ac215-project-509705 --tunnel-through-iap -- \
   -N -L 127.0.0.1:15433:10.51.0.3:5432 -o ExitOnForwardFailure=yes
 ```
@@ -148,12 +159,17 @@ retaining TLS. Run from the repo root; omit `--apply` for source validation with
 ```bash
 PGGSSENCMODE=disable PYTHONPATH=src/api-service \
   src/api-service/.venv/bin/python src/deployment/cloud-run/seed_synthetic.py \
-  --dataset data/synthetic/synthetic-v0.1 \
-  --manifest data/manifests/synthetic-v0.1.yaml \
+  --dataset data/synthetic/synthetic-v0.2 \
+  --manifest data/manifests/synthetic-v0.2.yaml \
   --database-url-file .local/cloud/ms3/migrator-url \
   --api-url https://healthops-ms3-api-799925593771.us-east4.run.app \
-  --output-dir .local/cloud/ms3/synthetic --apply
+  --retain-import-report .local/cloud/ms3/synthetic/report.json \
+  --output-dir .local/cloud/ms3/reconcile-1107/synthetic-v02 --apply
 ```
+
+For a clean database, omit `--retain-import-report`. For the existing cloud cohort, that report
+explicitly permits the three old v0.1 identities after validation; use the new v0.2 credentials
+for reconciliation evaluation. Do not substitute an arbitrary database or account list.
 
 Partial failures preserve completed batches. Fix the cause and rerun with the same source and
 credentials directory: source-record uniqueness produces duplicates instead of extra observations.
@@ -180,8 +196,8 @@ alone is insufficient. Production user login and token lifecycle remain separate
 gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="healthops-ms3-api"' \
   --project=ac215-project-509705 --limit=20
 
-gcloud compute instances stop healthops-ms3-model --zone=us-east4-c --project=ac215-project-509705
-gcloud compute instances start healthops-ms3-model --zone=us-east4-c --project=ac215-project-509705
+gcloud compute instances stop healthops-reconcile-v100-1107 --zone=us-central1-a --project=ac215-project-509705
+gcloud compute instances start healthops-reconcile-v100-1107 --zone=us-central1-a --project=ac215-project-509705
 ```
 
 Stopping the VM does not delete the model disk. To stop Cloud SQL compute when the demo is inactive,
