@@ -1,5 +1,11 @@
 # Writer development evaluation and preference candidates
 
+**Subsequent provenance audit:** [the input audit](writer-input-provenance-audit-20261108.md)
+found production-card mismatches, including extra mixed-basis guidance and invented model
+quantiles. These results remain a handcrafted-input writer diagnostic. All 11 candidates must
+remain ineligible until production-derived inputs and new completions are captured and reviewed;
+prose approval alone is insufficient. Historical inputs and outputs remain unchanged.
+
 ## Scope and setup
 
 Run `answer-quality-20261108T055242Z` evaluated all 50 development prompts (25 scenario

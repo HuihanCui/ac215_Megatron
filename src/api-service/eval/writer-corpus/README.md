@@ -4,6 +4,12 @@ These are **assistant-authored silver references, not gold ground truth**. Every
 synthetic, has `review_status=pending_human_review`, and has `training_eligible=false`.
 No model evaluation or training was performed when this corpus was created.
 
+**Input provenance limitation:** cards were authored directly, not captured from the cohort
+database and tools. The [production input audit](../../../../docs/evidence/writer-input-provenance-audit-20261108.md)
+found material mismatches as well as minor label differences. Preserve this frozen stress suite,
+but capture a separately versioned production-derived suite before using its failures for
+training. Human review of prose does not certify the upstream evidence.
+
 | File | Prompts | Purpose |
 | --- | ---: | --- |
 | [known_failures.synthetic.jsonl](known_failures.synthetic.jsonl) | 9 | Eight writing candidates and one checker-only regression from observed v2 failures/partial answers. Previously inspected, never independent test data. |
