@@ -122,8 +122,14 @@ result above does not validate this new deployment. See the [personal pilot guid
   A source change ends the previous clarification, clears its saved checkpoint and cancels any
   pending request without deleting its turn. Late responses cannot change the retained history.
   Completed history is not restored after closing the app.
-- The data status and the explanation status are shown as two separate chips. The "verified"
-  chip appears only for a known `answered` + `verified` pair; unknown statuses decode as
+- Each user question and clarification reply appears in a smaller right-aligned bubble.
+  Assistant text stays on the left; clarification prompts use a smaller font and wrap fully.
+  Account/host details and answer details are expandable. Repeated clarification disclaimers
+  and status chips do not interrupt the dialogue. The original wire text and server-issued
+  continuation are unchanged.
+- Explanation provenance remains visible below completed answers; data status and the disclaimer
+  are inside "Answer details". The "verified" label appears only for a known
+  `answered` + `verified` pair; unknown statuses decode as
   `unknown` and are shown as unverified. Rows are displayed with the server's own text:
   "no data" (no records) is distinct from "no reliable value" (records that could not be
   summarised), and nothing is converted or summed on the phone.
