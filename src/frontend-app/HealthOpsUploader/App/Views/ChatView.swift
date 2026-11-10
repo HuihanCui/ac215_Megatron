@@ -138,6 +138,7 @@ struct TurnView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         .background(AskAppearance.userBubble, in: RoundedRectangle(cornerRadius: 18))
+                        .foregroundStyle(Color.black)
                         .accessibilityLabel("You: \(turn.question)")
                     Text(ProviderLabel.display(turn.provider))
                         .font(.caption2).foregroundStyle(.secondary)
@@ -397,7 +398,7 @@ private enum AskAppearance {
             ? UIColor(white: 0.13, alpha: 1)
             : UIColor(red: 1, green: 0.992, blue: 0.980, alpha: 1)
     })
-    static let userBubble = Color.primary.opacity(0.09)
+    static let userBubble = Color(red: 161.0 / 255, green: 204.0 / 255, blue: 166.0 / 255)
     static let inverseInk = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark ? .black : .white
     })

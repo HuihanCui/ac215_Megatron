@@ -45,3 +45,25 @@ The frozen training, validation and test datasets were not changed. These develo
 are not a holdout score or proof of bilingual retention. One Chinese pair cannot establish
 post-training Chinese/English quality. Personal-data diagnostics stay private and are never
 used as examples, fixtures or training records.
+
+## Follow-up: user-selected bubble colour and expanded Chinese probes
+
+User bubbles now use sRGB `#A1CCA6` with black text for readable contrast in both themes.
+No layout, protocol, prompt or server behaviour changed. Simulator and physical-device builds
+succeeded; the colour was visually inspected using synthetic dialogue and installed on the
+confirmed iPhone. No new tests were added for this cosmetic change; the preceding 71-test Swift
+run remains the state/contract regression evidence, not a new test run.
+
+A fresh development run covered nine Chinese sleep scenarios and fifteen turns across the same
+three synthetic accounts: casual questions with clarification, explicit hours/minutes requests,
+and seven-day questions resumed after clarification. All nine final responses invoked the writer
+and passed the existing evidence-input audits. All nine were in Chinese. Of seven scenarios with
+recorded durations, zero expressed those durations in hours/minutes: six used seconds and one
+reported only directions. Two no-record scenarios correctly stated absence rather than zero.
+
+Manual silver review found a range misrepresented as temporal change in one answer and an
+endpoint change overstated as a trend across gaps in another. These are semantic limitations
+that an evidence-input audit does not establish as correct. A separate Decimal conversion audit
+records each synthetic source/day without replacing the original writer input. This is a
+pretraining development baseline, not a held-out accuracy estimate. No candidates were approved
+or added to the frozen train/validation/test splits, and the conversion export blocker remains.
