@@ -48,6 +48,14 @@ def test_pinned_secret_is_injected_only_into_memory():
         inject_wandb_secret("projects/fixture/secrets/wandb/versions/latest", {}, Session())
 
 
+def test_cloud_tracking_separates_jobs_but_preserves_restart_identity(tmp_path):
+    first = {"HEALTHOPS_RUN_IDENTITY": "gs://fixture/runs/smoke-1"}
+    second = {"HEALTHOPS_RUN_IDENTITY": "gs://fixture/runs/smoke-2"}
+    first_id = logger_config(tmp_path, first)[1]["run_id"]
+    assert first_id != logger_config(tmp_path, second)[1]["run_id"]
+    assert first_id == logger_config(tmp_path / "new-container", first)[1]["run_id"]
+
+
 def make_checkpoint(root, step):
     path = root / f"step_{step}"
     weights = path / "policy/weights"

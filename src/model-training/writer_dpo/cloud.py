@@ -123,6 +123,7 @@ def main():
         ):
             raise ValueError("Outputs must not overlap immutable inputs")
     args.workdir.mkdir(parents=True, exist_ok=False)
+    os.environ["HEALTHOPS_RUN_IDENTITY"] = args.output_uri.rstrip("/")
     output = args.workdir / "output"
     client = storage.Client()
     client.bucket(destination[0]).blob(destination[1] + "/claimed.json").upload_from_string(

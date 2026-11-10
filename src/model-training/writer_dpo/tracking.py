@@ -19,7 +19,9 @@ def logger_config(output, environ=None):
     entity = env.get("WANDB_ENTITY") or None
     if mode == "online" and (not entity or not env.get("WANDB_API_KEY")):
         raise ValueError("Online tracking requires an explicit personal entity and injected key")
-    run_id = hashlib.sha256(str(Path(output).resolve()).encode()).hexdigest()[:16]
+    # Cloud containers reuse the same local path; the immutable output URI separates jobs.
+    identity = env.get("HEALTHOPS_RUN_IDENTITY") or str(Path(output).resolve())
+    run_id = hashlib.sha256(identity.encode()).hexdigest()[:16]
     wandb = {"project": project, "name": Path(output).name, "id": run_id, "resume": "allow"}
     if entity:
         wandb["entity"] = entity

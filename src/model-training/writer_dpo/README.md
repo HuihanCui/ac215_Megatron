@@ -166,6 +166,17 @@ If local DVC lacks Application Default Credentials, the authenticated Google CLI
 that exact DVC cache and pointer; record this fallback rather than claiming `dvc push` succeeded.
 Training receives only train/validation JSONL and its manifest, never the holdout or review sheets.
 
+The 2026-11-10 local review export contains 28 training pairs and seven unchanged validation
+pairs. Three development captures were added to the previous 25-pair export: explicit Chinese
+sleep-duration units, a sparse Chinese sleep-week summary, and five-metric source attribution.
+Their captured prompts, evidence and rejected outputs are unchanged; the chosen completions
+have assistant review under the owner's instruction and remain labeled as awaiting human
+confirmation. They are not independent test cases. At global batch size four, an epoch has
+seven complete batches; this is a constraint of the pinned loader, not a general requirement
+that every dataset size be divisible by its batch size. The five previously blocked pairs
+remain excluded. The private review workbook retains historical decisions and the exact
+current exported completions alongside the readable review rows.
+
 The process timeout is not a billing cap and does not stop a VM. Run in a dedicated disposable
 container and set an independent VM/Vertex job lifetime. Container teardown must stop Ray
 workers, including after failure. Record image digest, CUDA/driver versions, GPU names, logs,
@@ -183,6 +194,10 @@ training/validation loss, optimizer and timing/GPU metrics; [nemo_entry.py](nemo
 adds the HealthOps provenance record. [restore.py](restore.py) writes individual restore
 checks; [cloud.py](cloud.py) sets `restore_verified` in the receipt only after a successful
 restore check. A W&B connection-only preflight is not a training run or a restore test.
+For cloud jobs, the unique GCS output URI supplies the W&B run identity. Separate jobs must
+not merge into one run just because every container uses the same local output directory.
+Restarting a job with the same output identity retains its W&B identity; local runs default
+to their resolved output path. The cloud output-prefix claim still prevents concurrent reuse.
 
 ## Evaluation before and after training
 
