@@ -178,7 +178,8 @@ async def run(args):
     guard_database(args.database_url)
     duration_holdout = getattr(args, "duration_holdout", False)
     holdout = getattr(args, "holdout", False) or duration_holdout
-    regression = getattr(args, "pretraining", False)
+    multibudget = getattr(args, "multibudget", False)
+    regression = getattr(args, "pretraining", False) or multibudget
     required_accounts = ACCOUNTS
     if duration_holdout:
         from eval.writer_duration_cases import cases as duration_cases
@@ -199,7 +200,12 @@ async def run(args):
     elif regression:
         from eval.pretraining_cases import cases as pretraining_cases
 
-        rows = pretraining_cases()
+        if multibudget:
+            from eval.pretraining_cases import multibudget_cases
+
+            rows = multibudget_cases()
+        else:
+            rows = pretraining_cases()
     elif args.multimetric:
         from eval.writer_multimetric_cases import cases as multimetric_cases
 
@@ -217,7 +223,7 @@ async def run(args):
         database_url=args.database_url,
         assistant_model_base_url=args.model_url,
         assistant_model_backend="ollama",
-        assistant_model_name="qwen3:8b",
+        assistant_model_name=getattr(args, "model_name", "qwen3:8b"),
         assistant_thinking=False,
         assistant_narrative_enabled=True,
         assistant_allow_today_override=True,
@@ -269,6 +275,8 @@ async def run(args):
             if duration_holdout
             else "heldout_new_accounts_20"
             if holdout
+            else "development_multibudget_6"
+            if multibudget
             else "development_pretraining_30"
             if regression
             else "development_multimetric_18"
@@ -304,6 +312,7 @@ async def run(args):
             for k in (
                 "assistant_max_model_turns",
                 "assistant_max_tool_calls",
+                "assistant_model_context_budget_chars",
                 "assistant_max_output_tokens",
                 "assistant_deadline_seconds",
                 "assistant_temperature",
@@ -441,6 +450,7 @@ if __name__ == "__main__":
     parser.add_argument("--database-url", default=os.environ.get("HEALTHOPS_TEST_DATABASE_URL"))
     parser.add_argument("--import-dir", type=Path, required=True)
     parser.add_argument("--model-url", required=True)
+    parser.add_argument("--model-name", default="qwen3:8b")
     parser.add_argument("--model-dir", type=Path, required=True)
     parser.add_argument("--writer-url", help="Optional separate OpenAI-compatible final writer")
     parser.add_argument("--writer-model", help="Served writer model/adapter name")
@@ -455,6 +465,7 @@ if __name__ == "__main__":
     suites.add_argument(
         "--pretraining", action="store_true", help="New development stage regressions"
     )
+    suites.add_argument("--multibudget", action="store_true", help="Three/five-metric regressions")
     parser.add_argument(
         "--output",
         type=Path,

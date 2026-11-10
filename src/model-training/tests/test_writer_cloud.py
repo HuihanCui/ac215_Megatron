@@ -93,6 +93,9 @@ def test_exit_zero_without_checkpoint_is_not_a_completed_smoke(tmp_path):
     result = receipt(tmp_path, 0, {})
     assert result["completed"] is True
     assert result["restore_verified"] is False
+    (tmp_path / "restore-check.json").write_text('{"restore_verified":true}')
+    assert receipt(tmp_path, 0, {})["restore_verified"] is True
+    assert receipt(tmp_path, 1, {})["restore_verified"] is False
     assert receipt(tmp_path, 1, {})["completed"] is False
 
 

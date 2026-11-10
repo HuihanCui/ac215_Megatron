@@ -123,7 +123,13 @@ Ray; do not wrap this entry point in a second `torchrun` launcher.
 
 `--mode train` starts a **fresh** run in a new output directory after a successful smoke run;
 it does not silently resume from the smoke checkpoint. The upstream trainer supports resume,
-but a production resume procedure has not been verified here. No automated topology sweep,
+and `--mode restore-check` now provides a separate two-process functional verification.
+It saves after step one, restarts from that checkpoint, verifies the selected weights and
+optimizer plus the restored step/sample cursor, then requires one more step and changed
+weight files. Both phases retain the same scheduler horizon and dataset. CPU contract
+tests exercise failures as well as success; actual four-GPU restoration remains unverified
+until this mode completes on the pinned runtime. This does not claim bitwise equivalence.
+No automated topology sweep,
 automatic resource provisioning is performed by the launcher.
 
 ## Vertex execution and artifact transport
@@ -132,7 +138,7 @@ automatic resource provisioning is performed by the launcher.
 Its exact-object SDK uploads work with an object-prefix IAM grant; `storage.objects.list` is
 not required. Both CLI `rsync` and CLI `cp` attempted bucket listing in the observed builds,
 so the preparation now uses the SDK directly and publishes its manifest last. [cloudbuild.yaml](cloudbuild.yaml) builds the training image from a minimal source
-context. Neither build requires a GPU. The Dockerfile verifies NeMo's source revision and seven
+context. Neither build requires a GPU. The Dockerfile verifies NeMo's source revision and pinned
 interface hashes. The GCS SDK lives in a separate, hash-locked I/O environment so it cannot
 change NeMo's training dependencies. Its installation uses `uv --no-config` to exclude
 upstream project dependency overrides. Supply `_RUNTIME_MIRROR` to the image build: the
@@ -164,7 +170,19 @@ The process timeout is not a billing cap and does not stop a VM. Run in a dedica
 container and set an independent VM/Vertex job lifetime. Container teardown must stop Ray
 workers, including after failure. Record image digest, CUDA/driver versions, GPU names, logs,
 checkpoint hashes and actual wall time in the run evidence. TensorBoard/GPU metrics are enabled;
-W&B is off by default and requires an explicitly configured runtime secret if enabled later.
+W&B records offline by default. Set `WANDB_MODE=online`, `WANDB_ENTITY`, `WANDB_PROJECT`
+and inject `WANDB_API_KEY` at runtime to upload. Never put the key in a job specification.
+The Vertex generator accepts `--wandb-mode online --wandb-entity YOUR_ENTITY
+--wandb-project YOUR_PROJECT --wandb-secret-version projects/PROJECT/secrets/SECRET/versions/1`;
+only that pinned resource name enters the specification. The worker identity needs access
+to that specific secret. Keys are read into process memory, not run records.
+
+[tracking.py](tracking.py) records the destination, run ID, dependency/runtime versions,
+configuration, bundle/model hashes and source hashes. The pinned upstream logger records
+training/validation loss, optimizer and timing/GPU metrics; [nemo_entry.py](nemo_entry.py)
+adds the HealthOps provenance record. [restore.py](restore.py) writes individual restore
+checks; [cloud.py](cloud.py) sets `restore_verified` in the receipt only after a successful
+restore check. A W&B connection-only preflight is not a training run or a restore test.
 
 ## Evaluation before and after training
 

@@ -81,13 +81,19 @@ def receipt(output, returncode, input_hashes):
         and (output / "preflight.json").exists()
         and bool(checkpoint_files)
     )
+    restore_path = output / "restore-check.json"
+    restored = (
+        completed
+        and restore_path.exists()
+        and json.loads(restore_path.read_text()).get("restore_verified") is True
+    )
     return {
         "completed": completed,
         "returncode": returncode,
         "inputs": input_hashes,
         "checkpoint_files": {str(p.relative_to(output)): file_hash(p) for p in checkpoint_files},
-        "restore_verified": False,
-        "note": "Execution check only; answer quality and checkpoint restore remain unverified.",
+        "restore_verified": bool(restored),
+        "note": "Functional restore is reported separately; answer quality remains unverified.",
     }
 
 
@@ -97,9 +103,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("bundle-uri", "bundle-sha256", "snapshot-uri", "snapshot-sha256", "output-uri"):
         parser.add_argument(f"--{name}", required=True)
-    parser.add_argument("--mode", choices=["smoke", "train"], default="smoke")
+    parser.add_argument("--mode", choices=["smoke", "train", "restore-check"], default="smoke")
     parser.add_argument("--workdir", type=Path, default=Path("/workspace/.local/writer"))
     args = parser.parse_args()
+    if os.environ.get("HEALTHOPS_WANDB_SECRET_VERSION"):
+        from writer_dpo.tracking import inject_wandb_secret
+
+        inject_wandb_secret(os.environ["HEALTHOPS_WANDB_SECRET_VERSION"])
     for digest in (args.bundle_sha256, args.snapshot_sha256):
         if not re.fullmatch("[a-f0-9]{64}", digest):
             raise ValueError("Input manifest SHA-256 is required")

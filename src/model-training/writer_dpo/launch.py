@@ -11,6 +11,7 @@ import yaml
 
 from writer_dpo.data import file_hash, fingerprint, read_rows, write_json
 from writer_dpo.snapshot import CONFIG, verify_snapshot
+from writer_dpo.tracking import logger_config, runtime_record
 
 
 def verify_nemo(root, config):
@@ -66,7 +67,7 @@ def configuration(config, bundle, manifest, nemo_root, snapshot, output, mode):
         raise ValueError("Epoch/runtime cap exceeded")
     steps_per_epoch = manifest["counts"]["train"] // batch
     steps = min(config["max_steps"], steps_per_epoch * config["max_epochs"])
-    if mode == "smoke":
+    if mode in {"smoke", "restore-check"}:
         steps = min(steps, config["smoke_steps"])
     if steps < 1:
         raise ValueError("No optimizer steps")
@@ -145,13 +146,7 @@ def configuration(config, bundle, manifest, nemo_root, snapshot, output, mode):
             "metric_name": "val:validation-default_loss",
             "higher_is_better": False,
         },
-        "logger": {
-            "log_dir": str(output / "logs"),
-            "wandb_enabled": False,
-            "tensorboard_enabled": True,
-            "monitor_gpus": True,
-            "num_val_samples_to_print": 0,
-        },
+        "logger": logger_config(output)[0],
         "cluster": {"num_nodes": 1, "gpus_per_node": 4},
     }
 
@@ -179,12 +174,17 @@ def preflight_data(resolved):
     return counts
 
 
-def bounded_run(command, cwd, timeout, log_path):
+def bounded_run(command, cwd, timeout, log_path, *, env=None):
     # Run in a dedicated container: timeout kills this group; container exit stops Ray workers.
     with log_path.open("x") as log:
         log_path.chmod(0o600)
         process = subprocess.Popen(
-            command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+            command,
+            cwd=cwd,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            env=env,
         )
         try:
             return process.wait(timeout=timeout)
@@ -202,11 +202,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("bundle", "nemo-root", "snapshot", "output"):
         parser.add_argument(f"--{name}", required=True, type=Path)
-    parser.add_argument("--mode", choices=["smoke", "train"], default="smoke")
+    parser.add_argument("--mode", choices=["smoke", "train", "restore-check"], default="smoke")
     parser.add_argument(
         "--execute", action="store_true", help="Run on existing GPUs; never provisions"
     )
     args = parser.parse_args()
+    os.environ.setdefault("WANDB_MODE", "offline")
     for name in ("bundle", "nemo_root", "snapshot", "output"):
         setattr(args, name, getattr(args, name).resolve())
     if ".local" not in args.output.parts:
@@ -233,6 +234,11 @@ def main():
             "bundle_sha256": file_hash(args.bundle / "manifest.json"),
             "snapshot_manifest_sha256": fingerprint(snapshot),
             "config_sha256": file_hash(target),
+            "tracking": logger_config(args.output)[1],
+            "runtime": runtime_record(),
+            "healthops_source_sha256": {
+                p.name: file_hash(p) for p in Path(__file__).parent.glob("*.py")
+            },
         },
     )
     if not args.execute:
@@ -251,12 +257,36 @@ def main():
     if torch.cuda.device_count() != 4 or not torch.cuda.is_bf16_supported():
         raise ValueError("Exactly four visible BF16-capable GPUs are required")
     write_json(args.output / "preflight.json", report)
-    code = bounded_run(
-        ["uv", "run", "--frozen", "examples/run_dpo.py", "--config", str(target)],
-        args.nemo_root,
-        config["timeout_seconds"],
-        args.output / "training.log",
+    write_json(
+        args.output / "hardware.json",
+        {
+            "cuda": torch.version.cuda,
+            "devices": [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())],
+        },
     )
+    os.environ["HEALTHOPS_RUN_RECORD"] = str(args.output / "run.json")
+    if args.mode == "restore-check":
+        from writer_dpo.restore import run_restore_check
+
+        code = run_restore_check(
+            cfg, args.output, args.nemo_root, config["timeout_seconds"], bounded_run
+        )
+    else:
+        code = bounded_run(
+            [
+                "uv",
+                "run",
+                "--frozen",
+                "python",
+                "-m",
+                "writer_dpo.nemo_entry",
+                "--config",
+                str(target),
+            ],
+            args.nemo_root,
+            config["timeout_seconds"],
+            args.output / "training.log",
+        )
     write_json(args.output / "exit.json", {"returncode": code, "training_completed": code == 0})
     raise SystemExit(code)
 

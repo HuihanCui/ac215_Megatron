@@ -17,11 +17,34 @@ def job_spec(
     snapshot_sha256,
     output_uri,
     mode="smoke",
+    wandb_mode="offline",
+    wandb_project="healthops-writer-dpo",
+    wandb_entity=None,
+    wandb_secret_version=None,
 ):
     if not re.fullmatch(r"[\w./:-]+@sha256:[a-f0-9]{64}", image):
         raise ValueError("Use an immutable training image digest")
-    if mode not in {"smoke", "train"}:
+    if mode not in {"smoke", "train", "restore-check"}:
         raise ValueError("Unknown execution mode")
+    if wandb_mode not in {"offline", "online", "disabled"}:
+        raise ValueError("Unknown W&B mode")
+    if wandb_mode == "online" and (not wandb_entity or not wandb_secret_version):
+        raise ValueError("Online W&B requires explicit entity and pinned secret version")
+    if wandb_secret_version and not re.fullmatch(
+        r"projects/[\w-]+/secrets/[\w-]+/versions/[1-9]\d*", wandb_secret_version
+    ):
+        raise ValueError("Use a pinned numeric Secret Manager version")
+    tracking_env = [
+        {"name": "WANDB_MODE", "value": wandb_mode},
+        {"name": "WANDB_PROJECT", "value": wandb_project},
+        {"name": "HF_HUB_OFFLINE", "value": "1"},
+    ]
+    if wandb_entity:
+        tracking_env.append({"name": "WANDB_ENTITY", "value": wandb_entity})
+    if wandb_secret_version:
+        tracking_env.append(
+            {"name": "HEALTHOPS_WANDB_SECRET_VERSION", "value": wandb_secret_version}
+        )
     for uri in (bundle_uri, snapshot_uri, output_uri):
         gcs_path(uri)
     for digest in (bundle_sha256, snapshot_sha256):
@@ -69,10 +92,7 @@ def job_spec(
                             "--mode",
                             mode,
                         ],
-                        "env": [
-                            {"name": "WANDB_MODE", "value": "disabled"},
-                            {"name": "HF_HUB_OFFLINE", "value": "1"},
-                        ],
+                        "env": tracking_env,
                     },
                 }
             ],
@@ -92,7 +112,13 @@ def main():
         "output-uri",
     ):
         parser.add_argument(f"--{name}", required=True)
-    parser.add_argument("--mode", choices=["smoke", "train"], default="smoke")
+    parser.add_argument("--mode", choices=["smoke", "train", "restore-check"], default="smoke")
+    parser.add_argument(
+        "--wandb-mode", choices=["offline", "online", "disabled"], default="offline"
+    )
+    parser.add_argument("--wandb-project", default="healthops-writer-dpo")
+    parser.add_argument("--wandb-entity")
+    parser.add_argument("--wandb-secret-version")
     parser.add_argument("--output", required=True, type=Path)
     args = vars(parser.parse_args())
     output = args.pop("output")
