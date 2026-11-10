@@ -2,7 +2,7 @@ import HealthOpsCore
 import SwiftUI
 
 /// Question-and-answer screen. Shows only what the contract marks as display text: the data
-/// status, the explanation status, the template answer, the cards and their warnings.
+/// status, the explanation status, the answer, the cards and their warnings.
 struct ChatView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var assistant: AssistantModel
@@ -161,6 +161,9 @@ struct AnswerView: View {
                 Chip(text: "data: \(presentation.dataStatusLabel)", tone: dataTone)
                 Chip(text: explanationText, tone: explanationTone)
             }
+            if let notice = presentation.writerNotice {
+                Text(notice).font(.caption).foregroundStyle(.secondary)
+            }
             Text(response.answer).font(.callout)
             if !response.cards.isEmpty {
                 DisclosureGroup("View evidence and sources") {
@@ -187,6 +190,7 @@ struct AnswerView: View {
             return response.cards.contains(where: { $0.kind == .reference })
                 ? "source match checked · not a safety review"
                 : "explanation verified against the cards"
+        case .fallback: return "AI answer unavailable · data summary shown"
         case .generated: return "AI answer · review the evidence"
         case .unverified: return "explanation not verified; read the cards"
         case .notApplicable: return "no explanation step"
@@ -197,7 +201,7 @@ struct AnswerView: View {
         switch presentation.explanationBadge {
         case .verified: return .good
         case .generated: return .neutral
-        case .unverified: return .warning
+        case .unverified, .fallback: return .warning
         case .notApplicable: return .neutral
         }
     }

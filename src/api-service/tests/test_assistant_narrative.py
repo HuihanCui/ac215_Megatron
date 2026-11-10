@@ -299,3 +299,92 @@ def test_additional_quality_set_is_reproducible_and_disjoint():
     assert len({c["id"] for c in committed}) == 12
     assert not {c["id"] for c in committed} & {c["id"] for c in original()}
     assert all(c["data_kind"] == "synthetic" and c["manual_rubric"] for c in committed)
+
+
+def paired_writer(turns, **settings):
+    from test_assistant_guards import run
+
+    return run(
+        [
+            ModelTurn(tool_calls=[query()]),
+            findings("window_summary e1.healthkit", "window_summary e1.google_health"),
+            *turns,
+        ],
+        results={"resting_heart_rate": data(paired=True)},
+        narrative_enabled=True,
+        **settings,
+    )
+
+
+def test_writer_repairs_missing_source_once_using_unchanged_evidence():
+    response, model, toolbox = paired_writer(
+        [
+            draft(ids=["e1.healthkit"]),
+            draft(
+                "Both Apple Health and Google Health have recorded readings.",
+                ids=["e1.healthkit", "e1.google_health"],
+            ),
+        ]
+    )
+    assert response.narrative_status == "generated"
+    assert response.narrative_reason is None
+    assert response.explanation_status == "model_generated"
+    assert len(model.requests) == 4
+    original, repaired = model.requests[-2][0], model.requests[-1][0]
+    assert repaired[:2] == original
+    assert model.requests[-1][1] == []
+    repair = json.loads(repaired[-1]["content"])
+    assert set(repair["required_evidence_ids"]) == {"e1.healthkit", "e1.google_health"}
+    assert [c.name for c in response.tool_calls] == ["daily_summary", "state_findings"]
+
+
+def test_repeated_writer_coverage_failure_keeps_checked_template_without_looping():
+    response, model, _ = paired_writer([draft(), draft(), draft()])
+    assert response.narrative_status == "fallback"
+    assert response.narrative_reason == "evidence_coverage_mismatch"
+    assert response.explanation_status == "verified"
+    assert len(model.requests) == 4
+
+
+def test_writer_repair_cannot_consume_a_turn_beyond_request_budget():
+    response, model, _ = paired_writer([draft(), draft()], max_model_turns=3)
+    assert response.narrative_status == "fallback"
+    assert response.narrative_reason == "model_turn_budget"
+    assert len(model.requests) == 3
+
+
+def test_writer_repair_shares_original_timeout():
+    class SlowRepair(ScriptedChatModel):
+        async def complete(self, messages, tools):
+            if not tools and len(messages) > 2:
+                await asyncio.sleep(1)
+            return await super().complete(messages, tools)
+
+    model = SlowRepair(
+        [
+            ModelTurn(tool_calls=[query()]),
+            findings("window_summary e1.healthkit"),
+            draft(ids=["other"]),
+        ]
+    )
+    assistant = Assistant(
+        model,
+        FakeToolbox({"daily_summary": data()}),
+        AssistantSettings(narrative_enabled=True, narrative_timeout_seconds=0.05),
+    )
+    response = asyncio.run(
+        assistant.ask(AskRequest(question="q", timezone=NY), USER, request_spec=spec())
+    )
+    assert response.narrative_status == "fallback"
+    assert response.narrative_reason == "model_unavailable_or_timeout"
+    assert response.explanation_status == "verified"
+
+
+def test_coverage_repair_still_rejects_an_invented_measurement():
+    response, model, _ = paired_writer(
+        [draft(), draft("Your heart rate is 999999 bpm.", ids=["e1.healthkit", "e1.google_health"])]
+    )
+    assert response.narrative_status == "fallback"
+    assert response.narrative_reason == "unsupported_number"
+    assert "999999" not in response.answer
+    assert len(model.requests) == 4

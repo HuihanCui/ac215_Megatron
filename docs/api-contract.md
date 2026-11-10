@@ -368,8 +368,8 @@ still show the data. Model prose is returned only as `model_text` for debugging;
 not display it as an answer or execute JSON embedded in it. `answer` is therefore always
 template text or a fixed message when the optional writer below is disabled.
 
-**Optional natural-language writer.** `HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED=true` adds one
-tool-free call to the same model after successful claim and coverage verification. Summary,
+**Optional natural-language writer.** `HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED=true` enables bounded
+tool-free answer generation by the same model after successful claim and coverage verification. Summary,
 comparison and reconciliation cards are supported; reference quotations retain the existing
 path. The writer receives compact cards, the original question/clarification dialogue, and
 per-source descriptive statistics computed in Python. Missing dates are never filled; mixed
@@ -386,7 +386,13 @@ Accepted prose is `answer` with `explanation_status=model_generated`, never `ver
 `claims` still contains the separately verified structured findings. `completion_status=complete`
 describes that structured evidence coverage, not semantic correctness of the rewritten prose.
 `narrative_status` is `disabled`, `generated`, `fallback`, or `not_eligible`; `narrative_reason`
-and `narrative_prompt_version` support diagnostics. Generation uses the same model-turn,
+and `narrative_prompt_version` support diagnostics. A citation-coverage mismatch gets at most
+one complete rewrite using the unchanged evidence and explicit required IDs. Both attempts
+share the writer timeout and the original request budgets; all checks still apply. Other
+validation failures are not automatically retried. Evaluation captures preserve both attempts;
+retry traces require separate review before preference export and are not first-draft pairs.
+The iOS client decodes these status fields and labels a failed writer as a data-summary fallback,
+even when the underlying deterministic claims are verified. Generation uses the same model-turn,
 context, concurrency and total-time budgets, plus a separate maximum 30-second writer timeout
 by default. Failure preserves the verified template and records the fallback reason.
 This experimental stage does not relax Router refusals or permit new tool/database actions.

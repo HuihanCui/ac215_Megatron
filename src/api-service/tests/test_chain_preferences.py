@@ -118,3 +118,29 @@ def test_rejects_upstream_gaps_tampering_and_unsupported_chosen(mutation, reason
         review["chosen_answer"] = "You recorded 999999 bpm."
     with pytest.raises(ValueError, match=reason):
         candidate(trace, review)
+
+
+def test_retry_audit_preserves_scope_but_export_requires_separate_review():
+    from healthops.assistant.contracts import AskResponse
+    from healthops.assistant.model import ModelTurn
+    from scripts.eval_writer_chain import audit
+
+    trace, review = fixture()
+    last = trace["turns"][0]
+    first = last["model_calls"][0]
+    first["raw_text"] = draft(ids=["wrong-card"]).text
+    facts = json.loads(first["messages"][1]["content"])["evidence"]
+    second = copy.deepcopy(first)
+    second["messages"] = narrative.coverage_repair(
+        first["messages"], ModelTurn(text=first["raw_text"]), facts
+    )
+    second["raw_text"] = draft().text
+    last["model_calls"].append(second)
+    response = AskResponse.model_validate(last["response"])
+    assert all(audit(response, last["model_calls"], trace["gold_tool_query"]).values())
+    with pytest.raises(ValueError, match="retries require separate review"):
+        candidate(trace, review)
+    second["messages"][-1]["content"] = "Use different evidence"
+    assert not audit(response, last["model_calls"], trace["gold_tool_query"])[
+        "writer_repair_matches_contract"
+    ]

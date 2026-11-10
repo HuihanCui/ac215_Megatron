@@ -58,6 +58,12 @@ public enum ExplanationStatus: String, TolerantEnum {
     case unknown
 }
 
+public enum NarrativeStatus: String, TolerantEnum {
+    case disabled, generated, fallback
+    case notEligible = "not_eligible"
+    case unknown
+}
+
 public enum RowQuality: String, TolerantEnum {
     case value
     case unusable  // records exist, no reliable value (for example overlapping intervals)
@@ -195,6 +201,8 @@ public struct AskResponse: Decodable, Equatable, Sendable {
     public var conversationVersion: Int?
     public var status: DataStatus
     public var explanationStatus: ExplanationStatus
+    public var narrativeStatus: NarrativeStatus?
+    public var narrativeReason: String?
     public var answer: String
     public var claims: [VerifiedClaim]
     public var cards: [Card]
@@ -202,6 +210,7 @@ public struct AskResponse: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case status, explanationStatus = "explanation_status", answer, claims, cards, disclaimer
+        case narrativeStatus = "narrative_status", narrativeReason = "narrative_reason"
         case clarification, conversationExpiresAt = "conversation_expires_at"
         case conversationID = "conversation_id", conversationVersion = "conversation_version"
     }
@@ -214,6 +223,8 @@ public struct AskResponse: Decodable, Equatable, Sendable {
         conversationVersion = try c.decodeIfPresent(Int.self, forKey: .conversationVersion)
         status = try c.decode(DataStatus.self, forKey: .status)
         explanationStatus = try c.decode(ExplanationStatus.self, forKey: .explanationStatus)
+        narrativeStatus = try c.decodeIfPresent(NarrativeStatus.self, forKey: .narrativeStatus)
+        narrativeReason = try c.decodeIfPresent(String.self, forKey: .narrativeReason)
         answer = try c.decode(String.self, forKey: .answer)
         claims = try c.decodeIfPresent([VerifiedClaim].self, forKey: .claims) ?? []
         cards = try c.decodeIfPresent([Card].self, forKey: .cards) ?? []
@@ -227,6 +238,7 @@ public struct AskResponse: Decodable, Equatable, Sendable {
 public struct AnswerPresentation: Equatable, Sendable {
     public enum ExplanationBadge: Equatable, Sendable {
         case verified  // every finding checked against the cards
+        case fallback  // writer failed; a verified data summary remains available
         case generated  // AI prose passed basic checks, not semantic verification
         case unverified  // fallback text shown; cards still carry the data
         case notApplicable  // refusal, clarification or error: no explanation step
@@ -235,6 +247,7 @@ public struct AnswerPresentation: Equatable, Sendable {
     public let dataStatusLabel: String
     public let explanationBadge: ExplanationBadge
     public let showsCards: Bool
+    public let writerNotice: String?
 
     public init(_ response: AskResponse) {
         switch response.status {
@@ -250,7 +263,10 @@ public struct AnswerPresentation: Equatable, Sendable {
         }
         // Only a known `answered` + `verified` pair earns the verified badge. An unknown data
         // status with a verified explanation is still shown as unverified.
-        if response.status == .answered, response.explanationStatus == .verified {
+        let answered = [.answered, .insufficientData].contains(response.status)
+        if answered, response.narrativeStatus == .fallback, response.explanationStatus == .verified {
+            explanationBadge = .fallback
+        } else if response.status == .answered, response.explanationStatus == .verified {
             explanationBadge = .verified
         } else if [.answered, .insufficientData].contains(response.status), response.explanationStatus == .modelGenerated {
             explanationBadge = .generated
@@ -258,6 +274,13 @@ public struct AnswerPresentation: Equatable, Sendable {
             explanationBadge = .notApplicable
         } else {
             explanationBadge = .unverified
+        }
+        if explanationBadge == .fallback {
+            writerNotice = response.narrativeReason == "model_unavailable_or_timeout"
+                ? "The AI explanation could not finish in time. Showing the checked data summary."
+                : "The AI explanation could not be completed reliably. Showing the checked data summary."
+        } else {
+            writerNotice = nil
         }
         showsCards = !response.cards.isEmpty
     }

@@ -624,14 +624,28 @@ class Assistant:
             if len(json.dumps(payload)) > self.settings.model_context_budget_chars:
                 state.narrative_reason = "context_budget"
                 return {"route": "end"}
-            # One optional generation within the same semaphore, total deadline and
-            # turn budget. Failed narration keeps the already verified template answer.
+            # At most one citation-coverage repair, sharing the original writer timeout,
+            # semaphore and total request/turn budgets. Never waive the output checks.
+            attempts = 0
+            answer, reason = None, None
             try:
                 async with asyncio.timeout(
                     min(self.settings.narrative_timeout_seconds, max(0, deadline.remaining - 0.1))
                 ):
-                    turn = await self.model.complete(payload, [])
-                answer, reason = narrative.validate(turn, facts)
+                    for attempt in range(2):
+                        if graph["model_turns"] + attempts >= self.settings.max_model_turns:
+                            reason = "model_turn_budget"
+                            break
+                        attempts += 1
+                        turn = await self.model.complete(payload, [])
+                        answer, reason = narrative.validate(turn, facts)
+                        if answer is not None or reason != "evidence_coverage_mismatch":
+                            break
+                        if attempt == 0:
+                            payload = narrative.coverage_repair(payload, turn, facts)
+                            if len(json.dumps(payload)) > self.settings.model_context_budget_chars:
+                                reason = "context_budget"
+                                break
             except (ModelError, TimeoutError):
                 answer, reason = None, "model_unavailable_or_timeout"
             state.narrative_reason = reason
@@ -643,7 +657,7 @@ class Assistant:
                 state.explanation_status = "model_generated"
                 state.narrative_status = "generated"
                 state.narrative_facts = facts
-            return {"model_turns": graph["model_turns"] + 1, "route": "end"}
+            return {"model_turns": graph["model_turns"] + attempts, "route": "end"}
 
         builder = StateGraph(_GraphState)
         builder.add_node("model", model_node)

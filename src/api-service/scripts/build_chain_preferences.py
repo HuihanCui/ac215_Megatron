@@ -36,7 +36,10 @@ def candidate(trace, review):
     checks = audit(response, last["model_calls"], trace["gold_tool_query"])
     if not all(checks.values()):
         raise ValueError("Evidence/trace checks failed; fix upstream before training")
-    call = writer_calls(last["model_calls"])[0]
+    writers = writer_calls(last["model_calls"])
+    if len(writers) != 1:
+        raise ValueError("Writer retries require separate review; do not export as a first draft")
+    call = writers[0]
     if call.get("tools"):
         raise ValueError("The final writer must be tool-free")
     payload = json.loads(call["messages"][1]["content"])

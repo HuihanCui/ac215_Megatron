@@ -156,6 +156,27 @@ def messages(question_context: str, facts: dict, language: str) -> list[dict]:
     ]
 
 
+def coverage_repair(payload: list[dict], turn: ModelTurn, facts: dict) -> list[dict]:
+    """Request one complete rewrite using the unchanged evidence and exact citation set."""
+    return payload + [
+        {"role": "assistant", "content": turn.text or ""},
+        {
+            "role": "user",
+            "content": json.dumps(
+                {
+                    "validation_error": "evidence_coverage_mismatch",
+                    "required_evidence_ids": [s["evidence_id"] for s in facts["sources"]],
+                    "instruction": "Rewrite the complete answer using the same evidence above. "
+                    "Use every required evidence ID exactly once; omit no source, including a "
+                    "source with missing or unusable readings. Briefly explain each source's "
+                    "relevant result or limitation, not just its ID. Do not add measurements. "
+                    "Return only the same answer/evidence_ids JSON object in the user's language.",
+                }
+            ),
+        },
+    ]
+
+
 def validate(turn: ModelTurn, facts: dict) -> tuple[str | None, str | None]:
     """Reject protocol/citation/date/number errors. Does NOT prove prose semantics."""
     from healthops.assistant.narrative_checks import checked_numeric_text, numeric_diagnostic

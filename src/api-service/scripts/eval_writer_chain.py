@@ -98,18 +98,28 @@ def audit(response, calls, gold):
         "expected_tool_result": expected_results_present(response.evidence, gold),
     }
     writers = writer_calls(calls)
-    checks["writer_called_once"] = len(writers) == 1
+    checks["writer_calls_bounded"] = 1 <= len(writers) <= 2
     checks["writer_input_matches_cards"] = False
     checks["writer_dialogue_matches_scope"] = False
-    if len(writers) == 1:
-        supplied = json.loads(writers[0]["messages"][1]["content"])
-        checks["writer_input_matches_cards"] = supplied["evidence"] == packet(
-            cards, str(response.time_semantics.today)
+    checks["writer_repair_matches_contract"] = len(writers) == 1
+    if 1 <= len(writers) <= 2:
+        from healthops.assistant.model import ModelTurn
+        from healthops.assistant.narrative import coverage_repair, validate
+
+        facts = packet(cards, str(response.time_semantics.today))
+        supplied = [json.loads(w["messages"][1]["content"]) for w in writers]
+        checks["writer_input_matches_cards"] = all(p["evidence"] == facts for p in supplied)
+        checks["writer_dialogue_matches_scope"] = all(
+            json.loads(p["user_request"])["confirmed_request"] == response.request_spec
+            for p in supplied
         )
-        context = json.loads(supplied["user_request"])
-        checks["writer_dialogue_matches_scope"] = (
-            context["confirmed_request"] == response.request_spec
-        )
+        if len(writers) == 2:
+            first = ModelTurn(text=writers[0].get("raw_text"))
+            checks["writer_repair_matches_contract"] = (
+                not writers[0].get("tool_calls")
+                and validate(first, facts)[1] == "evidence_coverage_mismatch"
+                and writers[1]["messages"] == coverage_repair(writers[0]["messages"], first, facts)
+            )
     return checks
 
 
