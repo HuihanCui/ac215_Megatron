@@ -40,11 +40,12 @@ restore and export on the GPU before accepting the pilot. Ten epochs is a ceilin
 
 ## Data approval and export
 
-The reviewed pool is 24 training and 7 validation pairs, with five additional blocked
-cases excluded. Seven training candidates previously retained pending-replacement metadata.
-Their saved wording was checked against captured evidence under the owner's instruction to
-proceed, with a separate assistant-review record. Original human comments were not overwritten
-or relabeled as human approval. The export preserves all chosen wording and exact model inputs.
+The final owner-approved pool contains 28 training and 7 validation pairs, with five additional
+blocked cases excluded. On 2026-11-10 the owner confirmed the consolidated workbook, including
+the latest three revised chosen completions. Historical pending decisions remain labeled as
+superseded rather than being mistaken for the current approval. The bundle was re-exported
+from that workbook with new pair approvals and a manifest bound to its SHA-256. The export
+preserves the approved chosen wording and exact captured model inputs.
 Previously reviewed development validation is not an independent benchmark.
 
 `data.inspect` checks the exact captured messages and rejected model completion, synthetic
@@ -169,9 +170,12 @@ Training receives only train/validation JSONL and its manifest, never the holdou
 The 2026-11-10 local review export contains 28 training pairs and seven unchanged validation
 pairs. Three development captures were added to the previous 25-pair export: explicit Chinese
 sleep-duration units, a sparse Chinese sleep-week summary, and five-metric source attribution.
-Their captured prompts, evidence and rejected outputs are unchanged; the chosen completions
-have assistant review under the owner's instruction and remain labeled as awaiting human
-confirmation. They are not independent test cases. At global batch size four, an epoch has
+Their captured prompts, evidence and rejected outputs are unchanged; the final chosen
+completions have the owner's explicit confirmation. They are not independent test cases.
+The final training file differs from the earlier 28-pair package in exactly those three
+chosen completions; the validation JSONL is byte-identical. The new immutable GCS bundle
+prefix and manifest hash are passed explicitly to Vertex, preventing use of the older package.
+At global batch size four, an epoch has
 seven complete batches; this is a constraint of the pinned loader, not a general requirement
 that every dataset size be divisible by its batch size. The five previously blocked pairs
 remain excluded. The private review workbook retains historical decisions and the exact
