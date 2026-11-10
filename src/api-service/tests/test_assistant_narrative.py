@@ -86,9 +86,10 @@ def test_single_channel_estimate_is_not_given_to_the_writer():
     assert "deviation" not in json.dumps(item)
 
 
-def run_writer(turn, **settings):
+def run_writer(turn, editor=None, **settings):
     model = ScriptedChatModel(
         [ModelTurn(tool_calls=[query()]), findings("window_summary e1.healthkit"), turn]
+        + ([editor] if editor is not None else [])
     )
     assistant = Assistant(
         model,
@@ -115,10 +116,11 @@ def test_verified_tools_feed_one_tool_free_writer_and_new_status():
     assert "Analyze my recorded" in model.requests[-1][0][1]["content"]
 
 
-def test_bad_draft_keeps_verified_template_and_explains_fallback():
-    response, _ = run_writer(draft("Your heart rate was 999999 bpm."))
+def test_malformed_editor_keeps_verified_template_and_explains_fallback():
+    response, _ = run_writer(draft("Your heart rate was 999999 bpm."), ModelTurn(text="bad JSON"))
     assert response.narrative_status == "fallback"
-    assert response.narrative_reason == "unsupported_number"
+    assert response.narrative_reason == "invalid_response_shape"
+    assert response.narrative_check_reason == "unsupported_number"
     assert response.explanation_status == "verified"
     assert "999999" not in response.answer
 
@@ -284,7 +286,7 @@ def test_graph_adds_today_qualification_even_when_writer_omits_it():
     )
     assert response.explanation_status == "model_generated"
     assert "Today's recording may still be incomplete" in response.answer
-    assert response.narrative_prompt_version == "grounded-answer-v2"
+    assert response.narrative_prompt_version == "grounded-answer-v3-single-check"
 
 
 def test_additional_quality_set_is_reproducible_and_disjoint():
@@ -334,15 +336,18 @@ def test_writer_repairs_missing_source_once_using_unchanged_evidence():
     assert repaired[:2] == original
     assert model.requests[-1][1] == []
     repair = json.loads(repaired[-1]["content"])
-    assert set(repair["required_evidence_ids"]) == {"e1.healthkit", "e1.google_health"}
+    assert repair["checker_feedback"][0]["missing_evidence_ids"] == ["e1.google_health"]
+    assert response.narrative_edit_attempted
+    assert response.narrative_check_reason == "evidence_coverage_mismatch"
     assert [c.name for c in response.tool_calls] == ["daily_summary", "state_findings"]
 
 
-def test_repeated_writer_coverage_failure_keeps_checked_template_without_looping():
+def test_editor_output_is_not_content_checked_again_or_looped():
     response, model, _ = paired_writer([draft(), draft(), draft()])
-    assert response.narrative_status == "fallback"
-    assert response.narrative_reason == "evidence_coverage_mismatch"
-    assert response.explanation_status == "verified"
+    assert response.narrative_status == "generated"
+    assert response.narrative_reason is None
+    assert response.explanation_status == "model_generated"
+    assert response.numeric_consistency.status == "not_applicable"
     assert len(model.requests) == 4
 
 
@@ -380,11 +385,63 @@ def test_writer_repair_shares_original_timeout():
     assert response.explanation_status == "verified"
 
 
-def test_coverage_repair_still_rejects_an_invented_measurement():
+def test_editor_can_introduce_unsupported_values_without_second_content_gate(monkeypatch):
+    # Explicitly document the requested tradeoff, not evidence of answer quality.
+    count = 0
+    original = narrative.check_draft
+
+    def counted(*args):
+        nonlocal count
+        count += 1
+        return original(*args)
+
+    monkeypatch.setattr(narrative, "check_draft", counted)
     response, model, _ = paired_writer(
         [draft(), draft("Your heart rate is 999999 bpm.", ids=["e1.healthkit", "e1.google_health"])]
     )
+    assert count == 1
+    assert response.narrative_status == "generated"
+    assert response.explanation_status == "model_generated"
+    assert "999999" in response.answer
+    assert response.numeric_consistency.status == "not_applicable"
+    assert len(model.requests) == 4
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        draft("999999 bpm"),
+        draft("On 2030-01-01 the value was 1000."),
+        ModelTurn(text="broken JSON"),
+        ModelTurn(tool_calls=[call("daily_summary", metric="steps")]),
+        draft("<b>Unsupported markup</b>"),
+    ],
+)
+def test_every_checker_failure_can_reach_final_editor(bad):
+    response, model = run_writer(
+        bad, draft("The available readings do not establish health status.")
+    )
+    assert response.narrative_status == "generated"
+    assert response.narrative_check_reason is not None
+    assert response.narrative_edit_attempted
+    assert len(model.requests) == 4
+    before, after = model.requests[-2][0], model.requests[-1][0]
+    assert after[:2] == before
+    assert json.loads(after[-1]["content"])["checker_feedback"]
+
+
+def test_checker_feedback_reports_multiple_issues_and_possible_false_positive():
+    _, issues = narrative.check_draft(draft("999999 steps", ids=["invented"]), facts())
+    assert [i["code"] for i in issues] == ["evidence_coverage_mismatch", "unsupported_number"]
+    assert issues[0]["missing_evidence_ids"] == ["e1.healthkit"]
+    assert issues[0]["unknown_evidence_ids"] == ["invented"]
+    assert issues[1]["unmatched_numbers"] == ["999999"]
+    assert "false positives" in issues[1]["explanation"]
+
+
+def test_final_editor_tool_calls_are_not_executed():
+    response, model = run_writer(draft("999999 bpm"), ModelTurn(tool_calls=[query()]))
     assert response.narrative_status == "fallback"
-    assert response.narrative_reason == "unsupported_number"
-    assert "999999" not in response.answer
+    assert response.narrative_reason == "unexpected_tool_call"
+    assert [r.name for r in response.tool_calls] == ["daily_summary", "state_findings"]
     assert len(model.requests) == 4

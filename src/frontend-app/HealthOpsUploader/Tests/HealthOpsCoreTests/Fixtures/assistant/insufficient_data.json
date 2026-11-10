@@ -91,6 +91,8 @@
     "thinking": null
   },
   "model_text": "There are no records in that window.",
+  "narrative_check_reason": null,
+  "narrative_edit_attempted": false,
   "narrative_prompt_version": null,
   "narrative_reason": null,
   "narrative_status": "disabled",

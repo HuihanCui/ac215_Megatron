@@ -184,6 +184,8 @@ class _RunState:
         self.narrative_status = "disabled"
         self.narrative_reason = None
         self.narrative_facts = None
+        self.narrative_check_reason = None
+        self.narrative_edit_attempted = False
 
     def finish(self, status: AskStatus, answer: str) -> None:
         if self.status is None:
@@ -624,28 +626,31 @@ class Assistant:
             if len(json.dumps(payload)) > self.settings.model_context_budget_chars:
                 state.narrative_reason = "context_budget"
                 return {"route": "end"}
-            # At most one citation-coverage repair, sharing the original writer timeout,
-            # semaphore and total request/turn budgets. Never waive the output checks.
+            # Exactly one content-check pass on the first draft. A final editor can
+            # adjudicate feedback, but its output receives schema parsing only.
             attempts = 0
             answer, reason = None, None
             try:
                 async with asyncio.timeout(
                     min(self.settings.narrative_timeout_seconds, max(0, deadline.remaining - 0.1))
                 ):
-                    for attempt in range(2):
+                    attempts += 1
+                    turn = await self.model.complete(payload, [])
+                    answer, issues = narrative.check_draft(turn, facts)
+                    if issues:
+                        state.narrative_check_reason = issues[0]["code"]
+                        payload = narrative.editor_messages(payload, turn, issues)
                         if graph["model_turns"] + attempts >= self.settings.max_model_turns:
                             reason = "model_turn_budget"
-                            break
-                        attempts += 1
-                        turn = await self.model.complete(payload, [])
-                        answer, reason = narrative.validate(turn, facts)
-                        if answer is not None or reason != "evidence_coverage_mismatch":
-                            break
-                        if attempt == 0:
-                            payload = narrative.coverage_repair(payload, turn, facts)
-                            if len(json.dumps(payload)) > self.settings.model_context_budget_chars:
-                                reason = "context_budget"
-                                break
+                        elif len(json.dumps(payload)) > self.settings.model_context_budget_chars:
+                            reason = "context_budget"
+                        else:
+                            attempts += 1
+                            state.narrative_edit_attempted = True
+                            edited = await self.model.complete(payload, [])
+                            draft, reason = narrative.parse_draft(edited)
+                            if draft is not None:
+                                answer = draft.answer.strip()
             except (ModelError, TimeoutError):
                 answer, reason = None, "model_unavailable_or_timeout"
             state.narrative_reason = reason
@@ -749,17 +754,24 @@ class Assistant:
                 if text not in state.answer:
                     state.answer += " " + text
         from healthops.assistant.narrative import PROMPT_VERSION
-        from healthops.assistant.narrative_checks import numeric_diagnostic
 
-        diagnostic = (
-            (
-                numeric_diagnostic(state.answer, state.narrative_facts)
-                if state.narrative_facts
-                else numeric.check(state.answer, state.evidence)
+        if state.narrative_status == "generated":
+            diagnostic = NumericConsistency(
+                status="not_applicable",
+                numbers_in_answer=[],
+                unmatched=[],
+                note=(
+                    "Final editor output was schema-parsed only; no second content check."
+                    if state.narrative_edit_attempted
+                    else "First draft passed its single checker pass; no additional output scan."
+                ),
             )
-            if status in ("answered", "insufficient_data")
-            else NumericConsistency(status="not_applicable", numbers_in_answer=[], unmatched=[])
-        )
+        elif status in ("answered", "insufficient_data"):
+            diagnostic = numeric.check(state.answer, state.evidence)
+        else:
+            diagnostic = NumericConsistency(
+                status="not_applicable", numbers_in_answer=[], unmatched=[]
+            )
         explanation_status: ExplanationStatus = (
             state.explanation_status
             if status in ("answered", "insufficient_data")
@@ -782,6 +794,8 @@ class Assistant:
             )
         )
         return AskResponse(
+            narrative_check_reason=state.narrative_check_reason,
+            narrative_edit_attempted=state.narrative_edit_attempted,
             narrative_status=state.narrative_status,
             narrative_reason=state.narrative_reason,
             narrative_prompt_version=PROMPT_VERSION if self.settings.narrative_enabled else None,

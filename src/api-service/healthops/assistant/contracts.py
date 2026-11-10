@@ -161,6 +161,9 @@ class AskResponse(BaseModel):
     # Generated prose passes only basic checks; verified claims remain separate below.
     narrative_status: Literal["disabled", "generated", "fallback", "not_eligible"] = "disabled"
     narrative_reason: str | None = None
+    # Initial checker feedback is retained even when the final editor returns an answer.
+    narrative_check_reason: str | None = None
+    narrative_edit_attempted: bool = False
     narrative_prompt_version: str | None = None
     clarification: ClarificationForm | None = None
     conversation_expires_at: datetime | None = None

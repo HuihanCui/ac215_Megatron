@@ -103,8 +103,8 @@ def audit(response, calls, gold):
     checks["writer_dialogue_matches_scope"] = False
     checks["writer_repair_matches_contract"] = len(writers) == 1
     if 1 <= len(writers) <= 2:
-        from healthops.assistant.model import ModelTurn
-        from healthops.assistant.narrative import coverage_repair, validate
+        from healthops.assistant.model import ModelTurn, ToolCallRequest
+        from healthops.assistant.narrative import check_draft, editor_messages
 
         facts = packet(cards, str(response.time_semantics.today))
         supplied = [json.loads(w["messages"][1]["content"]) for w in writers]
@@ -114,12 +114,14 @@ def audit(response, calls, gold):
             for p in supplied
         )
         if len(writers) == 2:
-            first = ModelTurn(text=writers[0].get("raw_text"))
-            checks["writer_repair_matches_contract"] = (
-                not writers[0].get("tool_calls")
-                and validate(first, facts)[1] == "evidence_coverage_mismatch"
-                and writers[1]["messages"] == coverage_repair(writers[0]["messages"], first, facts)
+            first = ModelTurn(
+                text=writers[0].get("raw_text"),
+                tool_calls=[ToolCallRequest(**c) for c in writers[0].get("tool_calls", [])],
             )
+            _, issues = check_draft(first, facts)
+            checks["writer_repair_matches_contract"] = bool(issues) and writers[1][
+                "messages"
+            ] == editor_messages(writers[0]["messages"], first, issues)
     return checks
 
 

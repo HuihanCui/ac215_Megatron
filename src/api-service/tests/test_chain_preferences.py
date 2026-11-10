@@ -131,9 +131,9 @@ def test_retry_audit_preserves_scope_but_export_requires_separate_review():
     first["raw_text"] = draft(ids=["wrong-card"]).text
     facts = json.loads(first["messages"][1]["content"])["evidence"]
     second = copy.deepcopy(first)
-    second["messages"] = narrative.coverage_repair(
-        first["messages"], ModelTurn(text=first["raw_text"]), facts
-    )
+    first_turn = ModelTurn(text=first["raw_text"])
+    _, issues = narrative.check_draft(first_turn, facts)
+    second["messages"] = narrative.editor_messages(first["messages"], first_turn, issues)
     second["raw_text"] = draft().text
     last["model_calls"].append(second)
     response = AskResponse.model_validate(last["response"])

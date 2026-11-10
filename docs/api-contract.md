@@ -376,28 +376,37 @@ per-source descriptive statistics computed in Python. Missing dates are never fi
 statistical bases are not averaged together. Single-channel experimental quantiles stay in the
 card and are excluded from the writer input, because they cannot answer a device comparison.
 
-The writer's JSON must cite every supplied evidence ID. Basic checks reject unknown/missing IDs,
-unsupported numerical values, unsupported recognized dates, tool calls and markup. ISO dates,
-Arabic-digit Chinese calendar dates, and English month-name dates are validated against the
-fact packet before removal from numerical checks; ambiguous yearless dates are rejected.
-This is not a parser for all possible calendar expressions. These checks do **not** prove
-correct attribution, direction, causality, medical safety, or that the user's question was answered.
-Accepted prose is `answer` with `explanation_status=model_generated`, never `verified`.
-`claims` still contains the separately verified structured findings. `completion_status=complete`
-describes that structured evidence coverage, not semantic correctness of the rewritten prose.
-`narrative_status` is `disabled`, `generated`, `fallback`, or `not_eligible`; `narrative_reason`
-and `narrative_prompt_version` support diagnostics. A citation-coverage mismatch gets at most
-one complete rewrite using the unchanged evidence and explicit required IDs. Both attempts
-share the writer timeout and the original request budgets; all checks still apply. Other
-validation failures are not automatically retried. Evaluation captures preserve both attempts;
-retry traces require separate review before preference export and are not first-draft pairs.
+The first draft receives exactly one Python checker pass. The checker reports schema/tool-call
+errors, missing or unknown evidence IDs, unexpected markup, unsupported recognized dates, and
+unmatched numbers. Feedback includes missing/unknown IDs, unmatched numeric tokens and nearby
+text spans where applicable. Date/number checks are lexical and can produce false positives;
+they do **not** prove attribution, trend significance, causality or answer relevance.
+
+A passing first draft is returned. Any checker finding can trigger one final-editor call with
+the unchanged original question/evidence, the original draft, and structured checker feedback.
+The same model judges the feedback against the evidence and can correct valid findings or
+retain supported content when the checker is wrong. Its output is parsed only for the required
+JSON schema, a nonempty answer and absence of tool calls. **There is no second content check**:
+incorrect IDs, numbers, dates or conclusions introduced by the editor can reach the answer.
+Both calls share the writer timeout, model-turn, context and request budgets; a malformed,
+unavailable or over-budget editor preserves the checked template instead of looping.
+
+Generated prose has `explanation_status=model_generated`, never `verified`. `claims` and
+`completion_status=complete` describe the earlier structured verification, not final prose.
+`narrative_status` remains `disabled`, `generated`, `fallback`, or `not_eligible`.
+`narrative_reason` records terminal fallback errors; `narrative_check_reason` retains the initial
+checker finding even after successful editing; `narrative_edit_attempted` reports whether the
+editor was called. `narrative_prompt_version` identifies the policy. Generated responses set
+`numeric_consistency.status=not_applicable` with an explanatory note: response assembly does
+not run another numeric scan. Evaluation can independently score saved outputs offline;
+those scores do not gate the response. Retry traces still require separate preference review.
 The iOS client decodes these status fields and labels a failed writer as a data-summary fallback,
 even when the underlying deterministic claims are verified. Generation uses the same model-turn,
 context, concurrency and total-time budgets, plus a separate maximum 30-second writer timeout
 by default. Failure preserves the verified template and records the fallback reason.
 This experimental stage does not relax Router refusals or permit new tool/database actions.
 
-Writer prompt `grounded-answer-v2` receives Python-computed absolute distances and tied/closest
+Writer policy `grounded-answer-v3-single-check` receives Python-computed absolute distances and tied/closest
 channels for reconciliation, rather than the potentially confusing `attribution` field (which
 means farther from the estimate). These calculations do not establish device accuracy or prove
 the prose reproduces them faithfully. Daily summaries include signed change, magnitude and
