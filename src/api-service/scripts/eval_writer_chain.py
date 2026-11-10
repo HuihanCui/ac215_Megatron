@@ -165,6 +165,7 @@ def load_accounts(folder, factory, *, required_accounts=None, allow_edge=True):
 async def run(args):
     guard_database(args.database_url)
     holdout = getattr(args, "holdout", False)
+    regression = getattr(args, "pretraining", False)
     required_accounts = ACCOUNTS
     if holdout:
         from eval.writer_holdout_cases import ACCOUNTS as holdout_accounts
@@ -174,6 +175,10 @@ async def run(args):
             raise ValueError("Run the frozen holdout as a whole; use development for smoke tests")
         required_accounts = holdout_accounts
         rows = holdout_cases()
+    elif regression:
+        from eval.pretraining_cases import cases as pretraining_cases
+
+        rows = pretraining_cases()
     elif args.multimetric:
         from eval.writer_multimetric_cases import cases as multimetric_cases
 
@@ -241,6 +246,8 @@ async def run(args):
         "suite": (
             "heldout_new_accounts_20"
             if holdout
+            else "development_pretraining_30"
+            if regression
             else "development_multimetric_18"
             if args.multimetric
             else "supplemental_explicit_edge_probes"
@@ -306,9 +313,11 @@ async def run(args):
             )
         for case in rows:
             credential = accounts[case["source_user_id"]]
-            queries = case.get("expected_queries") or [
-                {"tool": case["expected_tool"], "arguments": case["expected_arguments"]}
-            ]
+            queries = (
+                case["expected_queries"]
+                if "expected_queries" in case
+                else [{"tool": case["expected_tool"], "arguments": case["expected_arguments"]}]
+            )
             golds = []
             for query in queries:
                 spec = core.toolbox.registry[query["tool"]]
@@ -347,6 +356,12 @@ async def run(args):
                 if response.status_code != 200:
                     break
                 body = AskResponse.model_validate(response.json())
+                if regression:
+                    from eval.pretraining_cases import stage_checks
+
+                    item["stage_checks"] = stage_checks(
+                        body, case["expected_routes"][index], recorder.calls
+                    )
                 if index < len(case["questions"]) - 1:
                     if not body.conversation_id or body.routing_status != "needs_clarification":
                         item["blocked_reason"] = "expected_clarification_not_produced"
@@ -356,8 +371,11 @@ async def run(args):
                         "conversation_version": body.conversation_version,
                     }
                 else:
-                    item["evidence_checks"] = audit(body, recorder.calls, gold)
-                    item["writer_review_status"] = "pending_semantic_review"
+                    if queries:
+                        item["evidence_checks"] = audit(body, recorder.calls, gold)
+                    item["writer_review_status"] = (
+                        "pending_semantic_review" if writer_calls(recorder.calls) else "not_reached"
+                    )
             result = {
                 "id": case["id"],
                 "case": case,
@@ -408,6 +426,9 @@ if __name__ == "__main__":
     suites.add_argument("--edge-diagnostics", action="store_true")
     suites.add_argument("--multimetric", action="store_true")
     suites.add_argument("--holdout", action="store_true", help="Frozen 20 new-account test cases")
+    suites.add_argument(
+        "--pretraining", action="store_true", help="New development stage regressions"
+    )
     parser.add_argument(
         "--output",
         type=Path,

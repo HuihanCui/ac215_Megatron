@@ -147,3 +147,12 @@ The optional `reconcile` extra loads the pinned 14-day Transformer once per API 
 The assistant routes `device_reconciliation` to `reconcile_devices`; Python validates the
 evidence and renders mandatory intervals and insufficiency warnings. See
 [reconciliation setup, contracts, limitations and evaluation](../../docs/reconciliation.md).
+
+### Pretraining development regression
+
+`scripts/eval_writer_chain.py --pretraining` runs 30 development scenarios (36 turns)
+through authenticated requests, real SQL tools and the configured chat model. It requires
+an isolated loopback `healthops_test` database and a manifest-verified three-account import.
+It captures actual writer inputs; it does not supply authored evidence or approve training data.
+See the [execution report](../../docs/evidence/pretraining-regression-20261109.md) for
+stage-level results, semantic failures and reproduction prerequisites.
