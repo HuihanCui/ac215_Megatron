@@ -284,3 +284,10 @@ After the subprocess exits, all artifacts are refreshed with up to three attempt
 The final receipt is uploaded separately and last; `artifacts_synced=false` forces
 `completed=false` and `restore_verified=false`. A fully unavailable storage service
 can still prevent receipt publication, which makes the cloud job fail explicitly.
+
+Fused linear log-probabilities require `overlap_param_gather=false` in Megatron's
+`distributed_data_parallel_config`. All three execution modes set it explicitly;
+the launcher checks it again after NeMo merges inherited defaults, before dataset
+preflight or worker initialization. A duplicate output claim exits without overwriting
+prior artifacts and reports the existing receipt status plus the original training-log
+location. Missing or unreadable receipts do not authorize reuse of an output prefix.

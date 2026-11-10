@@ -25,6 +25,16 @@ def verify_nemo(root, config):
             raise ValueError(f"Pinned upstream interface changed: {name}")
 
 
+def validate_runtime_config(resolved):
+    """Reject known incompatible settings after NeMo resolves inherited defaults."""
+    megatron = resolved["policy"]["megatron_cfg"]
+    if megatron.get("use_fused_linear_logprobs") and (
+        megatron.get("distributed_data_parallel_config", {}).get("overlap_param_gather")
+        is not False
+    ):
+        raise ValueError("Fused logprobs require explicit overlap_param_gather=false")
+
+
 def verify_bundle(path):
     manifest = json.loads((path / "manifest.json").read_text())
     if (
@@ -110,6 +120,8 @@ def configuration(config, bundle, manifest, nemo_root, snapshot, output, mode):
                 "sequence_parallel": True,
                 "activation_checkpointing": True,
                 "use_fused_linear_logprobs": True,
+                # NeMo's fused forward bypasses the parameter-prefetch hook.
+                "distributed_data_parallel_config": {"overlap_param_gather": False},
                 "fp8_cfg": {"enabled": False},
                 "peft": {
                     "enabled": True,
@@ -249,6 +261,7 @@ def main():
     from omegaconf import OmegaConf
 
     resolved = OmegaConf.to_container(load_config(target), resolve=True)
+    validate_runtime_config(resolved)
     report = preflight_data(resolved)
     if any(report[s]["rows"] != manifest["counts"][s] for s in report):
         raise ValueError("NeMo preprocessing changed the dataset counts")

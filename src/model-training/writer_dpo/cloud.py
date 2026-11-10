@@ -157,6 +157,36 @@ def receipt(output, returncode, input_hashes):
     }
 
 
+def claim_output(client, uri, mode):
+    """Keep exclusive ownership, but explain a restart without masking its first failure."""
+    bucket, prefix = gcs_path(uri)
+    try:
+        client.bucket(bucket).blob(prefix + "/claimed.json").upload_from_string(
+            json.dumps({"mode": mode, "claimed_at": time.time()}),
+            content_type="application/json",
+            if_generation_match=0,
+        )
+    except Exception as exc:
+        if getattr(exc, "code", None) != 412:
+            raise
+        status = "No readable final receipt; the earlier attempt may still be active."
+        try:
+            prior = json.loads(
+                client.bucket(bucket).blob(prefix + "/receipt.json").download_as_bytes()
+            )
+            completed, code = prior.get("completed"), prior.get("returncode")
+            if type(completed) is bool and type(code) is int:
+                status = f"Existing receipt: completed={completed}, returncode={code}."
+        except Exception:
+            pass
+        raise SystemExit(
+            f"Output prefix already claimed: {uri}. {status} "
+            f"Inspect {uri}/training.log for the original failure. "
+            "This duplicate start will not overwrite artifacts or restart training. "
+            "Use a new output prefix for an intentional retry."
+        ) from None
+
+
 def main():
     from google.cloud import storage
 
@@ -182,15 +212,11 @@ def main():
             or prefix.startswith(destination[1] + "/")
         ):
             raise ValueError("Outputs must not overlap immutable inputs")
-    args.workdir.mkdir(parents=True, exist_ok=False)
     os.environ["HEALTHOPS_RUN_IDENTITY"] = args.output_uri.rstrip("/")
     output = args.workdir / "output"
     client = storage.Client()
-    client.bucket(destination[0]).blob(destination[1] + "/claimed.json").upload_from_string(
-        json.dumps({"mode": args.mode, "claimed_at": time.time()}),
-        content_type="application/json",
-        if_generation_match=0,
-    )
+    claim_output(client, args.output_uri, args.mode)
+    args.workdir.mkdir(parents=True, exist_ok=False)
     process = None
     previous = {}
     code = 1

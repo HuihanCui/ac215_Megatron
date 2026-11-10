@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from writer_dpo.data import export_bundle, fingerprint, inspect, pair, verify_capture
-from writer_dpo.launch import bounded_run, configuration, verify_bundle
+from writer_dpo.launch import bounded_run, configuration, validate_runtime_config, verify_bundle
 from writer_dpo.snapshot import CONFIG, verify_snapshot
 
 
@@ -202,6 +202,29 @@ def test_nondivisible_train_batch_must_not_silently_drop_rows(tmp_path):
             tmp_path,
             "train",
         )
+
+
+@pytest.mark.parametrize("mode", ["smoke", "train", "restore-check"])
+def test_fused_logprobs_disable_parameter_prefetch_in_every_mode(tmp_path, mode):
+    cfg = configuration(
+        json.loads(CONFIG.read_text()),
+        tmp_path,
+        {"counts": {"train": 28, "validation": 7}},
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        mode,
+    )
+    validate_runtime_config(cfg)
+    megatron = cfg["policy"]["megatron_cfg"]
+    assert megatron["use_fused_linear_logprobs"] is True
+    assert megatron["distributed_data_parallel_config"]["overlap_param_gather"] is False
+    megatron["distributed_data_parallel_config"]["overlap_param_gather"] = True
+    with pytest.raises(ValueError, match="overlap_param_gather=false"):
+        validate_runtime_config(cfg)
+    del megatron["distributed_data_parallel_config"]
+    with pytest.raises(ValueError, match="explicit"):
+        validate_runtime_config(cfg)
 
 
 def test_tokenizer_only_snapshot_is_not_trainable(tmp_path):

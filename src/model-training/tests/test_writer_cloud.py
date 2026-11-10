@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from writer_dpo.cloud import (
+    claim_output,
     fetch_manifest,
     finalize_results,
     gcs_path,
@@ -30,6 +31,18 @@ class MemoryStore:
         store = self
 
         class Blob:
+            def download_as_bytes(self):
+                return store.objects[name]
+
+            def upload_from_string(self, value, *, content_type, if_generation_match):
+                assert if_generation_match == 0
+                if name in store.objects:
+                    error = RuntimeError("simulated GCS precondition failure")
+                    error.code = 412
+                    raise error
+                store.objects[name] = value.encode()
+                store.writes.append(name)
+
             def download_to_filename(self, path):
                 Path(path).write_bytes(store.objects[name])
 
@@ -38,6 +51,38 @@ class MemoryStore:
                 store.writes.append(name)
 
         return Blob()
+
+
+@pytest.mark.parametrize("prior", [None, b"invalid json", b'{"completed":false,"returncode":1}'])
+def test_duplicate_start_reports_prior_status_without_overwriting(prior):
+    store = MemoryStore({})
+    claim_output(store, "gs://bucket/run", "smoke")
+    original = dict(store.objects)
+    if prior is not None:
+        store.objects["run/receipt.json"] = prior
+    with pytest.raises(SystemExit) as error:
+        claim_output(store, "gs://bucket/run", "smoke")
+    message = str(error.value)
+    assert "Output prefix already claimed" in message
+    assert "gs://bucket/run/training.log" in message
+    assert "new output prefix" in message
+    if prior and prior.startswith(b"{"):
+        assert "completed=False, returncode=1" in message
+    else:
+        assert "No readable final receipt" in message
+    assert store.objects["run/claimed.json"] == original["run/claimed.json"]
+    assert store.writes == ["run/claimed.json"]
+
+
+def test_claim_permission_error_is_not_misreported_as_duplicate():
+    class Denied(MemoryStore):
+        def bucket(self, name):
+            error = RuntimeError("simulated permission failure")
+            error.code = 403
+            raise error
+
+    with pytest.raises(RuntimeError, match="permission"):
+        claim_output(Denied({}), "gs://bucket/run", "smoke")
 
 
 def inputs(name="train.jsonl", content=b"synthetic preference"):
