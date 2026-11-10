@@ -5,11 +5,12 @@ Megatron Core backend, BF16 frozen base weights and LoRA adapters. It is **not N
 The application router, tool selection, SQL tools and evidence validation are unchanged.
 The reconciliation models and `make train-vertex` remain separate workloads.
 
-Status: CPU contract checks, reviewed data export and Vertex staging code are available.
-The runtime now pins the official NeMo RL v0.8.0 AMD64 image and its matching source revision.
-The image build and full-weight preparation were submitted to Cloud Build on 2026-11-08.
-An A100 smoke run is still required before declaring this runtime compatible; no trained-model
-deployment or four-card throughput result is claimed.
+Status as of 2026-11-10: the pinned four-A100 runtime completed the three-step smoke,
+passed the separate two-process checkpoint restore check (nine checks), and completed
+60 formal optimizer steps on the approved 28/7 training/validation split. Final artifacts
+were uploaded successfully. Validation preference accuracy is not generated-answer quality.
+Adapter export and matched BF16 writer replay are the next acceptance gate; the phone API
+continues to use its existing model until independent evaluation supports a deployment.
 
 ## Fixed experiment
 
@@ -128,8 +129,7 @@ and `--mode restore-check` now provides a separate two-process functional verifi
 It saves after step one, restarts from that checkpoint, verifies the selected weights and
 optimizer plus the restored step/sample cursor, then requires one more step and changed
 weight files. Both phases retain the same scheduler horizon and dataset. CPU contract
-tests exercise failures as well as success; actual four-GPU restoration remains unverified
-until this mode completes on the pinned runtime. This does not claim bitwise equivalence.
+tests exercise failures as well as success; the four-GPU restoration check passed on the pinned runtime on 2026-11-10. This does not claim bitwise equivalence.
 No automated topology sweep,
 automatic resource provisioning is performed by the launcher.
 
@@ -291,3 +291,20 @@ the launcher checks it again after NeMo merges inherited defaults, before datase
 preflight or worker initialization. A duplicate output claim exits without overwriting
 prior artifacts and reports the existing receipt status plus the original training-log
 location. Missing or unreadable receipts do not authorize reuse of an output prefix.
+
+### Post-training export and paired replay
+
+[posttrain.py](posttrain.py) verifies the completed training receipt and selected checkpoint
+file hashes, reconstructs the pinned base Megatron checkpoint, and calls the hash-pinned
+upstream LoRA-to-Hugging-Face converter. It exports a PEFT adapter and checks that its tensors
+are finite and include learned, nonzero LoRA B weights. These checks are not a numerical
+round-trip equivalence proof.
+
+The subsequent base/adapted replay uses the same Transformers SDPA stack, BF16 precision,
+tokenizer, greedy generation, 800-token output limit and thinking-disabled chat template.
+The 11 original captured test inputs and two frozen duration inputs are hash-checked;
+inputs are never truncated. This is a separate controlled comparison from historical Ollama
+Q4 results. Raw outputs retain pending semantic labels, and no test data enters training.
+The worker uploads stage logs and a final receipt, with a 90-minute subprocess bound;
+the submitted Vertex job must also have a resource lifetime limit. No endpoint is exposed
+and this runner does not alter production routing or provision resources itself.
