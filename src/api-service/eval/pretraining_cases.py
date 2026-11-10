@@ -141,6 +141,38 @@ def cases():
     return rows
 
 
+def multibudget_cases():
+    """Phone-inspired scopes on synthetic accounts, never copied personal records."""
+    import copy
+
+    rows = []
+    for base in cases():
+        if base["family"] != "partial_resume":
+            continue
+        for metrics in (
+            ["heart_rate", "resting_heart_rate", "sleep_duration"],
+            ["resting_heart_rate", "steps", "hrv_sdnn", "hrv_rmssd", "sleep_duration"],
+        ):
+            row = copy.deepcopy(base)
+            row["id"] = f"{base['source_user_id']}-multibudget-{len(metrics)}"
+            row["family"] = f"multibudget_{len(metrics)}"
+            row["questions"][1] = ", ".join(metrics)
+            row["expected_queries"] = [
+                {
+                    "tool": "daily_summary",
+                    "arguments": dict(base["expected_queries"][0]["arguments"], metric=metric),
+                }
+                for metric in metrics
+            ]
+            row["semantic_rubric"] = (
+                "Cover every requested metric and source, including missing readings. "
+                "Keep heart rate separate from resting heart rate, and SDNN from RMSSD. "
+                "Do not drop evidence to fit budgets; retain partial-day qualifications."
+            )
+            rows.append(row)
+    return rows
+
+
 def stage_checks(response, expected_route, calls):
     """Observable contract checks, not a semantic answer-quality score."""
     from scripts.eval_writer_chain import writer_calls

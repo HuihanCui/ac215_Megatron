@@ -5,7 +5,7 @@ is a dimensional/arithmetic diagnostic, not verification of dates, attribution o
 """
 
 import re
-from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 
 NUMBER = r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 HOUR = r"(?:hours?|hrs?|h)(?![a-z])|\u5c0f\u65f6|\u5c0f\u6642"
@@ -22,11 +22,6 @@ DURATION = re.compile(
     rf"|(?P<s>{NUMBER})\s*(?:{SECOND}))",
     re.I,
 )
-APPROX = re.compile(
-    r"\b(?:about|approximately|around|roughly|rounded|rounding)\b"
-    r"|\u7ea6|\u5927\u6982|\u56db\u820d\u4e94\u5165",
-    re.I,
-)
 SUMMARY_FIELDS = (
     "minimum",
     "maximum",
@@ -34,6 +29,7 @@ SUMMARY_FIELDS = (
     "first_to_last_change",
     "absolute_change",
 )
+CONVERSION_TOLERANCE_SECONDS = Decimal(120)
 
 
 def seconds_values(facts: dict) -> set[Decimal]:
@@ -72,7 +68,8 @@ def checked_duration_text(answer: str, facts: dict) -> tuple[str, list[str], lis
     """Mask duration spans only after checking the whole quantity in seconds.
 
     A composite minute/second component must be in [0, 60). Exact conversions need
-    no qualifier. Rounded hours/minutes require an approximation or rounding marker;
+    no qualifier. Hour/minute conversions allow an absolute 120-second tolerance;
+    zero and sign changes are never introduced by that tolerance;
     precision is determined by the last displayed component. Seconds retain the
     existing numeric checker's rounding convention. Invalid spans are returned even
     when their component digits happen to occur elsewhere in the evidence.
@@ -95,18 +92,27 @@ def checked_duration_text(answer: str, facts: dict) -> tuple[str, list[str], lis
         total = sum(v * factors[k] for k, v in parts)
         key, last = parts[-1]
         quantum = Decimal(1).scaleb(min(0, last.as_tuple().exponent))
-        context = answer[max(0, match.start() - 32) : min(len(answer), match.end() + 40)]
-        rounded = factors[key] == 1 or bool(APPROX.search(context))
         try:
-            matched = total in pool or (
-                rounded
-                and any(
-                    (v / factors[key]).quantize(
-                        quantum, rounding=ROUND_HALF_EVEN if factors[key] == 1 else ROUND_HALF_UP
+            matched = (
+                total in pool
+                or (
+                    any(k in {"h", "m"} for k, _ in parts)
+                    and total != 0
+                    and any(
+                        v != 0
+                        and (v > 0) == (total > 0)
+                        and abs(total - v) <= CONVERSION_TOLERANCE_SECONDS
+                        for v in pool
                     )
-                    * factors[key]
-                    == total
-                    for v in pool
+                )
+                or (
+                    factors[key] == 1
+                    and any(
+                        (v / factors[key]).quantize(quantum, rounding=ROUND_HALF_EVEN)
+                        * factors[key]
+                        == total
+                        for v in pool
+                    )
                 )
             )
         except InvalidOperation:

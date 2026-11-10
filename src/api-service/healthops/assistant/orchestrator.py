@@ -21,6 +21,7 @@ from langsmith import tracing_context
 from healthops.assistant import numeric
 from healthops.assistant.cards import WARNING_TEXT, build_cards
 from healthops.assistant.claims import FALLBACK_EXPLANATION, FindingsParams, render_explanation
+from healthops.assistant.context import compact_messages, request_size
 from healthops.assistant.contracts import (
     AskRequest,
     AskResponse,
@@ -49,13 +50,15 @@ from healthops.tools.local_days import ToolInputError
 
 @dataclass
 class AssistantSettings:
-    max_tool_calls: int = 4
-    max_model_turns: int = 6
+    # Up to eight confirmed metrics, finalization and bounded correction.
+    max_tool_calls: int = 12
+    # Sequential metric queries plus finalization, correction and writer/editor.
+    max_model_turns: int = 14
     # Wall-clock budget for the whole request: queueing, model calls and tool execution.
     deadline_seconds: float = 120.0
     # Characters of the full request sent to the model (system prompt, question, tool schemas,
     # model output and tool results). Characters, not tokens: a conservative proxy.
-    model_context_budget_chars: int = 24_000
+    model_context_budget_chars: int = 48_000
     evidence_budget_bytes: int = 262_144
     max_concurrency: int = 2
     allow_today_override: bool = False
@@ -285,9 +288,8 @@ class Assistant:
                 else tools
             )
             # Full request size, not only tool results: the model receives all of this.
-            request_chars = len(json.dumps(messages, separators=(",", ":"))) + len(
-                json.dumps(active_tools, separators=(",", ":"))
-            )
+            model_messages = compact_messages(messages)
+            request_chars = request_size(model_messages, active_tools)
             if request_chars > self.settings.model_context_budget_chars:
                 state.finish(
                     "budget_exceeded",
@@ -297,7 +299,7 @@ class Assistant:
                 return {"route": "end"}
             try:
                 async with asyncio.timeout(max(deadline.remaining, 0)):
-                    turn: ModelTurn = await self.model.complete(messages, active_tools)
+                    turn: ModelTurn = await self.model.complete(model_messages, active_tools)
             except ModelConnectionError:
                 state.finish("model_error", MODEL_UNAVAILABLE)
                 return {"route": "end"}
@@ -623,7 +625,7 @@ class Assistant:
                 state.narrative_reason = "unsupported_card_kind"
                 return {"route": "end"}
             payload = narrative.messages(context or request.question, facts, language)
-            if len(json.dumps(payload)) > self.settings.model_context_budget_chars:
+            if request_size(payload) > self.settings.model_context_budget_chars:
                 state.narrative_reason = "context_budget"
                 return {"route": "end"}
             # Exactly one content-check pass on the first draft. A final editor can
@@ -642,7 +644,7 @@ class Assistant:
                         payload = narrative.editor_messages(payload, turn, issues)
                         if graph["model_turns"] + attempts >= self.settings.max_model_turns:
                             reason = "model_turn_budget"
-                        elif len(json.dumps(payload)) > self.settings.model_context_budget_chars:
+                        elif request_size(payload) > self.settings.model_context_budget_chars:
                             reason = "context_budget"
                         else:
                             attempts += 1

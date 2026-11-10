@@ -32,10 +32,10 @@ class Settings(BaseSettings):
     assistant_max_output_tokens: int = 800
     assistant_temperature: float = 0.0
     assistant_thinking: bool | None = None
-    assistant_max_tool_calls: int = 4
-    assistant_max_model_turns: int = 6
+    assistant_max_tool_calls: int = 12
+    assistant_max_model_turns: int = 14
     assistant_deadline_seconds: float = 120.0
-    assistant_model_context_budget_chars: int = 24_000
+    assistant_model_context_budget_chars: int = 48_000
     assistant_evidence_budget_bytes: int = 262_144
     assistant_max_concurrency: int = 2
     assistant_narrative_enabled: bool = False

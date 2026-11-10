@@ -229,7 +229,7 @@ def check_draft(turn: ModelTurn, facts: dict) -> tuple[str | None, list[dict]]:
                     ],
                     "explanation": "These tokens did not match evidence numbers. "
                     "Explicit durations are compared to seconds-based measurements as whole "
-                    "quantities; approximate hour/minute rounding needs an explicit marker. "
+                    "quantities with a 120-second hour/minute conversion tolerance. "
                     "Check whether other tokens are measurements, abbreviated dates, counts "
                     "or unit conversions; this lexical checker can produce false positives.",
                 }

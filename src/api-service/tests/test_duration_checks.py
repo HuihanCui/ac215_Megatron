@@ -65,7 +65,7 @@ def test_explicit_rounding_and_carry(answer, value):
 @pytest.mark.parametrize(
     "answer",
     [
-        "Recorded 7 hours 9 minutes.",
+        "Recorded 7 hours 11 minutes.",
         "Recorded about 7 hours 99 minutes.",
         "Recorded about 8 hours 8 minutes.",
         "Recorded -7 hours 8 minutes.",
@@ -100,7 +100,23 @@ def test_only_usable_seconds_evidence_can_support_duration(evidence):
 def test_component_digits_already_in_metadata_do_not_bypass_quantity_check():
     evidence = facts()
     evidence["metadata"] = [7, 9, 8, 99]
-    assert validate("7 hours 9 minutes.", evidence) == "unsupported_number"
+    assert validate("7 hours 11 minutes.", evidence) == "unsupported_number"
+
+
+@pytest.mark.parametrize("seconds", [25560, 25680, 25800])
+def test_conversion_tolerance_is_inclusive(seconds):
+    assert validate("7 hours 8 minutes.", facts(str(seconds))) is None
+
+
+@pytest.mark.parametrize("seconds", [25559, 25801, 0, -25680])
+def test_tolerance_does_not_accept_larger_errors_zero_or_sign_changes(seconds):
+    assert validate("7 hours 8 minutes.", facts(str(seconds))) == "unsupported_number"
+
+
+def test_tolerance_does_not_change_seconds_only_measurements_or_missingness():
+    assert validate("25780 seconds.") == "unsupported_number"
+    assert validate("0 hours.", facts("60")) == "unsupported_number"
+    assert validate("1 minute.", facts("0")) == "unsupported_number"
 
 
 def test_dates_and_citations_still_checked_independently():
@@ -130,3 +146,7 @@ def test_dimensional_check_does_not_claim_to_verify_source_attribution():
     )
     # Quantity membership alone cannot prove which source it describes.
     assert checked_duration_text("HealthKit recorded 8 hours.", evidence)[2] == []
+
+
+def test_approximation_marker_does_not_expand_the_two_minute_tolerance():
+    assert validate("About 7 hours.") == "unsupported_number"

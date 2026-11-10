@@ -94,3 +94,38 @@ separate full-chain evaluation. Mechanical validity is not a semantic pass.
 
 Full Docker integration, data-service suites and training on GPUs were not run
 for this bounded checker/data update.
+
+## Follow-up: owner-approved tolerance and multi-metric budget
+
+The owner subsequently selected an inclusive **120-second absolute tolerance**
+for hour/minute conversions. This supersedes the stricter rounding-marker rule
+above. The tolerance does not apply to seconds-only measurements, missing data,
+zero/nonzero substitutions or sign changes. An approximation marker does not
+permit errors larger than the two-minute conversion tolerance.
+
+The previous default of four tool calls could not finish five metric queries
+plus `state_findings`. Defaults are now twelve tool calls and fourteen model
+turns, allowing up to eight confirmed metrics, finalization, bounded correction
+and writer/editor turns. Explicit lower configuration overrides still apply;
+wall-clock, context, evidence size and correction limits remain unchanged.
+The synthetic five-metric regression verifies all five missing-data results,
+finalization and a writer call. Existing exhaustion tests still reject loops.
+
+## Multi-metric request budgets
+
+The phone exposed two distinct application limits: four tool calls and 24,000
+serialized characters. Defaults now allow 12 tool calls, 14 model turns and
+48,000 Unicode characters. The existing wall-clock deadline and evidence byte
+limit remain enforced. `assistant/context.py` shares only identical definitions
+and repeated hints across tool messages; changed definitions, observations,
+zeros, dates, providers, warnings and evidence references remain present. It
+works on a request copy and does not mutate stored evidence or cards. Unicode
+characters are counted directly rather than charging six characters per JSON
+ASCII escape. This is still a character proxy, not a tokenizer guarantee.
+
+Targeted API verification on 2026-11-10: 157 tests passed across duration,
+context, scope/repair, assistant, narrative and limit modules. The five-metric
+scripted test checks five queries plus final findings under default limits.
+The compaction test checks that repeated definitions shrink while changed
+semantics and every observation/warning remain. These unit results do not prove
+real-model accuracy or imply that the phone service has been redeployed.
