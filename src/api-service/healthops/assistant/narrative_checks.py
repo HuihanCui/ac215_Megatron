@@ -27,7 +27,7 @@ EN = re.compile(rf"\b({MONTH})\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(\d{{4}}))?\
 EN_REVERSED = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({MONTH})(?:\s+(\d{{4}}))?\b", re.I)
 
 
-def checked_numeric_text(answer: str, facts: dict) -> str | None:
+def _calendar_text(answer: str, facts: dict) -> str | None:
     """Return calendar-free text, or None for an invalid/unsupported/ambiguous date."""
     allowed = {date.fromisoformat(d) for d in ISO.findall(json.dumps(facts))}
     invalid = False
@@ -54,15 +54,29 @@ def checked_numeric_text(answer: str, facts: dict) -> str | None:
     text = EN_REVERSED.sub(lambda m: remove(m[3], MONTHS[m[2][:3].lower()], m[1]), text)
     if invalid:
         return None
-    # numeric.py's legacy word boundary otherwise misses numbers next to Chinese
-    # characters. Do not alter that diagnostic for existing non-writer callers.
-    return re.sub(r"[\u3400-\u9fff]", " ", text)
+    return text
+
+
+def checked_numeric_text(answer: str, facts: dict) -> str | None:
+    """Compatibility entry point for calendar validation and legacy digit parsing."""
+    text = _calendar_text(answer, facts)
+    return None if text is None else re.sub(r"[\u3400-\u9fff]", " ", text)
 
 
 def numeric_diagnostic(answer: str, facts: dict) -> NumericConsistency:
-    text = checked_numeric_text(answer, facts)
+    from healthops.assistant.duration_checks import checked_duration_text
+
+    text = _calendar_text(answer, facts)
     if text is None:
         return NumericConsistency(
             status="unmatched", numbers_in_answer=[], unmatched=["unsupported_date"]
         )
-    return numeric.check(text, [facts])
+    text, durations, invalid = checked_duration_text(text, facts)
+    result = numeric.check(re.sub(r"[\u3400-\u9fff]", " ", text), [facts])
+    return NumericConsistency(
+        status="unmatched"
+        if invalid or result.unmatched
+        else ("consistent" if durations or result.numbers_in_answer else "not_applicable"),
+        numbers_in_answer=result.numbers_in_answer + durations,
+        unmatched=result.unmatched + invalid,
+    )

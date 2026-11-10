@@ -11,6 +11,7 @@ from healthops.assistant.narrative import PROMPT_VERSION, SYSTEM, validate
 
 ROOT = Path(__file__).resolve().parents[1]
 FROZEN_INPUTS_SHA256 = "74123deb9030526e799dfcec4923544a37bf0fd0af117fcdd6d4257fd5582710"
+DURATION_INPUTS_SHA256 = "da41bbeeb206ff0a60f3a3f69011953874c4e9a97b169efc0d047aadfaf6273a"
 
 
 def messages_hash(messages):
@@ -46,13 +47,15 @@ def writer_model(url, model):
     )
 
 
-def load_inputs(folder):
+def load_inputs(folder, *, duration=False):
     path = folder / "writer-baseline-inputs.jsonl"
-    if hashlib.sha256(path.read_bytes()).hexdigest() != FROZEN_INPUTS_SHA256:
+    expected_hash = DURATION_INPUTS_SHA256 if duration else FROZEN_INPUTS_SHA256
+    expected_count = 2 if duration else 11
+    if hashlib.sha256(path.read_bytes()).hexdigest() != expected_hash:
         raise ValueError("Frozen writer test inputs changed")
     rows = [json.loads(line) for line in path.read_text().splitlines()]
-    if len(rows) != 11 or len({r["id"] for r in rows}) != 11:
-        raise ValueError("Expected the 11 valid captured writer inputs from 20 test scenarios")
+    if len(rows) != expected_count or len({r["id"] for r in rows}) != expected_count:
+        raise ValueError(f"Expected {expected_count} valid captured writer inputs")
     for row in rows:
         if (
             row["split"] != "heldout_test"
@@ -119,6 +122,11 @@ def compare_reviews(before, after):
 
 async def run(args):
     rows = load_inputs(args.baseline)
+    supplement = getattr(args, "duration_supplement", None)
+    if supplement:
+        rows += load_inputs(supplement, duration=True)
+        if len({row["id"] for row in rows}) != len(rows):
+            raise ValueError("Duplicate test ids across suites")
     output = args.output.resolve()
     if not output.is_relative_to((ROOT / ".local/eval").resolve()):
         raise ValueError("Test responses must stay under api-service/.local/eval")
@@ -129,9 +137,10 @@ async def run(args):
         "serving_precision": args.serving_precision,
         "model": args.model,
         "inputs_sha256": FROZEN_INPUTS_SHA256,
-        "full_chain_scenarios": 20,
-        "writer_replay_inputs": 11,
-        "upstream_not_reached_in_original_baseline": 9,
+        "duration_inputs_sha256": DURATION_INPUTS_SHA256 if supplement else None,
+        "full_chain_scenarios": 26 if supplement else 20,
+        "writer_replay_inputs": len(rows),
+        "upstream_not_reached_in_original_baseline": 13 if supplement else 9,
         "temperature": 0.0,
         "max_tokens": 800,
         "enable_thinking": False,
@@ -152,6 +161,11 @@ async def run(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", type=Path, default=ROOT / ".local/eval/writer-holdout-v1")
+    parser.add_argument(
+        "--duration-supplement",
+        type=Path,
+        help="Append the two frozen writer inputs from six test-only duration scenarios",
+    )
     parser.add_argument("--model-url", required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument(

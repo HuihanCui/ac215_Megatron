@@ -176,10 +176,19 @@ def load_accounts(folder, factory, *, required_accounts=None, allow_edge=True):
 
 async def run(args):
     guard_database(args.database_url)
-    holdout = getattr(args, "holdout", False)
+    duration_holdout = getattr(args, "duration_holdout", False)
+    holdout = getattr(args, "holdout", False) or duration_holdout
     regression = getattr(args, "pretraining", False)
     required_accounts = ACCOUNTS
-    if holdout:
+    if duration_holdout:
+        from eval.writer_duration_cases import cases as duration_cases
+        from eval.writer_holdout_cases import ACCOUNTS as duration_import_accounts
+
+        if args.limit:
+            raise ValueError("Run the duration holdout as a whole")
+        required_accounts = duration_import_accounts
+        rows = duration_cases()
+    elif holdout:
         from eval.writer_holdout_cases import ACCOUNTS as holdout_accounts
         from eval.writer_holdout_cases import frozen_cases as holdout_cases
 
@@ -256,7 +265,9 @@ async def run(args):
         "status": "running",
         "execution": "authenticated_ASGI_API_real_PostgreSQL_and_models",
         "suite": (
-            "heldout_new_accounts_20"
+            "heldout_duration_units_6"
+            if duration_holdout
+            else "heldout_new_accounts_20"
             if holdout
             else "development_pretraining_30"
             if regression
@@ -437,6 +448,9 @@ if __name__ == "__main__":
     suites = parser.add_mutually_exclusive_group()
     suites.add_argument("--edge-diagnostics", action="store_true")
     suites.add_argument("--multimetric", action="store_true")
+    suites.add_argument(
+        "--duration-holdout", action="store_true", help="Six supplemental bilingual duration cases"
+    )
     suites.add_argument("--holdout", action="store_true", help="Frozen 20 new-account test cases")
     suites.add_argument(
         "--pretraining", action="store_true", help="New development stage regressions"

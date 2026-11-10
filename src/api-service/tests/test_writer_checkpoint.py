@@ -48,6 +48,12 @@ def test_tampered_frozen_replay_fails_before_inference(tmp_path):
         load_inputs(tmp_path)
 
 
+def test_duration_supplement_is_also_hash_pinned(tmp_path):
+    (tmp_path / "writer-baseline-inputs.jsonl").write_text("{}\n")
+    with pytest.raises(ValueError, match="changed"):
+        load_inputs(tmp_path, duration=True)
+
+
 def test_mechanical_pass_remains_semantically_unreviewed():
     facts = {"sources": [{"evidence_id": "e1"}]}
     raw = json.dumps({"answer": "No conclusion is supported.", "evidence_ids": ["e1"]})

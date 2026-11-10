@@ -221,9 +221,16 @@ def check_draft(turn: ModelTurn, facts: dict) -> tuple[str | None, list[dict]]:
                         draft.answer[max(0, m.start() - 12) : m.end() + 12]
                         for m in re.finditer(r"\d+(?:[.,]\d+)*", draft.answer)
                         if m.group() in unmatched
+                    ]
+                    + [
+                        item
+                        for item in unmatched
+                        if item in draft.answer and not item.replace(".", "").isdigit()
                     ],
                     "explanation": "These tokens did not match evidence numbers. "
-                    "Check whether they are measurements, abbreviated dates, counts "
+                    "Explicit durations are compared to seconds-based measurements as whole "
+                    "quantities; approximate hour/minute rounding needs an explicit marker. "
+                    "Check whether other tokens are measurements, abbreviated dates, counts "
                     "or unit conversions; this lexical checker can produce false positives.",
                 }
             )
