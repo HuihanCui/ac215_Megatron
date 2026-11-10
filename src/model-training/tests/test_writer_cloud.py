@@ -6,7 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from writer_dpo.cloud import fetch_manifest, gcs_path, receipt, upload_results
+from writer_dpo.cloud import (
+    fetch_manifest,
+    finalize_results,
+    gcs_path,
+    receipt,
+    sync_results,
+    upload_results,
+)
 from writer_dpo.snapshot import upload_snapshot
 from writer_dpo.vertex import job_spec
 
@@ -97,6 +104,72 @@ def test_exit_zero_without_checkpoint_is_not_a_completed_smoke(tmp_path):
     assert receipt(tmp_path, 0, {})["restore_verified"] is True
     assert receipt(tmp_path, 1, {})["restore_verified"] is False
     assert receipt(tmp_path, 1, {})["completed"] is False
+
+
+def test_output_aliases_never_upload_targets_or_count_as_checkpoints(tmp_path, caplog):
+    output = tmp_path / "output"
+    output.mkdir()
+    outside = tmp_path / "private"
+    outside.mkdir()
+    (outside / "secret").write_text("must not be uploaded")
+    (output / "training.log").write_text("synthetic log")
+    (output / "latest.log").symlink_to("training.log")
+    (output / "external").symlink_to(outside / "secret")
+    (output / "checkpoints").symlink_to(outside, target_is_directory=True)
+    (output / "broken").symlink_to("missing")
+    (output / "loop").symlink_to(output, target_is_directory=True)
+    store = MemoryStore({})
+    upload_results(store, output, "gs://bucket/run", {})
+    assert store.writes == ["run/training.log"]
+    assert receipt(output, 0, {})["checkpoint_files"] == {}
+    assert "latest.log" in caplog.text
+    assert "external" in caplog.text
+
+
+def test_periodic_upload_failure_can_recover_without_aborting(tmp_path, monkeypatch):
+    import writer_dpo.cloud as cloud
+
+    original = cloud.upload_results
+    monkeypatch.setattr(cloud, "upload_results", lambda *args: (_ for _ in ()).throw(OSError()))
+    assert sync_results(MemoryStore({}), tmp_path, "gs://bucket/run", {}) == "OSError"
+    monkeypatch.setattr(cloud, "upload_results", original)
+    (tmp_path / "training.log").write_text("still training")
+    store = MemoryStore({})
+    assert sync_results(store, tmp_path, "gs://bucket/run", {}) is None
+    assert store.objects["run/training.log"] == b"still training"
+
+
+def test_final_sync_failure_still_publishes_failed_receipt(tmp_path, monkeypatch):
+    import writer_dpo.cloud as cloud
+
+    calls = []
+
+    def fail(*args):
+        calls.append(1)
+        raise OSError("synthetic upload failure")
+
+    monkeypatch.setattr(cloud, "upload_results", fail)
+    monkeypatch.setattr(cloud.time, "sleep", lambda seconds: None)
+    (tmp_path / "exit.json").write_text('{"training_completed":true}')
+    (tmp_path / "preflight.json").write_text("{}")
+    (tmp_path / "checkpoints").mkdir()
+    (tmp_path / "checkpoints" / "adapter.pt").write_bytes(b"fixture")
+    store = MemoryStore({})
+    result = finalize_results(store, tmp_path, "gs://bucket/run", 0, {"bundle": "fixture"})
+    assert len(calls) == 3
+    assert result["completed"] is False
+    assert result["artifacts_synced"] is False
+    assert result["artifact_sync_error"] == "OSError"
+    assert json.loads(store.objects["run/receipt.json"]) == result
+
+
+def test_final_receipt_is_published_last(tmp_path):
+    (tmp_path / "training.log").write_text("finished")
+    store = MemoryStore({})
+    result = finalize_results(store, tmp_path, "gs://bucket/run", 1, {})
+    assert store.writes == ["run/training.log", "run/receipt.json"]
+    assert result["artifacts_synced"] is True
+    assert result["completed"] is False
 
 
 def test_vertex_spec_binds_four_gpus_and_finite_lifetime():

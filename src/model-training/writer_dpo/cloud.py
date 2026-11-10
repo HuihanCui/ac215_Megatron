@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import logging
 import os
 import re
 import signal
@@ -11,6 +12,24 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
 from writer_dpo.data import file_hash, write_json
+
+LOG = logging.getLogger(__name__)
+
+
+def artifact_files(root):
+    """Ignore aliases, including directory links; never publish their targets."""
+    if root.is_symlink():
+        raise ValueError("Artifact root must not be a symlink")
+    for directory, dirs, files in os.walk(root, followlinks=False):
+        parent = Path(directory)
+        for name in sorted(dirs + files):
+            path = parent / name
+            if path.is_symlink():
+                LOG.warning("Skipping artifact symlink: %s", path.relative_to(root))
+                if name in dirs:
+                    dirs.remove(name)
+            elif name in files and path.is_file():
+                yield path
 
 
 def gcs_path(uri):
@@ -55,11 +74,7 @@ def fetch_manifest(client, uri, expected_hash, destination, manifest_name):
 def upload_results(client, output, uri, previous):
     """Periodic uploads are provisional; only a final receipt marks a complete run."""
     bucket, prefix = gcs_path(uri)
-    for path in sorted(output.rglob("*")):
-        if path.is_symlink():
-            raise ValueError("Output symlinks are not publishable artifacts")
-        if not path.is_file():
-            continue
+    for path in sorted(artifact_files(output)):
         relative = path.relative_to(output).as_posix()
         if relative == "receipt.json":
             continue
@@ -71,8 +86,53 @@ def upload_results(client, output, uri, previous):
         previous[relative] = signature
 
 
+def sync_results(client, output, uri, previous):
+    """A failed provisional sync must not terminate the training subprocess."""
+    try:
+        upload_results(client, output, uri, previous)
+    except Exception as exc:
+        # Avoid logging storage exception messages that may contain credentials.
+        LOG.warning("Artifact sync failed (%s); will retry", type(exc).__name__)
+        return type(exc).__name__
+    return None
+
+
+def finalize_results(client, output, uri, returncode, input_hashes):
+    """Publish an honest receipt even when checkpoint/log publication fails."""
+    try:
+        result = receipt(output, returncode, input_hashes)
+    except Exception as exc:
+        result = {
+            "completed": False,
+            "returncode": returncode,
+            "inputs": input_hashes,
+            "restore_verified": False,
+            "receipt_error": type(exc).__name__,
+        }
+    error = None
+    for attempt in range(3):
+        # Always refresh after exit: provisional checkpoints may be incomplete.
+        error = sync_results(client, output, uri, {})
+        if error is None:
+            break
+        if attempt < 2:
+            time.sleep(5)
+    result["artifacts_synced"] = error is None
+    if error:
+        result.update(completed=False, restore_verified=False, artifact_sync_error=error)
+    write_json(output / "receipt.json", result)
+    bucket, prefix = gcs_path(uri)
+    # Separate from the directory upload so a bad artifact cannot suppress it.
+    client.bucket(bucket).blob(f"{prefix}/receipt.json").upload_from_filename(
+        output / "receipt.json"
+    )
+    return result
+
+
 def receipt(output, returncode, input_hashes):
-    checkpoint_files = [p for p in (output / "checkpoints").rglob("*") if p.is_file()]
+    checkpoint_files = [
+        p for p in artifact_files(output) if p.relative_to(output).parts[0] == "checkpoints"
+    ]
     exit_path = output / "exit.json"
     completed = (
         returncode == 0
@@ -175,7 +235,7 @@ def main():
         while process.poll() is None:
             if time.monotonic() - started > 6600:
                 raise TimeoutError("Worker execution budget exhausted; preserving outputs")
-            upload_results(client, output, args.output_uri, previous)
+            sync_results(client, output, args.output_uri, previous)
             time.sleep(15)
         code = process.returncode
     finally:
@@ -189,14 +249,12 @@ def main():
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait()
         output.mkdir(parents=True, exist_ok=True)
-        result = receipt(
-            output, code, {"bundle": args.bundle_sha256, "snapshot": args.snapshot_sha256}
-        )
-        write_json(output / "receipt.json", result)
-        # Re-upload all output files after the process exits; earlier copies may be partial.
-        upload_results(client, output, args.output_uri, {})
-        client.bucket(destination[0]).blob(destination[1] + "/receipt.json").upload_from_filename(
-            output / "receipt.json"
+        result = finalize_results(
+            client,
+            output,
+            args.output_uri,
+            code,
+            {"bundle": args.bundle_sha256, "snapshot": args.snapshot_sha256},
         )
     if not result["completed"]:
         raise SystemExit(code or 1)

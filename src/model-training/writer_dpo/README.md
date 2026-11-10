@@ -274,3 +274,13 @@ uv run pytest -q tests/test_writer_checkpoint.py tests/test_writer_holdout.py \
 Tests cover approval binding, trace identity, leakage, tampering, batch loss, configuration
 limits, timeout behavior and writer-only dispatch. They use tiny synthetic fixtures and fake
 models; no real health data, inference endpoint or paid GPU is contacted.
+
+### Artifact synchronization failures
+
+The cloud wrapper skips file and directory symlinks without following their targets.
+Canonical files remain publishable; aliases are not checkpoint evidence. Provisional
+sync failures are logged and retried on the next cycle without terminating training.
+After the subprocess exits, all artifacts are refreshed with up to three attempts.
+The final receipt is uploaded separately and last; `artifacts_synced=false` forces
+`completed=false` and `restore_verified=false`. A fully unavailable storage service
+can still prevent receipt publication, which makes the cloud job fail explicitly.
