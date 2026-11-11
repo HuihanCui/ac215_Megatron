@@ -187,10 +187,28 @@ Unauthenticated visitors receive 403. Authorized requests need two separate head
 - `X-Serverless-Authorization: Bearer <Google identity token>` for Cloud Run IAM.
 - `Authorization: Bearer <synthetic account token>` for HealthOps user identity.
 
-Reviewer identities have not been granted access because their emails are not specified. Grant
-`roles/run.invoker` on this service to the intended reviewer, and share a synthetic account credential
-privately. The existing iOS client does not implement Cloud Run IAM login; changing its base URL
-alone is insufficient. Production user login and token lifecycle remain separate implementation work.
+The course TF's Google account was granted `roles/run.invoker` on this service on 2026-11-11 and
+received, privately, a 45-day token for the synthetic-v0.2 paired account (`healthops issue-token
+--days 45`). With that token the reviewer can call the service from any machine with `gcloud`
+logged in as the granted account:
+
+```bash
+URL=https://healthops-ms3-api-799925593771.us-east4.run.app
+ID=$(gcloud auth print-identity-token)
+TOKEN=<synthetic account token, shared privately>
+
+curl -s -H "X-Serverless-Authorization: Bearer $ID" -H "Authorization: Bearer $TOKEN" "$URL/v1/me"
+curl -s -H "X-Serverless-Authorization: Bearer $ID" -H "Authorization: Bearer $TOKEN" \
+  "$URL/v1/tools/reconcile?metric=sleep_duration&date=2026-08-01&timezone=America/New_York"
+```
+
+The first call returns the account (`"data_mode":"synthetic"`); the second returns the 14-day
+Transformer's estimate, interval and device attribution for that day. Both were verified with the
+reviewer token on 2026-11-11. The token was issued through a temporary IAP jump VM that was deleted
+afterwards; the database has no public address. Any further reviewer gets the same two steps:
+grant `roles/run.invoker`, issue a token, share it privately. The existing iOS client does not
+implement Cloud Run IAM login; changing its base URL alone is insufficient. Production user login
+and token lifecycle remain separate implementation work.
 
 ```bash
 gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="healthops-ms3-api"' \

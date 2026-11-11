@@ -109,6 +109,11 @@ policy would have fired on it. The week and the day of the dashboard captures sh
 
 ### The deployed service
 
-`cloud-run-curl.png` (to be added): the Cloud Run API answering an authenticated request. The
-calls themselves are in `src/api-service/README.md`; the recorded responses for the three synthetic
-accounts are in [../evidence/cloud-run-synthetic.md](../evidence/cloud-run-synthetic.md).
+`cloud-run-curl.png`: the Cloud Run API answering two authenticated requests with the reviewer
+token on 2026-11-11, both headers set (Cloud Run IAM identity token plus the synthetic account token,
+never shown). `/v1/me` returns the synthetic-v0.2 paired account (`data_mode: synthetic`);
+`/v1/tools/reconcile` returns the estimate, 90 % interval, per-channel deviations and attribution for
+2026-08-01, with `model_version 20261107T231608Z/w14/transformer` and `data_version synthetic-v0.2`,
+which ties the served model to the pipeline run of record. The calls themselves are in
+`src/api-service/README.md` and `src/deployment/cloud-run/README.md`; the recorded responses for the
+three synthetic accounts are in [../evidence/cloud-run-synthetic.md](../evidence/cloud-run-synthetic.md).
