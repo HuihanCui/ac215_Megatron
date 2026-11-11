@@ -485,14 +485,15 @@ src/
   data-processor/       Raw -> canonical parquet
   data-synthesizer/     Canonical -> hybrid synthetic cohort
   model-training/       Cross-device reconciliation models (LightGBM, Transformer, Diffusion), W&B, same image for Vertex AI
-  ml-workflow/          Vertex AI Pipeline: prepare -> train per window (GPU) -> compare; make pipeline
+  ml-workflow/          Vertex AI Pipeline: prepare -> train per window (GPU) -> compare; make pipeline (runs with uv; every step uses the model-training image)
   deployment/           Cloud Run deployment, the single-GPU VM files, and monitoring (dashboard and alert as JSON)
 configs/                Synthetic generator configuration
 data/                   README, manifests and DVC pointers; dataset contents live in DVC
 knowledge/              RAG source manifest (licences, sha256) and the project's own notes
 docs/                   API contract, architecture, runtime diagram, evidence, screenshots, mock-up, RAG example
 scripts/                Publication check and DVC tracking helper
-docker-compose.yml      Application, tests, RAG ingest (profile rag), data pipeline (profile data)
+docker-compose.yml      Application, tests, RAG ingest (profile rag), data pipeline (profile data), training (profile train)
+src/docker-compose.yml  Template entry point: includes the root stack with the same project name, services and volumes
 Makefile                make all / run / rag / app / train-smoke / train / dvc-track / dvc-pull
 ```
 
