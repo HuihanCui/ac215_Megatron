@@ -79,6 +79,16 @@ this is what a real GPU run looks like.
 one pipeline run logged: the two training runs, each training step's comparison against the rule
 baselines, and the final `compare-transformer-w14-w30` run, whose command is shown on the right.
 
+### Monitoring
+
+`cloud-monitoring-dashboard.png` (to be added): the Cloud Monitoring dashboard *HealthOps API
+(Cloud Run)* created from `src/deployment/monitoring/dashboard.json`, after a few requests to the
+service: request rate by response class, p50 and p95 latency, 5xx per minute (zero), instances,
+CPU and memory utilization.
+
+`cloud-monitoring-alert.png` (to be added): the alerting policy *HealthOps API: server errors
+(5xx)* created from `src/deployment/monitoring/alert-5xx.json`, showing its condition.
+
 ### The deployed service
 
 `cloud-run-curl.png` (to be added): the Cloud Run API answering an authenticated request. The

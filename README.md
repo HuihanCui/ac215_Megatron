@@ -181,10 +181,13 @@ contract is [docs/api-contract.md](docs/api-contract.md). Tests: unit tests in
 | Pipeline runs: per-step state, errors, lineage | Vertex AI → Pipelines → Runs | the run page links each step to its job and logs |
 | Training curves, metrics, configs, model artifacts | W&B project `healthops-m3` | filter by group `pipeline-<version>-<run id>` |
 | API requests and errors | Cloud Logging, Cloud Run service `healthops-ms3-api` | `gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="healthops-ms3-api"'` |
+| API health at a glance: request rate by response class, p50/p95 latency, 5xx, instances, CPU and memory | Cloud Monitoring dashboard **HealthOps API (Cloud Run)**, defined in [src/deployment/monitoring/dashboard.json](src/deployment/monitoring/dashboard.json) | Monitoring → Dashboards; created with one `gcloud monitoring dashboards create` command |
+| Server errors | Alerting policy "HealthOps API: server errors (5xx)", [src/deployment/monitoring/alert-5xx.json](src/deployment/monitoring/alert-5xx.json) | fires on any 5xx within five minutes; Monitoring → Alerting |
 | Cost | Billing → Reports, filtered by this project | the model VM auto-stops after two hours; Cloud SQL bills continuously |
 
 Commands and retention are in the "Monitoring and logs" section of
-[src/ml-workflow/README.md](src/ml-workflow/README.md) and in the Cloud Run README.
+[src/ml-workflow/README.md](src/ml-workflow/README.md), in the Cloud Run README, and in
+[src/deployment/monitoring/README.md](src/deployment/monitoring/README.md) for the dashboard and alert.
 
 ### Evidence and screenshots
 
@@ -202,7 +205,7 @@ service answering a request. The observed numbers behind them are in `docs/evide
 | 1. Multi-GPU or distributed training | Not applicable: the largest model is a 64-wide, two-layer Transformer that trains on all 5,000 users in about three minutes on one L4, so a second GPU would add coordination cost without saving time. The pipeline runs windows as separate single-GPU jobs instead |
 | 2. Serverless deployment (Cloud Run) | [src/deployment/cloud-run/README.md](src/deployment/cloud-run/README.md): Cloud Run API + private Cloud SQL + model VM, build and redeploy commands; evidence in [docs/evidence/cloud-run-synthetic.md](docs/evidence/cloud-run-synthetic.md). Access is IAM-protected; see "Access, logs and lifecycle" there for granting a reviewer |
 | 3. ML workflow on Vertex AI Pipelines | [src/ml-workflow](src/ml-workflow/README.md): prepare → train per window (GPU) → compare, every step a custom job on the training image; `make pipeline`; tests compile the pipeline offline |
-| 4. Production monitoring | Cloud Logging for every job and pipeline step, W&B for training curves and metrics, Cloud Run request logs for the API: commands and console paths in [src/ml-workflow/README.md](src/ml-workflow/README.md) ("Monitoring and logs") and [src/deployment/cloud-run/README.md](src/deployment/cloud-run/README.md) |
+| 4. Production monitoring | Cloud Logging for every job, pipeline step and API request; a Cloud Monitoring dashboard (request rate, p50/p95 latency, 5xx, instances, CPU, memory) and a 5xx alerting policy defined as code in [src/deployment/monitoring/](src/deployment/monitoring/README.md); W&B for training curves and metrics. Commands and console paths in [src/ml-workflow/README.md](src/ml-workflow/README.md) and [src/deployment/cloud-run/README.md](src/deployment/cloud-run/README.md) |
 | 5. Working, documented, tested API | [src/api-service/README.md](src/api-service/README.md) and [docs/api-contract.md](docs/api-contract.md) (endpoints, request and response formats, examples); unit and integration tests under `src/api-service/tests/` and the Compose `test` profile |
 | README: reproduce training, deploy, run the pipeline, call the API | The three service READMEs above plus "Running the pipelines" and "Tests" below |
 | Evidence: W&B run and deployed service responding | [docs/screenshots/](docs/screenshots/README.md) (Milestone 3 section) and the evidence files above |
@@ -470,7 +473,7 @@ src/
   data-synthesizer/     Canonical -> hybrid synthetic cohort
   model-training/       Cross-device reconciliation models (LightGBM, Transformer, Diffusion), W&B, same image for Vertex AI
   ml-workflow/          Vertex AI Pipeline: prepare -> train per window (GPU) -> compare; make pipeline
-  deployment/           Optional single-GPU VM files (not needed for Milestone 2)
+  deployment/           Cloud Run deployment, the single-GPU VM files, and monitoring (dashboard and alert as JSON)
 configs/                Synthetic generator configuration
 data/                   README, manifests and DVC pointers; dataset contents live in DVC
 knowledge/              RAG source manifest (licences, sha256) and the project's own notes
