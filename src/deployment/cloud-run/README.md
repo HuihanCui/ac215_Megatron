@@ -181,34 +181,60 @@ and the cloud `nomic-embed-text` endpoint. This is reference material, not addit
 
 ## Access, logs and lifecycle
 
-Service URL: `https://healthops-ms3-api-799925593771.us-east4.run.app`.
-Unauthenticated visitors receive 403. Authorized requests need two separate headers:
+### Reviewer quick start
 
-- `X-Serverless-Authorization: Bearer <Google identity token>` for Cloud Run IAM.
-- `Authorization: Bearer <synthetic account token>` for HealthOps user identity.
+Everything a reviewer needs is here, except the synthetic account token, which is shared privately.
 
-The course TF's Google account was granted `roles/run.invoker` on this service on 2026-11-11 and
-received, privately, a 45-day token for the synthetic-v0.2 paired account (`healthops issue-token
---days 45`). With that token the reviewer can call the service from any machine with `gcloud`
-logged in as the granted account:
+1. The reviewer's Google account must hold `roles/run.invoker` on the service (the course TF's
+   account was granted it on 2026-11-11). Log in to `gcloud` with that account:
+   `gcloud auth login`.
+2. Export the token received privately. It belongs to the synthetic-v0.2 paired account (Apple Watch
+   plus Fitbit, no real data) and expires 45 days after issue (2026-12-26 for the TF token).
+3. Call the service. Every request carries two headers: `X-Serverless-Authorization` with a Google
+   identity token for Cloud Run IAM, and `Authorization` with the synthetic account token for the
+   HealthOps user identity. Unauthenticated visitors receive 403.
 
 ```bash
 URL=https://healthops-ms3-api-799925593771.us-east4.run.app
 ID=$(gcloud auth print-identity-token)
 TOKEN=<synthetic account token, shared privately>
 
+# who am I: returns the synthetic account ("data_mode": "synthetic")
 curl -s -H "X-Serverless-Authorization: Bearer $ID" -H "Authorization: Bearer $TOKEN" "$URL/v1/me"
+
+# cross-device reconciliation by the served 14-day Transformer: estimate, 90 % interval, attribution
 curl -s -H "X-Serverless-Authorization: Bearer $ID" -H "Authorization: Bearer $TOKEN" \
   "$URL/v1/tools/reconcile?metric=sleep_duration&date=2026-08-01&timezone=America/New_York"
+
+# any other tool, same headers (full endpoint list: src/api-service/README.md, "Endpoints and example calls")
+curl -s -H "X-Serverless-Authorization: Bearer $ID" -H "Authorization: Bearer $TOKEN" \
+  "$URL/v1/tools/daily-summary?metric=steps&timezone=America/New_York&start_date=2026-08-01&end_date=2026-08-07"
+
+# the assistant (needs the model VM, see below)
+curl -s -X POST -H "X-Serverless-Authorization: Bearer $ID" -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"question":"How did I sleep on 2026-08-01?","timezone":"America/New_York"}' \
+  "$URL/v1/assistant/ask"
 ```
 
-The first call returns the account (`"data_mode":"synthetic"`); the second returns the 14-day
-Transformer's estimate, interval and device attribution for that day. Both were verified with the
-reviewer token on 2026-11-11. The token was issued through a temporary IAP jump VM that was deleted
-afterwards; the database has no public address. Any further reviewer gets the same two steps:
-grant `roles/run.invoker`, issue a token, share it privately. The existing iOS client does not
-implement Cloud Run IAM login; changing its base URL alone is insufficient. Production user login
-and token lifecycle remain separate implementation work.
+`metric` accepts `sleep_duration`, `steps` and `resting_heart_rate`; August 2026 dates have paired
+readings for this account, and a date before its history returns null estimates with a warning. Both `/v1/me` and `/v1/tools/reconcile` were verified with the TF token on
+2026-11-11 ([screenshot](../../../docs/screenshots/cloud-run-curl.png)); the reconcile response
+names the served model (`model_version 20261107T231608Z/w14/transformer`, `data_version synthetic-v0.2`).
+
+`/v1/assistant/ask` answers only while the model VM `healthops-reconcile-v100-1107` is running; it
+returns 503 otherwise. The VM is kept stopped to save cost and stops itself after two hours. A
+reviewer with Compute Engine access can start it with the `instances start` command below; starting
+can fail on GPU capacity in the zone (an L4 stockout blocked it on 2026-11-11), in which case the tool
+endpoints above still demonstrate the deployed model and the assistant is documented in
+[the frozen cloud evaluation](#frozen-306-cloud-evaluation).
+
+### Operator notes
+
+The TF token was issued with `healthops issue-token --days 45` through a temporary IAP jump VM that
+was deleted afterwards; the database has no public address. Any further reviewer gets the same two
+steps: grant `roles/run.invoker`, issue a token, share it privately. The existing iOS client does
+not implement Cloud Run IAM login; changing its base URL alone is insufficient. Production user
+login and token lifecycle remain separate implementation work.
 
 ```bash
 gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="healthops-ms3-api"' \
