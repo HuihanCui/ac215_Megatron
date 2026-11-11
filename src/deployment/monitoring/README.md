@@ -27,11 +27,13 @@ gcloud alpha monitoring policies create --policy-from-file=src/deployment/monito
 
 The first command prints the dashboard's resource name; open it at
 `https://console.cloud.google.com/monitoring/dashboards?project=ac215-project-509705`. To change a
-chart, edit the JSON and update the existing dashboard in place:
+chart, edit the JSON and recreate the dashboard (an in-place `update` needs the live etag, which
+the file does not carry, and a dashboard holds no history worth keeping):
 
 ```bash
 NAME=$(gcloud monitoring dashboards list --project=ac215-project-509705 --filter="displayName='HealthOps API (Cloud Run)'" --format="value(name)")
-gcloud monitoring dashboards update "$NAME" --config-from-file=src/deployment/monitoring/dashboard.json --project=ac215-project-509705
+gcloud monitoring dashboards delete "$NAME" --project=ac215-project-509705 --quiet
+gcloud monitoring dashboards create --config-from-file=src/deployment/monitoring/dashboard.json --project=ac215-project-509705
 ```
 
 To receive the alert somewhere, attach a notification channel (email) to the policy in the

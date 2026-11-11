@@ -81,10 +81,22 @@ baselines, and the final `compare-transformer-w14-w30` run, whose command is sho
 
 ### Monitoring
 
-`cloud-monitoring-dashboard.png` (to be added): the Cloud Monitoring dashboard *HealthOps API
-(Cloud Run)* created from `src/deployment/monitoring/dashboard.json`, after a few requests to the
-service: request rate by response class, p50 and p95 latency, 5xx per minute (zero), instances,
-CPU and memory utilization.
+![Cloud Monitoring dashboard, requests and latency](cloud-monitoring-dashboard.png)
+
+`cloud-monitoring-dashboard.png`: the Cloud Monitoring dashboard *HealthOps API (Cloud Run)*,
+created from `src/deployment/monitoring/dashboard.json`, over the hour in which we sent twenty
+authenticated readiness requests and two without a token. Top row: request rate by response class
+(the blue bar is the 200s, the small green piece the two 403s from Cloud Run IAM) and p50 / p95
+latency (one cold start at about 320 ms when the service scaled up from zero, then a few
+milliseconds per request). Second row: the 5xx panel reads "No data" because the service returned
+no server errors, which is the healthy state, and the instance count going from zero to one for
+the traffic and back to idle afterwards.
+
+![Cloud Monitoring dashboard, container resources](cloud-monitoring-dashboard-resources.png)
+
+`cloud-monitoring-dashboard-resources.png`: the lower half of the same dashboard. CPU peaks at
+about 18 % of the limit during the cold start and sits near zero while answering readiness
+checks; memory stays around 34 % of the 1 GiB limit.
 
 `cloud-monitoring-alert.png` (to be added): the alerting policy *HealthOps API: server errors
 (5xx)* created from `src/deployment/monitoring/alert-5xx.json`, showing its condition.
