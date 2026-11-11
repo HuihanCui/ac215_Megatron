@@ -98,8 +98,14 @@ the traffic and back to idle afterwards.
 about 18 % of the limit during the cold start and sits near zero while answering readiness
 checks; memory stays around 34 % of the 1 GiB limit.
 
-`cloud-monitoring-alert.png` (to be added): the alerting policy *HealthOps API: server errors
-(5xx)* created from `src/deployment/monitoring/alert-5xx.json`, showing its condition.
+![Cloud Monitoring alert policy](cloud-monitoring-alert.png)
+
+`cloud-monitoring-alert.png`: the alerting policy *HealthOps API: server errors (5xx)*, created
+from `src/deployment/monitoring/alert-5xx.json` and enabled: condition "5xx responses > 0 over
+5 minutes" on the Cloud Run request count filtered to the 5xx class, threshold 0, fires on any
+series crossing it. The one-month view shows a single 5xx on 1 November, a 503 returned while
+the assistant's model VM was stopped during the cloud evaluation, before this policy existed; the
+policy would have fired on it. The week and the day of the dashboard captures show no 5xx at all.
 
 ### The deployed service
 
