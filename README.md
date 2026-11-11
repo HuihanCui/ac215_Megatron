@@ -29,7 +29,18 @@ moved to the cloud, piece by piece, and gained a trained model. In short:
   context window on the GPU and compares the windows ([src/ml-workflow](src/ml-workflow/README.md)).
 - **The API runs on Cloud Run** with a private Cloud SQL database and a model VM for the assistant
   ([src/deployment/cloud-run](src/deployment/cloud-run/README.md)).
-- **Monitoring**: Cloud Logging for every job, pipeline step and API request, W&B for training.
+- **The trained model is served by the API.** The 14-day Transformer is the assistant's new
+  `reconcile_devices` tool (`GET /v1/tools/reconcile?metric=&date=`): an estimate of the true
+  value with a 90 % interval, each device's deviation, and four data-sufficiency red flags
+  (`history_short`, `sparse_window`, `single_device`, `wide_interval`) that force the sentence
+  "Data may not be sufficient; the result may not be reliable." Design in
+  [docs/reconciliation.md](docs/reconciliation.md); 42-scenario evaluation and the Cloud Run
+  rollout in [docs/evidence/reconciliation-cloud-2026-11-08.md](docs/evidence/reconciliation-cloud-2026-11-08.md).
+- **An optional answer writer** turns verified evidence into prose with the same Qwen3-8B after
+  claim verification; drafts that fail the JSON, evidence-ID, number or date checks fall back to
+  the verified template ([docs/evidence/answer-writing-experiment.md](docs/evidence/answer-writing-experiment.md)).
+- **Monitoring**: Cloud Logging for every job, pipeline step and API request, a Cloud Monitoring
+  dashboard and a 5xx alert for the API, W&B for training.
 
 The sections below walk through each piece: what it is, how to run it, and where the evidence is.
 
@@ -206,7 +217,7 @@ service answering a request. The observed numbers behind them are in `docs/evide
 | 2. Serverless deployment (Cloud Run) | [src/deployment/cloud-run/README.md](src/deployment/cloud-run/README.md): Cloud Run API + private Cloud SQL + model VM, build and redeploy commands; evidence in [docs/evidence/cloud-run-synthetic.md](docs/evidence/cloud-run-synthetic.md). Access is IAM-protected; see "Access, logs and lifecycle" there for granting a reviewer |
 | 3. ML workflow on Vertex AI Pipelines | [src/ml-workflow](src/ml-workflow/README.md): prepare → train per window (GPU) → compare, every step a custom job on the training image; `make pipeline`; tests compile the pipeline offline |
 | 4. Production monitoring | Cloud Logging for every job, pipeline step and API request; a Cloud Monitoring dashboard (request rate, p50/p95 latency, 5xx, instances, CPU, memory) and a 5xx alerting policy defined as code in [src/deployment/monitoring/](src/deployment/monitoring/README.md); W&B for training curves and metrics. Commands and console paths in [src/ml-workflow/README.md](src/ml-workflow/README.md) and [src/deployment/cloud-run/README.md](src/deployment/cloud-run/README.md) |
-| 5. Working, documented, tested API | [src/api-service/README.md](src/api-service/README.md) and [docs/api-contract.md](docs/api-contract.md) (endpoints, request and response formats, examples); unit and integration tests under `src/api-service/tests/` and the Compose `test` profile |
+| 5. Working, documented, tested API | The model's predictions: `GET /v1/tools/reconcile` and the assistant tool `reconcile_devices` ([docs/reconciliation.md](docs/reconciliation.md), code in `src/api-service/healthops/tools/reconcile.py`, tests `src/api-service/tests/test_reconcile*.py`, evaluation set `src/api-service/eval/assistant_reconcile.synthetic.jsonl`). All endpoints, formats and example calls: [src/api-service/README.md](src/api-service/README.md) and [docs/api-contract.md](docs/api-contract.md); unit and integration tests under `src/api-service/tests/` and the Compose `test` profile |
 | README: reproduce training, deploy, run the pipeline, call the API | The three service READMEs above plus "Running the pipelines" and "Tests" below |
 | Evidence: W&B run and deployed service responding | [docs/screenshots/](docs/screenshots/README.md) (Milestone 3 section) and the evidence files above |
 
