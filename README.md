@@ -62,7 +62,54 @@ Observed runs: three CPU jobs on 2026-10-31 (smoke, LightGBM, all three models) 
 [docs/evidence/model-training-results.md](docs/evidence/model-training-results.md); the GPU
 pipeline run of 2026-11-07 below. Headline result on 756 held-out users: LightGBM and the
 Transformer tie and beat every rule baseline, with calibrated 90 % intervals; the Diffusion model
-is not competitive at this budget; LightGBM is the model to serve.
+is not competitive at this budget. The Transformer is the model we carried forward and the one the
+API serves to the assistant as the reconciliation tool ([docs/reconciliation.md](docs/reconciliation.md));
+why, below.
+
+#### Three models considered and justification for choosing Transformer
+
+We did not pick a model first and justify it afterwards. Three model families with different
+inductive biases were trained on the same prepared table, the same user split and the same seed,
+and scored on the same 756 held-out users with the same four criteria: error of the median
+estimate, whether the 90 % interval keeps its promise, how wide that interval is, and whether the
+estimate sides with the more accurate device when the two disagree. The full tables are in
+[docs/evidence/model-training-results.md](docs/evidence/model-training-results.md).
+
+| Family | What it is | Result | Verdict |
+|---|---|---|---|
+| Gradient-boosted trees (LightGBM) | one booster per metric and quantile over one user-day row plus rolling 7/14/30-day history features | sleep 11.6 min, steps 1,032, resting HR 1.19 bpm; coverage 0.89 to 0.90; steps attribution 0.74 | strong, best calibrated, minutes to train |
+| Transformer encoder | reads the last 14 days as a sequence, direct quantile heads | sleep 12.2 min, steps 998, resting HR 1.17 bpm; coverage 0.90 to 0.93; steps attribution 0.75 | tied with LightGBM, best on steps and heart rate |
+| Conditional diffusion | generative model over truth and both devices, inpainting the truth, 50 samples per day | sleep 30.8 min, steps 1,682, resting HR 1.93 bpm; coverage 0.98 to 0.99 with intervals four to five times wider; attribution near chance | eliminated: worse than the rule baselines on sleep and steps, and it hedges instead of estimating |
+
+The diffusion model was dropped on that evidence. Between the two that work, the numbers alone
+are a tie: LightGBM is marginally better calibrated, the Transformer marginally more accurate on
+steps and resting heart rate, and sleep and heart rate are at the noise floor of the synthetic
+data for both. The decision to develop the Transformer rested on four reasons that the numbers do
+not show:
+
+1. **It is a time-series model, not a model of summary statistics.** The Transformer reads the
+   last 14 days as an ordered sequence, each day with both devices' readings, their missingness
+   masks and context, and attends across days. LightGBM sees one day plus a few fixed rolling
+   averages (7, 14 and 30-day means and the past device gap), which collapse the history into
+   summary numbers before the model ever sees it. Reconciling two devices is a question about how
+   their readings move together over days, so the family that models the sequence is the natural
+   fit, and it is the only one whose history length is a real, testable design choice: "how many
+   days of history help?" is exactly what the Vertex AI pipeline asked (14 versus 30 days, the
+   14-day window kept on the evidence). The same question cannot be put to LightGBM without
+   redesigning its features.
+2. **Steps is the one metric with room to improve**, since sleep and heart rate already sit at the
+   noise floor, and the Transformer is the better of the two there, overall and for paired users.
+3. **It extends to what the product wants next without changing architecture**: predicting
+   tomorrow is the same model with the target shifted by one day; the LLM tool receives a window
+   of days, which is the model's native input. Missing readings are handled by the per-day mask,
+   not by imputation.
+4. **It trains in about three minutes on one L4**, so the GPU path we built is used, and
+   re-training on every new data version is cheap.
+
+LightGBM stays in the repository as the calibrated baseline every Transformer run is compared
+against. The Diffusion model stays as a documented negative result with its configuration, so the
+comparison can be re-run if a GPU budget for it ever makes sense. The served model is the 14-day
+Transformer, in the API and in the assistant's `reconcile` tool.
 
 ### The ML workflow: Vertex AI Pipelines on the GPU
 
@@ -152,6 +199,7 @@ service answering a request. The observed numbers behind them are in `docs/evide
 | 1. Experiment tracking (W&B) | Every training run logs config, curves, test metrics, structure table and the saved model to W&B project `healthops-m3` ([src/model-training/README.md](src/model-training/README.md), "Weights & Biases"); the key lives in Secret Manager, never in Git |
 | 1. Serverless training on Vertex AI, logged and reproducible | `make train-vertex` (one custom job) and `make pipeline` (the pipeline); image built by Cloud Build; observed runs in [docs/evidence/model-training-results.md](docs/evidence/model-training-results.md) (CPU, three models) and [docs/evidence/pipeline-window-comparison.md](docs/evidence/pipeline-window-comparison.md) (GPU, Transformer 14 vs 30 days) |
 | 1. GPU training | The training image has a CUDA build (`TORCH_VARIANT=cu132`); the pipeline's training steps ran on `g2-standard-4` + NVIDIA L4 in Toronto (quota approved in three regions). GPU use is evidenced by W&B system metrics and a 7 to 16 × speed-up over the same jobs on CPU: [docs/evidence/pipeline-window-comparison.md](docs/evidence/pipeline-window-comparison.md) |
+| 1. Multi-GPU or distributed training | Not applicable: the largest model is a 64-wide, two-layer Transformer that trains on all 5,000 users in about three minutes on one L4, so a second GPU would add coordination cost without saving time. The pipeline runs windows as separate single-GPU jobs instead |
 | 2. Serverless deployment (Cloud Run) | [src/deployment/cloud-run/README.md](src/deployment/cloud-run/README.md): Cloud Run API + private Cloud SQL + model VM, build and redeploy commands; evidence in [docs/evidence/cloud-run-synthetic.md](docs/evidence/cloud-run-synthetic.md). Access is IAM-protected; see "Access, logs and lifecycle" there for granting a reviewer |
 | 3. ML workflow on Vertex AI Pipelines | [src/ml-workflow](src/ml-workflow/README.md): prepare → train per window (GPU) → compare, every step a custom job on the training image; `make pipeline`; tests compile the pipeline offline |
 | 4. Production monitoring | Cloud Logging for every job and pipeline step, W&B for training curves and metrics, Cloud Run request logs for the API: commands and console paths in [src/ml-workflow/README.md](src/ml-workflow/README.md) ("Monitoring and logs") and [src/deployment/cloud-run/README.md](src/deployment/cloud-run/README.md) |

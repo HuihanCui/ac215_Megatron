@@ -36,6 +36,30 @@ The 14-vs-30-day comparison on the full cohort (Vertex AI Pipeline, NVIDIA L4) k
 default: the windows tie on sleep and resting heart rate, 30 days is worse on steps and under-covers.
 Tables and the decision rule: [docs/evidence/pipeline-window-comparison.md](../../docs/evidence/pipeline-window-comparison.md).
 
+## Model selection
+
+Three families were trained and scored under identical conditions (same prepared table, same
+user split by ID hash, same seed, same held-out users, same criteria) so that the choice between
+them would be an observation, not a preference. Observed on the full `synthetic-v0.2` cohort
+([docs/evidence/model-training-results.md](../../docs/evidence/model-training-results.md)):
+
+- **Diffusion** is eliminated: worse than the rule baselines on sleep (30.8 vs 13.0 min) and steps
+  (1,682 vs 1,209), 90 % intervals four to five times wider than the other two with 0.98 to 0.99
+  coverage (hedging), attribution near chance, and only part of the constant device bias removed.
+- **LightGBM** and the **Transformer** tie: both beat every rule baseline, both keep the 90 %
+  promise, both remove the constant device bias in full; what remains is the per-user offset that
+  a single device cannot reveal. LightGBM is marginally better calibrated; the Transformer is
+  marginally better on steps and resting heart rate.
+
+The Transformer is the family developed further and served, for reasons the scores alone do not
+decide: it is a time-series model that attends over the ordered days with their masks and context,
+where LightGBM sees one day plus fixed rolling summaries; its context window is therefore an
+explicit design parameter that can be tested (the 14 vs 30-day pipeline experiment, 14 kept); it
+is the better of the two on steps, the one metric not yet at the noise floor; it extends to
+next-day prediction and to windowed tool inputs without architectural change; and it trains in
+minutes on one L4. LightGBM remains the calibrated baseline in every comparison. Nothing here was
+chosen before the comparison was run.
+
 ## Local smoke test (before any cloud job)
 
 From the repository root, with a built synthetic version under `data/` (see `data/README.md`):

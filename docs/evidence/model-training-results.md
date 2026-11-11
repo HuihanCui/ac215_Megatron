@@ -57,7 +57,7 @@ Cohort: 5,000 users split by user-ID hash into 3,494 train / 750 validation / 75
 - The diffusion model is not competitive at this CPU budget: worse than the rules on sleep and steps, intervals five times wider, attribution near chance.
 - Steps and sleep are where learning pays. Resting heart rate is already solved by subtracting a constant, because the synthetic device bias there is mostly a fixed offset.
 - Sleep and resting heart rate are at the noise floor set by the synthesizer (about 11.5 min and 1.2 bpm given the per-device noise and the unidentifiable per-user offset). No model can do better on this data. Steps has some headroom left.
-- Recommendation: LightGBM is the model to use. Same accuracy as the transformer, better calibration, minutes to train instead of an hour.
+- Assessment at the time of this run: LightGBM and the Transformer are interchangeable on accuracy; LightGBM is marginally better calibrated and trains in minutes on CPU. The model selected afterwards, and served, is the Transformer; see "Model selection" below.
 
 ## 2. Specific conclusions
 
@@ -95,6 +95,17 @@ Cohort: 5,000 users split by user-ID hash into 3,494 train / 750 validation / 75
 - Validation and test numbers agree to the second decimal for every model: no overfitting to the training users.
 - Every model gives no estimate on a day without any reading and an estimate on every day with one (100 % both ways).
 - Small residual biases: the transformer under-estimates steps by about 190 per day and sleep by 3.5 min; LightGBM is closer to zero.
+
+## Model selection (decided after this run)
+
+The diffusion model is dropped on the evidence above. LightGBM and the Transformer are a tie on
+accuracy and calibration; the Transformer is the family carried forward because its context window
+is a testable design choice (see [pipeline-window-comparison.md](pipeline-window-comparison.md)),
+it is the better of the two on steps, the only metric with headroom above the synthetic noise
+floor, it extends to next-day prediction and windowed tool inputs unchanged, and it trains in
+minutes on a GPU. LightGBM is kept as the calibrated baseline. The served model is the 14-day
+Transformer ([../reconciliation.md](../reconciliation.md)).
+The reasoning is written out in the root README ("Why three models, and why the Transformer").
 
 ## Limits
 
