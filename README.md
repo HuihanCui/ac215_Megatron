@@ -321,11 +321,13 @@ in the database volume. Stop with `docker compose stop` (never `down -v` unless 
 the database). Ports bind to 127.0.0.1 only; the database password in Compose is local-only.
 
 There is no public registration: the operator CLI creates users and tokens (credential files are
-written with mode `0600` under the ignored `.local/`). Tokens expire after 7 days:
+written with mode `0600` under the ignored `.local/`). Tokens expire after 7 days by default;
+`--days N` (1 to 90) issues a longer-lived token, for example for a reviewer:
 
 ```bash
 cd src/api-service
 PYTHONPATH=. uv run healthops issue-token --user-id <user-uuid> --output .local/renewed.json
+PYTHONPATH=. uv run healthops issue-token --user-id <user-uuid> --output .local/reviewer.json --days 30
 PYTHONPATH=. uv run healthops revoke-token --token-id <token-uuid>
 ```
 

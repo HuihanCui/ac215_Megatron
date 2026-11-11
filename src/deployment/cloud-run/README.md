@@ -173,7 +173,7 @@ for reconciliation evaluation. Do not substitute an arbitrary database or accoun
 
 Partial failures preserve completed batches. Fix the cause and rerun with the same source and
 credentials directory: source-record uniqueness produces duplicates instead of extra observations.
-Conflicting payloads fail instead of overwriting. Application tokens expire after seven days;
+Conflicting payloads fail instead of overwriting. Application tokens expire after seven days by default (`healthops issue-token --days 30` for a reviewer token, at most 90);
 renew them with the operator CLI when needed. Reports are not a credential backup.
 
 The licensed reference corpus was separately ingested with the existing knowledge ingestion script
