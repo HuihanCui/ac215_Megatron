@@ -35,10 +35,20 @@ def validate_runtime_config(resolved):
         raise ValueError("Fused logprobs require explicit overlap_param_gather=false")
 
 
+def trainable_prompt_sha256(config, manifest):
+    """v1 bundles are bound to the archived pin; v2 bundles to the registered current prompt."""
+    if manifest.get("schema") == "healthops-writer-dpo-v2":
+        prompts, current = config["writer_prompts"], config["writer_system_current"]
+        if manifest.get("prompt_version") != current:
+            raise ValueError("Approved bundle uses a different writer prompt version")
+        return prompts[current]["fingerprint"]
+    return config["writer_system_sha256"]
+
+
 def verify_bundle(path):
     manifest = json.loads((path / "manifest.json").read_text())
     if (
-        manifest.get("schema") != "healthops-writer-dpo-v1"
+        manifest.get("schema") not in {"healthops-writer-dpo-v1", "healthops-writer-dpo-v2"}
         or manifest.get("approved") is not True
         or manifest.get("data_kind") != "synthetic_development"
         or set(manifest.get("files", {})) != {"train.jsonl", "validation.jsonl"}
@@ -52,7 +62,8 @@ def verify_bundle(path):
         approved = [r for r in manifest["pairs"] if r["split"] == split]
         if not rows or len(rows) != manifest["counts"][split] or len(rows) != len(approved):
             raise ValueError("Bundle row count mismatch")
-        if [fingerprint(r) for r in rows] != [r["pair_sha256"] for r in approved]:
+        key = "export_sha256" if manifest["schema"] == "healthops-writer-dpo-v2" else "pair_sha256"
+        if [fingerprint(r) for r in rows] != [r[key] for r in approved]:
             raise ValueError("Export differs from reviewed pairs")
     return manifest
 
@@ -73,7 +84,12 @@ def configuration(config, bundle, manifest, nemo_root, snapshot, output, mode):
         raise ValueError("Global batch must be divisible by micro batch times DP")
     if manifest["counts"]["train"] % batch:
         raise ValueError("NeMo drops partial training batches; choose a batch dividing the dataset")
-    if not 1 <= config["max_epochs"] <= 10 or not 1 <= config["timeout_seconds"] <= 7200:
+    epoch_cap = config.get("experiment_epoch_cap", 10)
+    if (
+        not 1 <= epoch_cap <= 12
+        or not 1 <= config["max_epochs"] <= epoch_cap
+        or not 1 <= config["timeout_seconds"] <= 7200
+    ):
         raise ValueError("Epoch/runtime cap exceeded")
     steps_per_epoch = manifest["counts"]["train"] // batch
     steps = min(config["max_steps"], steps_per_epoch * config["max_epochs"])
@@ -81,7 +97,14 @@ def configuration(config, bundle, manifest, nemo_root, snapshot, output, mode):
         steps = min(steps, config["smoke_steps"])
     if steps < 1:
         raise ValueError("No optimizer steps")
-    return {
+    stop = config.get("stop_after_step") if mode == "train" else None
+    if stop is not None and not 1 <= stop <= steps:
+        raise ValueError("Stop step must lie within the fixed scheduler horizon")
+    warmup = config.get("warmup_steps", 1) if mode == "train" else 1
+    keep = config.get("keep_top_k", 2)
+    if not 0 <= warmup < steps or not 1 <= keep <= 16:
+        raise ValueError("Warmup/checkpoint retention exceeds experiment bounds")
+    result = {
         "defaults": str(nemo_root / "examples/configs/dpo.yaml"),
         "dpo": {
             "max_num_epochs": config["max_epochs"],
@@ -131,6 +154,11 @@ def configuration(config, bundle, manifest, nemo_root, snapshot, output, mode):
                     "target_modules": ["linear_qkv", "linear_proj", "linear_fc1", "linear_fc2"],
                 },
                 "optimizer": {"lr": config["learning_rate"], "min_lr": config["learning_rate"]},
+                "scheduler": {
+                    "lr_decay_style": "constant",
+                    "lr_warmup_iters": warmup,
+                    "lr_warmup_init": 1e-8,
+                },
             },
         },
         "data": {
@@ -153,7 +181,7 @@ def configuration(config, bundle, manifest, nemo_root, snapshot, output, mode):
             "enabled": True,
             "checkpoint_dir": str(output / "checkpoints"),
             "save_period": steps if mode == "smoke" else steps_per_epoch,
-            "keep_top_k": 2,
+            "keep_top_k": keep,
             "save_optimizer": True,
             "metric_name": "val:validation-default_loss",
             "higher_is_better": False,
@@ -161,6 +189,9 @@ def configuration(config, bundle, manifest, nemo_root, snapshot, output, mode):
         "logger": logger_config(output)[0],
         "cluster": {"num_nodes": 1, "gpus_per_node": 4},
     }
+    if stop is not None:
+        result["dpo"]["stop_after_step"] = stop
+    return result
 
 
 def preflight_data(resolved):
@@ -215,6 +246,7 @@ def main():
     for name in ("bundle", "nemo-root", "snapshot", "output"):
         parser.add_argument(f"--{name}", required=True, type=Path)
     parser.add_argument("--mode", choices=["smoke", "train", "restore-check"], default="smoke")
+    parser.add_argument("--config-file", type=Path, default=CONFIG)
     parser.add_argument(
         "--execute", action="store_true", help="Run on existing GPUs; never provisions"
     )
@@ -224,10 +256,10 @@ def main():
         setattr(args, name, getattr(args, name).resolve())
     if ".local" not in args.output.parts:
         raise ValueError("Training outputs must be under .local")
-    config = json.loads(CONFIG.read_text())
+    config = json.loads(args.config_file.read_text())
     verify_nemo(args.nemo_root, config)
     manifest = verify_bundle(args.bundle)
-    if manifest["system_prompt_sha256"] != config["writer_system_sha256"]:
+    if manifest["system_prompt_sha256"] != trainable_prompt_sha256(config, manifest):
         raise ValueError("Approved bundle uses a different writer prompt version")
     snapshot = verify_snapshot(args.snapshot, config)
     cfg = configuration(

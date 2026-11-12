@@ -29,8 +29,7 @@ from eval.writer_chain_cases import (
 )
 from healthops.assistant.cards import build_cards
 from healthops.assistant.contracts import AskResponse
-from healthops.assistant.narrative import SYSTEM as WRITER_SYSTEM
-from healthops.assistant.narrative import packet
+from healthops.assistant.narrative import is_writer_system, packet
 from healthops.cli import issue_token
 from healthops.config import Settings
 from healthops.main import create_app
@@ -86,7 +85,7 @@ class CaptureModel:
 
 
 def writer_calls(calls):
-    return [c for c in calls if c["messages"] and c["messages"][0].get("content") == WRITER_SYSTEM]
+    return [c for c in calls if c["messages"] and is_writer_system(c["messages"][0])]
 
 
 def audit(response, calls, gold):

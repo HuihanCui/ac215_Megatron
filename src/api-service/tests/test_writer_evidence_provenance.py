@@ -5,6 +5,7 @@ import json
 import pytest
 
 from healthops.assistant.narrative import messages, packet
+from healthops.assistant.presentation import presentation_packet
 from scripts.audit_writer_evidence import audit_case, replay_daily
 from scripts.eval_answer_quality import load_cases
 
@@ -24,7 +25,15 @@ def test_real_interval_label_reaches_exact_writer_message():
     assert [d["value"] for d in source["days"]] == [
         r["value"] for r in original["cards"][0]["rows"]
     ]
-    assert supplied == facts
+    assert supplied == presentation_packet(facts, original["language"])
+    assert (
+        source["provider_display"]
+        == {
+            "healthkit": "Apple Health",
+            "google_health": "Google Health",
+        }[source["provider"]]
+    )
+    assert all("provider_display" not in item for item in facts["sources"])
 
 
 def test_mixed_bases_have_row_bases_but_no_authored_hint_or_mean():

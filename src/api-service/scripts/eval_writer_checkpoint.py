@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from healthops.assistant.model import ModelError, ModelTurn, OpenAICompatibleChatModel
-from healthops.assistant.narrative import PROMPT_VERSION, SYSTEM, validate
+from healthops.assistant.narrative import PROMPT_VERSION, is_writer_system, validate
 
 ROOT = Path(__file__).resolve().parents[1]
 FROZEN_INPUTS_SHA256 = "74123deb9030526e799dfcec4923544a37bf0fd0af117fcdd6d4257fd5582710"
@@ -30,7 +30,7 @@ class WriterDispatchModel:
         return self.base.info
 
     async def complete(self, messages, tools):
-        is_writer = bool(messages) and messages[0] == {"role": "system", "content": SYSTEM}
+        is_writer = bool(messages) and is_writer_system(messages[0])
         if is_writer and tools:
             raise ValueError("Writer call unexpectedly exposes tools")
         return await (self.writer if is_writer else self.base).complete(messages, tools)
@@ -62,7 +62,7 @@ def load_inputs(folder, *, duration=False):
             or row["training_eligible"] is not False
             or row["tools"]
             or messages_hash(row["messages"]) != row["messages_sha256"]
-            or row["messages"][0] != {"role": "system", "content": SYSTEM}
+            or not is_writer_system(row["messages"][0])
         ):
             raise ValueError("Test provenance or writer contract changed")
     return rows

@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from healthops.assistant.presentation import duration_text
 from healthops.assistant.reference_safety import SOURCE_ONLY, screen_result
 
 RowKind = Literal["sample_mean", "daily_total", "interval_total_sum", "daily_summary", "none"]
@@ -118,10 +119,10 @@ def format_value(value: str | None, unit: str | None) -> str:
     if number is None:
         return "no data"
     if unit == "s":
-        total = int(number)  # tool values are whole seconds for duration metrics
-        hours, rest = divmod(total, 3600)
-        minutes = rest // 60
-        return f"{hours} h {minutes} min ({total} s)"
+        raw = format(number, "f")
+        if "." in raw:
+            raw = raw.rstrip("0").rstrip(".")
+        return f"{duration_text(number, compact=True)} ({raw} s)"
     if unit in ("count",):
         return f"{int(number):,} {unit}"
     if number == number.to_integral_value():

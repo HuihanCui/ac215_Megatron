@@ -94,6 +94,17 @@ checks do not verify prose semantics. Invalid output or timeout falls back to th
 template. See the [answer-quality probe](eval/answer-quality.md) and
 [API contract](../../docs/api-contract.md) for checks and limits.
 
+The writer's v5 prompt consumes deterministic presentation fields added by
+[`presentation.py`](healthops/assistant/presentation.py) at the `narrative.messages` boundary.
+Canonical durations remain in seconds. Python supplies localized `*_display` text for daily
+values, ranges, comparisons and reconciliation estimates, rounding to the nearest minute with
+30 seconds rounded up. Missing values stay missing; explicit seconds requests retain their raw
+values. `provider_display` supplies `Apple Health` and `Google Health`, while provider keys and
+evidence IDs remain unchanged. The model is instructed to use these texts, but generation still
+requires evaluation: precomputed values do not guarantee the model will select the right fact.
+The registered serving candidate is separate from the archived v4 training prompt. No service
+deployment or retraining is implied by this local code change.
+
 Graph state holds messages, the latest model turn, model-turn count, invalid-argument retry state,
 pending findings and the next route. Evidence and response state remain in a request-local
 `_RunState` captured by the graph; this is intentionally not a durable/serializable checkpoint.

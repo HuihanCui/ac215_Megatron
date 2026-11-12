@@ -8,7 +8,12 @@ import time
 from pathlib import Path
 
 from healthops.assistant.model import OllamaChatModel
-from healthops.assistant.narrative import SYSTEM, check_draft, editor_messages, parse_draft
+from healthops.assistant.narrative import (
+    check_draft,
+    editor_messages,
+    is_writer_system,
+    parse_draft,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 DEV_ACCOUNTS = {"synthetic-00000", "synthetic-00001", "synthetic-00003"}
@@ -33,10 +38,8 @@ def preference_rows(folder):
         fingerprint = hashlib.sha256(
             json.dumps(row, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode()
         ).hexdigest()
-        if fingerprint != approval["pair_sha256"] or row["prompt"][0] != {
-            "role": "system",
-            "content": SYSTEM,
-        }:
+        expected = approval.get("export_sha256", approval["pair_sha256"])
+        if fingerprint != expected or not is_writer_system(row["prompt"][0]):
             raise ValueError("Preference pair or prompt changed after review")
         payload = json.dumps(
             {"messages": row["prompt"], "tools": []}, sort_keys=True, ensure_ascii=True
@@ -76,7 +79,7 @@ def load_rows(folder, stage):
                 names = {tool["function"]["name"] for tool in call["tools"]}
                 kind = (
                     "writer"
-                    if messages[0] == {"role": "system", "content": SYSTEM}
+                    if is_writer_system(messages[0])
                     else "router"
                     if names == {"route_request"}
                     else "execution"

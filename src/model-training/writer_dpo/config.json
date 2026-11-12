@@ -33,5 +33,28 @@
   "beta": 0.1,
   "seed": 42,
   "writer_system_sha256": "f23563cf2970e6b342f2b7875356a7afd9d9357a793ec85f497036fa23da2fd9",
-  "nemo_image": "nvcr.io/nvidia/nemo-rl@sha256:b129624365f4f04e146104ad9465c5b34602aeadc8b0eb5dcdc2b6be4889ff43"
+  "writer_system_sha256_note": "v1 pin of the archived 2026-11-10 bundle (grounded-answer-v3-single-check); v2 bundles use writer_prompts/writer_system_current",
+  "writer_prompts": {
+    "grounded-answer-v3-single-check": {
+      "fingerprint": "f23563cf2970e6b342f2b7875356a7afd9d9357a793ec85f497036fa23da2fd9",
+      "raw_sha256": "a067572f1f88243d16d0bb5d2748ad073f47e3a0f4be1b1fe888888c27fd0fd1",
+      "status": "superseded",
+      "deployment": "archived v1 training bundle 2026-11-10; replaced in narrative.py on 2026-11-11"
+    },
+    "grounded-answer-v4-presentation-rules": {
+      "fingerprint": "3e448c9aa3ab7eea8c22c7fe0b3594f7b193b9bd33365545fc6afabed1692feb",
+      "raw_sha256": "e4c65713505adf941c812dc34596b6cc564a6729afc27c6c6dbe828f43db1e12",
+      "status": "current",
+      "deployment": "Retained approved training prompt and step-93 checkpoint provenance; local inference now selects v5; no running service deployment claimed."
+    },
+    "grounded-answer-v5-precomputed-presentation": {
+      "fingerprint": "fc768d366785890f43c5c42a79f9baed58d2938cd44ba8b2626df0b3514924c1",
+      "raw_sha256": "12c7aa17b66670ce512fccc9f2e93486d97f1af1c0837b8f7dd0e9ca94348b2c",
+      "status": "candidate",
+      "deployment": "Local inference presentation experiment; v4 remains the approved training prompt; no training or deployment implied."
+    }
+  },
+  "writer_system_current": "grounded-answer-v4-presentation-rules",
+  "nemo_image": "nvcr.io/nvidia/nemo-rl@sha256:b129624365f4f04e146104ad9465c5b34602aeadc8b0eb5dcdc2b6be4889ff43",
+  "writer_system_serving": "grounded-answer-v5-precomputed-presentation"
 }

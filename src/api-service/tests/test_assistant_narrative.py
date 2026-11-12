@@ -286,7 +286,7 @@ def test_graph_adds_today_qualification_even_when_writer_omits_it():
     )
     assert response.explanation_status == "model_generated"
     assert "Today's recording may still be incomplete" in response.answer
-    assert response.narrative_prompt_version == "grounded-answer-v3-single-check"
+    assert response.narrative_prompt_version == narrative.PROMPT_VERSION
 
 
 def test_additional_quality_set_is_reproducible_and_disjoint():

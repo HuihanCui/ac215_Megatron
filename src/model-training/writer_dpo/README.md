@@ -86,6 +86,108 @@ The bundle manifest binds content hashes, split membership and approvals. Changi
 after review invalidates the approval; changing the export invalidates launch. Dataset contents
 remain ignored and must be versioned privately with DVC before transfer; never commit them.
 
+## Data contract v2 and presentation experiments
+
+The v1 exporter above accepts only verbatim captures of the one pinned writer prompt. The next
+preference round uses the writer prompt confirmed on 2026-11-10 (presentation rules for dates,
+hours/minutes, everyday wording and no synonym repetition), reviewer-edited completions and
+authored pairs. [contract_v2.py](contract_v2.py) adds a second, separately validated path and
+leaves the v1 functions and the archived 2026-11-10 bundle untouched.
+
+Prompt versions are registered in [config.json](config.json) under `writer_prompts`, each with
+the exporter fingerprint and the raw SHA-256 of the text; `writer_system_current` names the only
+version that may be exported or trained. The service's
+[narrative.py](../../api-service/healthops/assistant/narrative.py) keeps every registered
+version in `SYSTEM_VERSIONS`, selects `SYSTEM` through `PROMPT_VERSION` (checked against
+`writer_system_serving` by the registry test), and exposes
+`is_writer_system` so evaluation replays still recognize writer calls captured under an older
+version. `writer_system_sha256` remains the v1 pin of the archived bundle. Status is recorded per
+version in the registry: v4 remains the approved training-data prompt. v5 is registered as an
+inference candidate and selected by `writer_system_serving`; it consumes Python-computed
+duration display fields and source display names. Selecting v5 for inference does not change
+the archived training bundle, approve v5 preference pairs, or deploy a running service.
+
+Every v2 candidate row (`schema_version: healthops-writer-dpo-candidate-v2`) names its
+`provenance`:
+
+| Provenance | Byte-identical to a raw trace | Edited | Origin fields |
+| --- | --- | --- | --- |
+| `captured_verbatim` | system + user message, rejected | chosen only | v1 `verify_capture` unchanged |
+| `captured_old_prompt_reused` | user message, evidence, rejected | system message replaced by the current version | `capture.trace_path/trace_sha256`, `captured_prompt_version` must be a registered older version |
+| `reviewed_edited` | user message, evidence | chosen and/or rejected | as above plus `captured_rejected_text` (the observed output is kept for audit), `edit_basis`, `review` |
+| `archive_derived` | none located | any | `archive.path/sha256/record`; never called a trace |
+| `synthetic_independent` | none | authored | `synthetic_additions` lists every builder-added fact; `review` points at the reviewed row |
+
+`text_origin` is free text ("draft H/I columns"); paths live only in `capture.trace_path` or
+`archive.path`, under an ignored `.local` directory. Old traces and the v3 prompt are preserved;
+no capture under the new prompt is fabricated.
+
+`contract_v2.inspect` checks, for every row: the current registered prompt and
+`prompt_version`; the user message shape; `evidence_packet` equal to the model input and
+reproducible by the production builder rules (`daily_table` summaries, reconciliation
+distances and ties recomputed); completion shape and evidence ids on both sides; language;
+provenance per class; and isolation. [holdout_ids.json](holdout_ids.json) is a hash-only list
+of 82 excluded cases: the 13 frozen regression cases, 7 archived validation rows, 5 blocked
+rows, 25 added validation rows and 32 added test cases. Test roles remain in the source labels;
+the isolation loader uses `regression_test` for both test groups. A
+candidate may not match an entry's id, question hash, exact evidence fingerprint or, for
+regression and validation entries, its metric/provider/window shape. Train and validation
+rows may not share a group, evidence, prompt, user message or window shape, and chosen answers
+that are at least 90 percent similar across splits are rejected. Append new validation or test
+cases with `contract_v2.isolation_entry`. Answer warnings (numbers, dates or durations not
+derivable from the packet, ISO dates, raw seconds, internal labels) are reported per row and
+must be acknowledged verbatim in the approval. The 13 regression cases informed prompt and pair
+design; they remain a regression set, not an independent generalization test.
+
+`pair_sha256` now covers prompt, both completions, evidence, provenance, prompt version,
+synthetic additions and the origin hashes, so any change invalidates an earlier approval. The
+manifest schema `healthops-writer-dpo-v2` records the registry entry, provenance counts, the
+isolation list hash and `derived_from_bundle`; `launch.verify_bundle` accepts it only for the
+registered current prompt and still verifies the archived v1 bundle.
+
+The original 7 validation rows were derived from the same traces as the archived bundle: user message,
+evidence, chosen and rejected stay byte-identical and only the system message is the current
+version (`captured_old_prompt_reused`). They still serve the preference validation loss only.
+Generated answers are reviewed with
+[writer_generation_review_template.md](../../api-service/scripts/writer_generation_review_template.md);
+preference loss and generation review are reported separately.
+
+```sh
+python -m writer_dpo.contract_v2 \
+  --candidates <.local candidates dir with train/validation.candidates.jsonl> \
+  --system-prompt <.local file holding the registered current prompt> \
+  --output .local/<new audit dir> [--derived-from <sha256 of archived validation.jsonl>]
+```
+
+Without `--approvals` this writes `audit.json` and `approvals.draft.json` with every decision
+`pending`; it is not a training export. The initial 2026-11-11 audit covered 62 training
+positions (23 retained or revised originals, 5 replacements and 34 additions) and 7 derived
+validation rows. Subsequent reviewed exports use 62 training pairs and 32 validation pairs;
+the 13 original and 32 added generation tests remain excluded from training. Approval belongs
+to each private, hashed export, not to this README or a prompt registry status.
+
+### Fixed-horizon learning-rate comparisons
+
+`launch --config-file` accepts an experiment-specific configuration without changing archived
+defaults. The reviewed comparison uses fresh base-model starts at learning rates `5e-6`,
+`2e-6` and `1e-6`, with the same v5 prompt, Python presentation fields, 62/32 split, seed and
+global batch size of 2. The private experiment configurations select v5 as their current
+training prompt; the checked-in default retains v4 for reproducibility.
+
+With `experiment_epoch_cap=12`, `max_epochs=12` and `max_steps=360`, the scheduler horizon
+stays fixed while `stop_after_step=124` pauses each trial. Validation and checkpoint saves
+occur every 31 optimizer steps; generated answers at steps 62 and 124 are reviewed separately
+from preference loss. SFT weight remains zero. Ten warmup steps and a constant learning rate
+after warmup keep the schedule identical before and after a potential continuation.
+
+`save_optimizer=true` and `keep_top_k=16` retain the state required for the planned continuation.
+[`checkpoint_state.py`](checkpoint_state.py) checks saved Adam moments, RNG state, scheduler
+cursor, dataloader presence, step and consumed-pair count. It reads only trusted locally
+produced PyTorch checkpoints. These checks establish saved-state presence, not a successful
+functional or bitwise resume. Only a trial selected through generation review is eligible
+to continue from its full step-124 checkpoint, up to 360 steps. Dataset rows, experiment
+artifacts, approvals and cloud receipts remain private; no deployment is implied.
+
 ## GPU runtime preparation
 
 1. Fetch the exact NeMo revision in `config.json`, initialize its submodules and retain its
