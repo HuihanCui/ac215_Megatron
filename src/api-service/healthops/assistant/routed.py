@@ -16,6 +16,7 @@ from healthops.assistant.conversations import ConversationConflict
 from healthops.assistant.model import MODEL_UNAVAILABLE, ModelConnectionError, ModelError
 from healthops.assistant.orchestrator import REFUSAL_TEXT, TodayOverrideNotAllowed, _RunState
 from healthops.assistant.routing import RequestSpec, clarification, clarification_form, route
+from healthops.assistant.security import intake_issue, record_block, refusal
 from healthops.assistant.time_semantics import resolve
 
 
@@ -88,6 +89,13 @@ class RoutedAssistant:
         if request.cancel:
             await save(False)
             return reply("refused", "Clarification cancelled. Start a new question.", "cancelled")
+
+        # Recheck saved user turns too. A rejected continuation is never persisted
+        # and does not consume the pending conversation version.
+        for message in messages:
+            if message["role"] == "user" and (issue := intake_issue(message["content"])):
+                record_block("intake", issue)
+                return reply("refused", refusal(request.question, issue), "unsupported")
 
         response = None
 

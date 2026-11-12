@@ -119,4 +119,4 @@ def test_actual_writer_messages_include_python_display_and_seconds_exception():
     assert row["value_display"] == "\u7ea66\u5c0f\u65f630\u5206\u949f"
     assert user["evidence"]["sources"][0]["provider_display"] == "Apple Health"
     assert "value_display" not in raw["sources"][0]["days"][0]
-    assert payload[0]["content"] == narrative.SYSTEM_V5
+    assert payload[0]["content"] == narrative.SYSTEM_V6

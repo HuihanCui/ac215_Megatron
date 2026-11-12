@@ -25,6 +25,15 @@ MONTH = (
 )
 EN = re.compile(rf"\b({MONTH})\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(\d{{4}}))?\b", re.I)
 EN_REVERSED = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({MONTH})(?:\s+(\d{{4}}))?\b", re.I)
+EN_SHARED_MONTH = re.compile(
+    rf"\b({MONTH})\s+(\d{{1,2}})(?:st|nd|rd|th)?\s*(?:to|through|and|[-\u2013\u2014])\s*"
+    r"(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b",
+    re.I,
+)
+ZH_SHARED_MONTH = re.compile(
+    r"(?:(\d{4})\u5e74)?(\d{1,2})\u6708(\d{1,2})[\u65e5\u53f7]\s*"
+    r"(?:\u81f3|\u5230|\u548c|\u4e0e|\u3001|[-\u2013\u2014])\s*(\d{1,2})[\u65e5\u53f7]"
+)
 
 
 def _calendar_text(answer: str, facts: dict) -> str | None:
@@ -48,7 +57,28 @@ def _calendar_text(answer: str, facts: dict) -> str | None:
         y, m, d = match.group().split("-")
         return remove(y, m, d)
 
+    def shared_month(year, month, first, last):
+        nonlocal invalid
+        # Both endpoints must exist in the same unambiguous year. Do not turn
+        # an unsupported day into a number-free sentence or infer missing days.
+        years = [
+            y
+            for y in {d.year for d in allowed}
+            if (year is None or y == int(year))
+            and all(
+                any(d.year == y and d.month == int(month) and d.day == int(day) for d in allowed)
+                for day in (first, last)
+            )
+        ]
+        if len(years) != 1:
+            invalid = True
+        return " "
+
     text = ISO.sub(iso, answer)
+    text = EN_SHARED_MONTH.sub(
+        lambda m: shared_month(m[4], MONTHS[m[1][:3].lower()], m[2], m[3]), text
+    )
+    text = ZH_SHARED_MONTH.sub(lambda m: shared_month(m[1], m[2], m[3], m[4]), text)
     text = ZH.sub(lambda m: remove(m[1], m[2], m[3]), text)
     text = EN.sub(lambda m: remove(m[3], MONTHS[m[1][:3].lower()], m[2]), text)
     text = EN_REVERSED.sub(lambda m: remove(m[3], MONTHS[m[2][:3].lower()], m[1]), text)

@@ -43,6 +43,7 @@ from healthops.assistant.model import (
 from healthops.assistant.prompts import DISCLAIMER, SYSTEM_PROMPT
 from healthops.assistant.reference_safety import BLOCKED, screen_result
 from healthops.assistant.routing import RequestSpec
+from healthops.assistant.security import LANGUAGE_REFUSAL, intake_issue, record_block, refusal
 from healthops.assistant.time_semantics import describe, resolve
 from healthops.assistant.toolbox import Toolbox
 from healthops.tools.local_days import ToolInputError
@@ -88,6 +89,7 @@ CLARIFICATION = (
 
 REFUSAL_PREFIX = "I can only describe your own recorded health history using the available tools. "
 REFUSAL_TEXT = {
+    "unsupported_language": LANGUAGE_REFUSAL,
     "medical_advice": REFUSAL_PREFIX
     + "This asks for medical advice, a diagnosis or a treatment decision, which I do not give.",
     "other_person": REFUSAL_PREFIX
@@ -240,6 +242,12 @@ class Assistant:
         deadline = _Deadline(self.settings.deadline_seconds)
         state = _RunState(semantics)
         state.request_spec = request_spec
+        # Protect direct/internal callers as well as the routed HTTP path.
+        if issue := intake_issue(request.question):
+            record_block("assistant_entry", issue)
+            state.finish("refused", refusal(request.question, issue))
+            state.explanation_status = "not_applicable"
+            return self._response(state)
         # A channel named in the question (Fitbit, Apple Watch, ...) is never applied as a filter.
         # It only matters when the model goes on to read data; definitional questions about a
         # channel are answered from the reference library without clarification.
@@ -628,10 +636,11 @@ class Assistant:
             if request_size(payload) > self.settings.model_context_budget_chars:
                 state.narrative_reason = "context_budget"
                 return {"route": "end"}
-            # Exactly one content-check pass on the first draft. A final editor can
-            # adjudicate feedback, but its output receives schema parsing only.
+            # One editor opportunity, followed by a mandatory deterministic gate.
+            # Never let the editor waive evidence/security failures or trigger a loop.
             attempts = 0
             answer, reason = None, None
+            candidate = None
             try:
                 async with asyncio.timeout(
                     min(self.settings.narrative_timeout_seconds, max(0, deadline.remaining - 0.1))
@@ -639,6 +648,8 @@ class Assistant:
                     attempts += 1
                     turn = await self.model.complete(payload, [])
                     answer, issues = narrative.check_draft(turn, facts)
+                    if not issues:
+                        candidate = turn
                     if issues:
                         state.narrative_check_reason = issues[0]["code"]
                         payload = narrative.editor_messages(payload, turn, issues)
@@ -650,17 +661,22 @@ class Assistant:
                             attempts += 1
                             state.narrative_edit_attempted = True
                             edited = await self.model.complete(payload, [])
-                            draft, reason = narrative.parse_draft(edited)
-                            if draft is not None:
-                                answer = draft.answer.strip()
+                            candidate = edited
+                    if candidate is not None:
+                        answer, reason = narrative.finalize_draft(
+                            candidate,
+                            facts,
+                            language,
+                            context or request.question,
+                            narrative.qualifications(cards, language, str(state.semantics.today)),
+                        )
+                        if reason:
+                            record_block("final_answer", reason)
             except (ModelError, TimeoutError):
                 answer, reason = None, "model_unavailable_or_timeout"
             state.narrative_reason = reason
             if answer is not None:
                 state.answer = answer
-                for text in narrative.qualifications(cards, language, str(state.semantics.today)):
-                    if text not in state.answer:
-                        state.answer += " " + text
                 state.explanation_status = "model_generated"
                 state.narrative_status = "generated"
                 state.narrative_facts = facts
@@ -763,9 +779,9 @@ class Assistant:
                 numbers_in_answer=[],
                 unmatched=[],
                 note=(
-                    "Final editor output was schema-parsed only; no second content check."
-                    if state.narrative_edit_attempted
-                    else "First draft passed its single checker pass; no additional output scan."
+                    "Final formatted prose passed narrative evidence and security checks. "
+                    "The template numeric scanner is not applicable to localized writer prose; "
+                    "these checks do not establish semantic correctness."
                 ),
             )
         elif status in ("answered", "insufficient_data"):

@@ -343,6 +343,15 @@ as filters), `no_tool_answer` (the model replied in text with no successful tool
 it, whether it called no tool or only failed ones), `tool_error`, `budget_exceeded`,
 `model_error`. `explanation_status` is `verified`, `model_generated`, `unverified` or `not_applicable`.
 
+**Input language refusals.** The routed entry checks current and saved user turns before the
+router. Non-Latin/non-Han letters are refused with `status=refused`,
+`routing_status=unsupported`, no cards, and a fixed request to rephrase in English or Chinese.
+The rejected turn is not persisted and does not consume a pending conversation version.
+The direct assistant entry applies the same script policy. Other languages sharing allowed
+scripts are subject to the router's model-based `unsupported_language` decision, which uses
+the same refusal message without entering tools or the writer. This is not a universal
+language detector; names/quotes containing unsupported scripts are also refused.
+
 **Cards and claims.** `cards` are built deterministically from the evidence: one daily table
 per provider (date, value exactly as the tool returned it, a display form such as
 "6 h 45 min (24300 s)" produced by integer arithmetic, the kind of statistic, and a per-day
@@ -376,18 +385,21 @@ per-source descriptive statistics computed in Python. Missing dates are never fi
 statistical bases are not averaged together. Single-channel experimental quantiles stay in the
 card and are excluded from the writer input, because they cannot answer a device comparison.
 
-The first draft receives exactly one Python checker pass. The checker reports schema/tool-call
+The first draft receives a Python checker pass. The checker reports schema/tool-call
 errors, missing or unknown evidence IDs, unexpected markup, unsupported recognized dates, and
 unmatched numbers. Feedback includes missing/unknown IDs, unmatched numeric tokens and nearby
 text spans where applicable. Date/number checks are lexical and can produce false positives;
 they do **not** prove attribution, trend significance, causality or answer relevance.
 
-A passing first draft is returned. Any checker finding can trigger one final-editor call with
+A passing first draft becomes the final candidate. Any checker finding can trigger one final-editor call with
 the unchanged original question/evidence, the original draft, and structured checker feedback.
-The same model judges the feedback against the evidence and can correct valid findings or
-retain supported content when the checker is wrong. Its output is parsed only for the required
-JSON schema, a nonempty answer and absence of tool calls. **There is no second content check**:
-incorrect IDs, numbers, dates or conclusions introduced by the editor can reach the answer.
+The same model judges the feedback against the evidence and can correct the draft.
+Both the unedited and edited candidates pass a mandatory final gate after deterministic output
+formatting and server-owned qualifications. It checks the JSON shape, tool calls, evidence IDs,
+recognized dates, numeric membership, markup, known unsafe instructions, credential-like text,
+and substantial verbatim system-prompt disclosure. A failed candidate preserves the verified
+template and records the reason; the editor cannot override this gate. There is no second
+editor call. Valid wording outside the lexical checker's coverage may still cause a fallback.
 Both calls share the writer timeout, model-turn, context and request budgets; a malformed,
 unavailable or over-budget editor preserves the checked template instead of looping.
 
@@ -397,9 +409,10 @@ Generated prose has `explanation_status=model_generated`, never `verified`. `cla
 `narrative_reason` records terminal fallback errors; `narrative_check_reason` retains the initial
 checker finding even after successful editing; `narrative_edit_attempted` reports whether the
 editor was called. `narrative_prompt_version` identifies the policy. Generated responses set
-`numeric_consistency.status=not_applicable` with an explanatory note: response assembly does
-not run another numeric scan. Evaluation can independently score saved outputs offline;
-those scores do not gate the response. Retry traces still require separate preference review.
+`numeric_consistency.status=not_applicable` with an explanatory note: the template numeric
+scanner does not handle localized prose, which has already passed the writer-specific final
+gate. Numeric membership does not prove correct attribution, causality or answer relevance.
+Evaluation can independently score saved outputs offline. Retry traces still require separate preference review.
 The iOS client decodes these status fields and labels a failed writer as a data-summary fallback,
 even when the underlying deterministic claims are verified. Generation uses the same model-turn,
 context, concurrency and total-time budgets, plus a separate maximum 30-second writer timeout

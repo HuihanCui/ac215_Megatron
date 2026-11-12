@@ -94,16 +94,62 @@ checks do not verify prose semantics. Invalid output or timeout falls back to th
 template. See the [answer-quality probe](eval/answer-quality.md) and
 [API contract](../../docs/api-contract.md) for checks and limits.
 
-The writer's v5 prompt consumes deterministic presentation fields added by
-[`presentation.py`](healthops/assistant/presentation.py) at the `narrative.messages` boundary.
+The writer's v6 prompt consumes deterministic fields added by
+[`evidence_facts.py`](healthops/assistant/evidence_facts.py) at the `narrative.messages` boundary.
+It reuses the archived v5 transformations in
+[`presentation.py`](healthops/assistant/presentation.py).
 Canonical durations remain in seconds. Python supplies localized `*_display` text for daily
 values, ranges, comparisons and reconciliation estimates, rounding to the nearest minute with
 30 seconds rounded up. Missing values stay missing; explicit seconds requests retain their raw
 values. `provider_display` supplies `Apple Health` and `Google Health`, while provider keys and
 evidence IDs remain unchanged. The model is instructed to use these texts, but generation still
 requires evaluation: precomputed values do not guarantee the model will select the right fact.
+Dates receive locale-independent display text with a year. Per-source `computed_facts` binds
+first/last values and extrema to dates, distinguishes missing/unusable/unreported days, and
+computes exact changes without interpolating gaps. Continuous runs require adjacent calendar
+days and a consistent recording basis. At most five longest runs are shown, with an explicit
+omitted-run count; all transition counts remain available. The algorithm has no seven-day
+assumption, smoothing threshold or clinical interpretation. Mixed or unknown recording bases
+do not receive a combined trend. Reconciliation distances are recomputed from supplied readings
+and the supplied estimate; no estimate or missing sources never establish model unreliability.
+Period differences preserve their original statistic, including per-day scope for daily means.
 The registered serving candidate is separate from the archived v4 training prompt. No service
 deployment or retraining is implied by this local code change.
+
+Before accepting the first writer draft or its editor response, the narrative branch applies
+[`output_format.py`](healthops/assistant/output_format.py) to the answer text after adding its
+existing qualifications. This final, deterministic pass formats valid ISO date literals and
+provider names, and converts explicit seconds quantities only when they match typed duration
+evidence. An explicit request for seconds or ISO dates keeps that representation. It does not
+rewrite evidence IDs, code spans, URLs, unsupported numbers, trends, or health conclusions.
+The function returns an edit list for offline review; raw model output is retained separately
+in evaluation artifacts. Formatting is not semantic validation, and this boundary does not
+change the archived prompts or training pairs.
+
+The English/Chinese request path now uses
+[`security.py`](healthops/assistant/security.py) before the router (including saved user turns)
+and at the direct assistant entry. Bounded patterns detect known instruction overrides, role
+spoofing, credential extraction, cross-account requests and unauthorized execution. Normalized
+text is used only for screening; accepted user text is not rewritten. A narrow whole-request
+exception permits discussion of a quoted attack phrase, not instructions to execute it.
+Rejected continuations do not overwrite or consume pending clarification state. The response
+is a fixed refusal; logs contain only the guardrail version, stage and reason code.
+The input-only script gate rejects non-Latin/non-Han letters, including Korean, before model
+calls, even in quoted or mixed input. Language refusals ask users to rephrase in English or
+Chinese. The router also has an `unsupported_language` refusal for other languages sharing
+allowed scripts; that model-based decision is not guaranteed language detection.
+
+The writer/editor share one model and at most one edit opportunity. `narrative.finalize_draft`
+checks the actual formatted candidate, including server qualifications, before replacing the
+verified template. Failed schema, evidence coverage, date/number, markup or security checks
+preserve that template with `narrative_status=fallback` and a reason. No additional model call
+is made. `tests/test_assistant_security.py` covers bilingual attacks, benign requests, saved
+dialogue, safe repairs and malicious/incorrect editor output with scripted models. This is
+not a live-model jailbreak-resistance score. Rules can miss paraphrased/encoded attacks and
+can reject legitimate wording; they are not authorization or semantic verification. Existing
+identity injection, tool allowlists, scope limits and untrusted-reference screening remain
+mandatory even when input screening passes. No language expansion, training or deployment
+is included. See the [guardrail contract](../../docs/assistant-guardrails.md).
 
 Graph state holds messages, the latest model turn, model-turn count, invalid-argument retry state,
 pending findings and the next route. Evidence and response state remain in a request-local

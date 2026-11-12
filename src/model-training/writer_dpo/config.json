@@ -52,9 +52,15 @@
       "raw_sha256": "12c7aa17b66670ce512fccc9f2e93486d97f1af1c0837b8f7dd0e9ca94348b2c",
       "status": "candidate",
       "deployment": "Local inference presentation experiment; v4 remains the approved training prompt; no training or deployment implied."
+    },
+    "grounded-answer-v6-computed-evidence": {
+      "fingerprint": "57a97d9346b439420d489462017269662415ad1868c62797e2d5a9467f446017",
+      "raw_sha256": "ab1706859e32c960af0e0b10adbc3ce27cbe686cff10eb4d210bf1e7ea16bb21",
+      "status": "candidate",
+      "deployment": "Local deterministic evidence evaluation. No training migration or service deployment implied."
     }
   },
   "writer_system_current": "grounded-answer-v4-presentation-rules",
   "nemo_image": "nvcr.io/nvidia/nemo-rl@sha256:b129624365f4f04e146104ad9465c5b34602aeadc8b0eb5dcdc2b6be4889ff43",
-  "writer_system_serving": "grounded-answer-v5-precomputed-presentation"
+  "writer_system_serving": "grounded-answer-v6-computed-evidence"
 }

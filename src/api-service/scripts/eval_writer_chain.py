@@ -29,7 +29,9 @@ from eval.writer_chain_cases import (
 )
 from healthops.assistant.cards import build_cards
 from healthops.assistant.contracts import AskResponse
-from healthops.assistant.narrative import is_writer_system, packet
+from healthops.assistant.evidence_facts import enriched_packet
+from healthops.assistant.narrative import SYSTEM_V5, SYSTEM_V6, is_writer_system, packet
+from healthops.assistant.presentation import presentation_packet
 from healthops.cli import issue_token
 from healthops.config import Settings
 from healthops.main import create_app
@@ -107,7 +109,22 @@ def audit(response, calls, gold):
 
         facts = packet(cards, str(response.time_semantics.today))
         supplied = [json.loads(w["messages"][1]["content"]) for w in writers]
-        checks["writer_input_matches_cards"] = all(p["evidence"] == facts for p in supplied)
+
+        # Reconstruct the exact versioned input, including Python-derived fields.
+        # Old captures retain their original contract; never strip fields to make
+        # a mismatched or tampered evidence packet pass provenance checks.
+        def expected_input(call, payload):
+            system = call["messages"][0]["content"]
+            if system == SYSTEM_V6:
+                return enriched_packet(facts, payload["language"])
+            if system == SYSTEM_V5:
+                return presentation_packet(facts, payload["language"])
+            return facts
+
+        checks["writer_input_matches_cards"] = all(
+            payload["evidence"] == expected_input(call, payload)
+            for call, payload in zip(writers, supplied, strict=True)
+        )
         checks["writer_dialogue_matches_scope"] = all(
             json.loads(p["user_request"])["confirmed_request"] == response.request_spec
             for p in supplied

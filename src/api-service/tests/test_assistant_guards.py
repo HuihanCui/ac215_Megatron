@@ -402,7 +402,8 @@ def test_five_sequential_metrics_can_finalize_and_reach_writer_with_default_budg
         ModelTurn(
             text=json.dumps(
                 {
-                    "answer": "No records are available for these metrics; missing data does not show inactivity.",
+                    "answer": "No records are available for these metrics; "
+                    "missing data does not show inactivity.",
                     "evidence_ids": [f"e{i}" for i in range(1, 6)],
                 }
             )

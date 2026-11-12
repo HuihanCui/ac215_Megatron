@@ -342,12 +342,11 @@ def test_writer_repairs_missing_source_once_using_unchanged_evidence():
     assert [c.name for c in response.tool_calls] == ["daily_summary", "state_findings"]
 
 
-def test_editor_output_is_not_content_checked_again_or_looped():
+def test_editor_still_missing_evidence_falls_back_without_looping():
     response, model, _ = paired_writer([draft(), draft(), draft()])
-    assert response.narrative_status == "generated"
-    assert response.narrative_reason is None
-    assert response.explanation_status == "model_generated"
-    assert response.numeric_consistency.status == "not_applicable"
+    assert response.narrative_status == "fallback"
+    assert response.narrative_reason == "evidence_coverage_mismatch"
+    assert response.explanation_status == "verified"
     assert len(model.requests) == 4
 
 
@@ -385,8 +384,7 @@ def test_writer_repair_shares_original_timeout():
     assert response.explanation_status == "verified"
 
 
-def test_editor_can_introduce_unsupported_values_without_second_content_gate(monkeypatch):
-    # Explicitly document the requested tradeoff, not evidence of answer quality.
+def test_editor_cannot_introduce_unsupported_values_at_final_content_gate(monkeypatch):
     count = 0
     original = narrative.check_draft
 
@@ -399,11 +397,11 @@ def test_editor_can_introduce_unsupported_values_without_second_content_gate(mon
     response, model, _ = paired_writer(
         [draft(), draft("Your heart rate is 999999 bpm.", ids=["e1.healthkit", "e1.google_health"])]
     )
-    assert count == 1
-    assert response.narrative_status == "generated"
-    assert response.explanation_status == "model_generated"
-    assert "999999" in response.answer
-    assert response.numeric_consistency.status == "not_applicable"
+    assert count == 2
+    assert response.narrative_status == "fallback"
+    assert response.narrative_reason == "unsupported_number"
+    assert response.explanation_status == "verified"
+    assert "999999" not in response.answer
     assert len(model.requests) == 4
 
 

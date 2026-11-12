@@ -144,3 +144,42 @@ def test_retry_audit_preserves_scope_but_export_requires_separate_review():
     assert not audit(response, last["model_calls"], trace["gold_tool_query"])[
         "writer_repair_matches_contract"
     ]
+
+
+@pytest.mark.parametrize("version", list(narrative.SYSTEM_VERSIONS))
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_audit_reconstructs_versioned_evidence_and_rejects_tampering(version, language):
+    from healthops.assistant.contracts import AskResponse
+    from healthops.assistant.evidence_facts import enriched_packet
+    from healthops.assistant.presentation import presentation_packet
+    from scripts.eval_writer_chain import audit
+
+    trace, _ = fixture()
+    last = trace["turns"][0]
+    response = AskResponse.model_validate(last["response"])
+    facts = narrative.packet(response.cards, str(response.time_semantics.today))
+    call = last["model_calls"][0]
+    call["messages"][0]["content"] = narrative.SYSTEM_VERSIONS[version]
+    payload = json.loads(call["messages"][1]["content"])
+    payload["language"] = language
+    if version == "grounded-answer-v6-computed-evidence":
+        payload["evidence"] = enriched_packet(facts, language)
+    elif version == "grounded-answer-v5-precomputed-presentation":
+        payload["evidence"] = presentation_packet(facts, language)
+    else:
+        payload["evidence"] = copy.deepcopy(facts)
+    call["messages"][1]["content"] = json.dumps(payload)
+    before = copy.deepcopy(last["model_calls"])
+    assert all(audit(response, last["model_calls"], trace["gold_tool_query"]).values())
+    assert last["model_calls"] == before
+    source = payload["evidence"]["sources"][0]
+    if version == "grounded-answer-v6-computed-evidence":
+        source["computed_facts"]["first_to_last"]["absolute_change"] = "999999"
+    elif version == "grounded-answer-v5-precomputed-presentation":
+        source["provider_display"] = "Invented source"
+    else:
+        source["days"][0]["value"] = "999999"
+    call["messages"][1]["content"] = json.dumps(payload)
+    assert not audit(response, last["model_calls"], trace["gold_tool_query"])[
+        "writer_input_matches_cards"
+    ]

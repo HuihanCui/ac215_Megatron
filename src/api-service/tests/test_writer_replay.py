@@ -6,7 +6,7 @@ import json
 import pytest
 
 from healthops.assistant.cards import Card, build_cards
-from healthops.assistant.presentation import presentation_packet
+from healthops.assistant.evidence_facts import enriched_packet
 from healthops.assistant.toolbox import build_registry
 from healthops.schemas import ObservationIn
 from healthops.tools.daily_summary import summarize_days
@@ -35,7 +35,7 @@ def test_all_daily_histories_validate_and_generate_production_cards():
         cards = build_cards([{"tool": "daily_summary", "result": result.model_dump(mode="json")}])
         facts, payload = completion_input(case, cards, case["today"])
         supplied = json.loads(payload[1]["content"])
-        assert supplied["evidence"] == presentation_packet(facts, supplied["language"])
+        assert supplied["evidence"] == enriched_packet(facts, supplied["language"])
         assert all("provider_display" not in item for item in facts["sources"])
         # Overlap records exist but must never supply an invented usable total.
         for card in cards:
