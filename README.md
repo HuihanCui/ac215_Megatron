@@ -36,13 +36,61 @@ moved to the cloud, piece by piece, and gained a trained model. In short:
   "Data may not be sufficient; the result may not be reliable." Design in
   [docs/reconciliation.md](docs/reconciliation.md); 42-scenario evaluation and the Cloud Run
   rollout in [docs/evidence/reconciliation-cloud-2026-11-08.md](docs/evidence/reconciliation-cloud-2026-11-08.md).
-- **An optional answer writer** turns verified evidence into prose with the same Qwen3-8B after
-  claim verification; drafts that fail the JSON, evidence-ID, number or date checks fall back to
-  the verified template ([docs/evidence/answer-writing-experiment.md](docs/evidence/answer-writing-experiment.md)).
+- **The assistant has a complete question-to-answer pipeline**: routing and clarification,
+  scoped tools and evidence cards, Python evidence preparation, an optional writer/editor,
+  deterministic output formatting, and input/final guardrails
+  ([assistant pipeline](#assistant-pipeline-from-question-to-answer)).
 - **Monitoring**: Cloud Logging for every job, pipeline step and API request, a Cloud Monitoring
   dashboard and a 5xx alert for the API, W&B for training.
 
 The sections below walk through each piece: what it is, how to run it, and where the evidence is.
+
+### Assistant pipeline: from question to answer
+
+Building on Milestone 2's wearable ingestion and deterministic tools, the assistant now separates
+request routing, evidence computation, answer writing and final checks. The diagram shows the
+current implementation with the optional writer enabled; the LLM roles can share Qwen3-8B.
+
+[![HealthOps assistant pipeline with input screening, routing, evidence preparation, bounded editing and final checks](docs/diagrams/healthops-assistant-pipeline-simple.svg)](docs/diagrams/healthops-assistant-pipeline-simple.svg)
+
+[Download the PNG](docs/diagrams/healthops-assistant-pipeline-simple.png).
+
+The Router asks for missing metrics or dates, or returns a fixed refusal for unsupported requests.
+Ready requests enter a tool agent; Python enforces the confirmed scope and the authenticated
+account, builds data cards, and verifies the submitted claims and coverage before the writer runs.
+The `Unsupported` arrow ends the request without a data answer; it does not lead to the verified
+template used for writer failures.
+
+The main Milestone 3 additions to this answer pipeline are:
+
+- **Python evidence preparation.** Python supplies readable durations, dates and source names
+  (for example, HealthKit becomes Apple Health), plus first/last values, extrema, net changes and
+  consecutive-day patterns. Missing, unusable and zero values stay distinct; gaps break continuous
+  trends. These fields accompany the original evidence and IDs, so the writer can focus on selecting
+  and explaining facts. See [`evidence_facts.py`](src/api-service/healthops/assistant/evidence_facts.py).
+- **A bounded writer/editor path.** The writer receives the question and enriched evidence, without
+  tool access. A Python draft checker can request one revision from the same model. Both first-draft
+  and edited answers must pass the final checks; a failed final candidate preserves the verified
+  template and cards without another model call. See
+  [`orchestrator.py`](src/api-service/healthops/assistant/orchestrator.py) and
+  [`narrative.py`](src/api-service/healthops/assistant/narrative.py).
+- **Deterministic output formatting.** After required qualifications are appended, Python formats
+  dates, evidence-backed durations and source names before the final guardrail. Explicit requests
+  for seconds or ISO dates are respected; evidence IDs, code and URLs are preserved. Formatting
+  changes presentation, not unsupported facts or conclusions. See
+  [`output_format.py`](src/api-service/healthops/assistant/output_format.py).
+- **Input and final guardrails.** Before routing, Python checks current and saved user messages for
+  known instruction overrides, role spoofing, credential requests and access abuse. A script gate
+  rejects unsupported writing systems; the Router also has an unsupported-language policy.
+  After formatting, the final gate rechecks evidence IDs, recognized dates/numbers and known unsafe
+  output. These bounded checks do not replace authorization or guarantee semantic correctness or
+  resistance to every prompt injection. See the [guardrail contract](docs/assistant-guardrails.md).
+
+The latest evidence-preparation, formatting and guardrail changes are locally tested; they do not
+by themselves establish deployment to Cloud Run. Synthetic tests cover missing-data handling,
+format overrides, blocked continuations, one-edit limits and template fallback. Implementation and
+verification commands are in the [API service README](src/api-service/README.md); the Cloud Run
+sections below link separately observed deployment evidence.
 
 ### Training on Vertex AI, tracked in W&B
 
