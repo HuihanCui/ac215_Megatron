@@ -48,6 +48,10 @@ def command(config):
         "HEALTHOPS_ASSISTANT_MAX_CONCURRENCY": "1",
         "HEALTHOPS_ASSISTANT_ALLOW_TODAY_OVERRIDE": "false",
     }
+    if type(config.get("narrative_enabled", False)) is not bool:
+        raise ValueError("narrative_enabled must be a boolean")
+    if config.get("narrative_enabled", False):
+        env["HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED"] = "true"
     if config.get("reconcile_model_dir"):
         if config["reconcile_model_dir"] != "/app/models/reconcile":
             raise ValueError(

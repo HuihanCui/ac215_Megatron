@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from healthops.assistant.presentation import duration_text
+from healthops.assistant.presentation import duration_text, provider_name
 from healthops.assistant.reference_safety import SOURCE_ONLY, screen_result
 
 RowKind = Literal["sample_mean", "daily_total", "interval_total_sum", "daily_summary", "none"]
@@ -183,7 +183,6 @@ def build_cards(evidence: list[dict[str, Any]]) -> list[Card]:
             continue
         evidence_id = f"e{index + 1}"
         tool = item["tool"]
-        first_card = len(cards)
         if tool == "reconcile_devices":
             cards.append(_reconcile_card(evidence_id, result))
         elif tool == "daily_summary":
@@ -194,19 +193,20 @@ def build_cards(evidence: list[dict[str, Any]]) -> list[Card]:
             cards.append(_availability_card(evidence_id, result))
         elif tool == "lookup_reference":
             cards.extend(_reference_cards(evidence_id, result))
-        # All channels means all stored sources, not every metric in each upstream app.
-        # Explain the connector boundary without inventing a missing Fitbit measurement
-        # or substituting its daily resting heart rate for ordinary heart-rate samples.
+    return cards
+
+
+def answer_source_warnings(evidence: list[dict[str, Any]]) -> list[str]:
+    """Request-wide connector limits, never warnings about another source's card."""
+    for item in evidence:
+        result = item.get("result") or {}
         if (
-            tool in {"daily_summary", "period_comparison"}
+            item["tool"] in {"daily_summary", "period_comparison"}
             and result.get("metric") == "heart_rate"
             and item.get("arguments", {}).get("provider") in (None, "google_health")
         ):
-            code = "google_heart_rate_not_synced"
-            for card in cards[first_card:]:
-                card.warnings.append(code)
-                card.warning_text.append(WARNING_TEXT[code])
-    return cards
+            return [WARNING_TEXT["google_heart_rate_not_synced"]]
+    return []
 
 
 def quotable(text: str, limit: int) -> str:
@@ -303,7 +303,7 @@ def _daily_cards(evidence_id: str, result: dict[str, Any]) -> list[Card]:
             Card(
                 evidence_id=f"{evidence_id}.{provider['provider']}",
                 kind="daily_table",
-                title=f"{metric} per day ({provider['provider']})",
+                title=f"{metric} per day ({provider_name(provider['provider'])})",
                 provider=provider["provider"],
                 statistic=statistic,
                 rows=rows,
@@ -361,7 +361,7 @@ def _comparison_cards(evidence_id: str, result: dict[str, Any]) -> list[Card]:
             Card(
                 evidence_id=f"{evidence_id}.{provider['provider']}",
                 kind="comparison",
-                title=f"{metric}: two windows ({provider['provider']})",
+                title=f"{metric}: two windows ({provider_name(provider['provider'])})",
                 provider=provider["provider"],
                 statistic=str(before.get("method", "")).replace("_", " "),
                 baseline=_side(bwin, before, unit),

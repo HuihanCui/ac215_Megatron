@@ -114,6 +114,8 @@ def test_narrative_is_opt_in_and_does_not_change_database_or_oauth_secrets():
     enabled = module.command(oauth_config() | {"narrative_enabled": True})
     assert not any("NARRATIVE_ENABLED" in arg for arg in baseline)
     assert any("HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED=true" in arg for arg in enabled)
+    env = next(arg for arg in enabled if arg.startswith("--set-env-vars="))
+    assert env.count("HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED=true") == 1
     assert [a for a in baseline if a.startswith("--set-secrets=")] == [
         a for a in enabled if a.startswith("--set-secrets=")
     ]

@@ -134,7 +134,7 @@ def test_single_device_cannot_claim_attribution_or_invent_other_channel():
     claim = verify_claim(Claim(type="device_attribution", evidence_id="e1"), [c])
     assert not claim.valid
     text, _, valid = render_explanation(FindingsParams(findings=[f"value_on_date e1 {DAY}"]), [c])
-    assert valid and "google_health: no usable reading" in text
+    assert valid and "Google Health: no usable reading" in text
     assert text.startswith("A device comparison is not possible")
     assert "no device attribution" in text
 
@@ -175,7 +175,7 @@ def test_claim_always_renders_interval_warnings_and_exact_card_attribution():
         text, _, valid = render_explanation(FindingsParams(findings=[finding]), [c])
         assert valid
         assert "nominal 90% prediction interval 6,500 count to 7,500 count" in text
-        assert RED_FLAG in text and "google_health is farther" in text
+        assert RED_FLAG in text and "Google Health is farther" in text
     assert not verify_claim(
         Claim(type="value_on_date", evidence_id="e1", date="2026-08-19"), [c]
     ).valid

@@ -70,8 +70,9 @@ The main Milestone 3 additions to this answer pipeline are:
   and explaining facts. See [`evidence_facts.py`](src/api-service/healthops/assistant/evidence_facts.py).
 - **A bounded writer/editor path.** The writer receives the question and enriched evidence, without
   tool access. A Python draft checker can request one revision from the same model. Both first-draft
-  and edited answers must pass the final checks; a failed final candidate preserves the verified
-  template and cards without another model call. See
+  and edited answers must pass the sensitive-output screen and response schema. Draft quality
+  feedback is advisory: edited numbers, dates and evidence IDs are not checked a second time.
+  Sensitive disclosure or an unusable response preserves the template without another model call. See
   [`orchestrator.py`](src/api-service/healthops/assistant/orchestrator.py) and
   [`narrative.py`](src/api-service/healthops/assistant/narrative.py).
 - **Deterministic output formatting.** After required qualifications are appended, Python formats
@@ -82,15 +83,21 @@ The main Milestone 3 additions to this answer pipeline are:
 - **Input and final guardrails.** Before routing, Python checks current and saved user messages for
   known instruction overrides, role spoofing, credential requests and access abuse. A script gate
   rejects unsupported writing systems; the Router also has an unsupported-language policy.
-  After formatting, the final gate rechecks evidence IDs, recognized dates/numbers and known unsafe
-  output. These bounded checks do not replace authorization or guarantee semantic correctness or
+  After formatting, the final gate checks credential requests/leaks and protected prompt
+  disclosure. The earlier draft checker still reports evidence, number/date and markup issues;
+  these do not veto the edited answer. Source labels use Apple Health and Google Health while
+  storage keys stay stable. Connector limitations appear once in the answer, not on another
+  source's card. These bounded checks do not replace authorization or guarantee semantic correctness or
   resistance to every prompt injection. See the [guardrail contract](docs/assistant-guardrails.md).
 
-The latest evidence-preparation, formatting and guardrail changes are locally tested; they do not
-by themselves establish deployment to Cloud Run. Synthetic tests cover missing-data handling,
-format overrides, blocked continuations, one-edit limits and template fallback. Implementation and
-verification commands are in the [API service README](src/api-service/README.md); the Cloud Run
-sections below link separately observed deployment evidence.
+The evidence-preparation, formatting and guardrail changes were deployed to both the synthetic
+and personal Cloud Run APIs on November 12, 2026, with Writer enabled. Synthetic tests cover
+missing-data handling, format overrides, blocked continuations, one-edit limits and template
+fallback. Cloud checks confirmed authentication, input rejection and a complete synthetic
+Writer answer; they do not establish resistance to every attack. Implementation and verification
+commands are in the [API service README](src/api-service/README.md). See the
+[cloud readiness record](docs/evidence/cloud-phone-readiness-2026-11-12.md) for deployment scope
+and model availability limits.
 
 ### Training on Vertex AI, tracked in W&B
 

@@ -410,3 +410,85 @@ Q4 results. Raw outputs retain pending semantic labels, and no test data enters 
 The worker uploads stage logs and a final receipt, with a 90-minute subprocess bound;
 the submitted Vertex job must also have a resource lifetime limit. No endpoint is exposed
 and this runner does not alter production routing or provision resources itself.
+
+### Register an evaluated Writer version without deploying it
+
+[registry.py](registry.py) adds a separate, evaluation-gated finalization step for the
+fixed eleven-pair experiment. It does not change a running training job. Initialization
+freezes the 48 validation inputs, 65 test inputs (20 final, 45 regression), candidate
+checkpoint steps, data version, training configuration and bundle hashes.
+
+```sh
+# From src/model-training; EXPERIMENT is the local fixed-experiment directory.
+python -m writer_dpo.registry initialize --experiment "$EXPERIMENT"
+python -m writer_dpo.registry status --experiment "$EXPERIMENT"
+# After reviewing all original-base and checkpoint validation responses:
+python -m writer_dpo.registry select --experiment "$EXPERIMENT"
+# After frozen final-test generation and semantic review:
+python -m writer_dpo.registry finalize --experiment "$EXPERIMENT"          # local gates
+python -m writer_dpo.registry finalize --experiment "$EXPERIMENT" --execute
+```
+
+Semantic review is explicit, not inferred from training loss or lexical checker acceptance.
+`registry/validation-review.json` has `completed: true`, a nonempty `reviewer`, and `models`
+mapping `base` and every candidate step string to per-case review arrays. Each row contains
+`id`, `grade` (`pass`, `partial`, `fail`), nonnegative integer `unsupported_claims` and
+`omitted_requested_facts`, `reason`, and the SHA-256 of the exact UTF-8 `raw_output` in
+`output_sha256`. Raw responses are read from `training/observed-output/`; each must match
+the frozen input hash, and missing, duplicate, empty or possibly truncated outputs block
+registration. The existing cloud fetch command retrieves these validation artifacts.
+
+Selection minimizes failed cases, unsupported claims, then omitted requested facts on
+47 semantic validation questions. Engineering-only V15 is reported separately. Ties prefer
+the original base, then the earlier checkpoint. Selecting the base stops registration.
+`selection.json` and `final-test-plan.json` are immutable. Recompute checks prevent changing
+the selected checkpoint in response to final-test results.
+
+[registry_replay.py](registry_replay.py) produces the receipt required by finalization on
+an **already allocated** GPU, after validation selection:
+
+```sh
+python -m writer_dpo.registry_replay --experiment "$EXPERIMENT" \
+  --snapshot "$PINNED_BASE_DIRECTORY" --adapter "$SELECTED_ADAPTER_DIRECTORY"
+```
+
+It verifies the full base snapshot and selected adapter hashes, then generates the 65
+frozen questions with original base and selected adapter, using BF16, SDPA, greedy decoding,
+thinking disabled and an 800-token output bound. It neither allocates GPUs nor selects a
+checkpoint. Partial runs are preserved and cannot silently overwrite earlier generations.
+The experiment inputs and selected artifacts must be staged in that environment first.
+
+`registry/final-test-review.json` uses the same review-row format, `models` keys `base` and
+`selected`, and the exact `selection_sha256`. `generation-receipt.json` binds the response
+files to the frozen test plan, base snapshot, training bundle and adapter export check.
+The 20 final cases must have no failed answers, unsupported claims or per-case degradation
+against base; partial answers are allowed only without degradation. All 45 legacy cases
+must be reviewed and are retained as report-only regression results. These are explicit
+experiment acceptance rules, not a claim of clinical validity or production readiness.
+
+Finalization verifies the successful CustomJob, remote training receipt, original validation
+outputs, state audit, snapshot manifest and adapter bytes. It writes a content-addressed GCS
+release containing the adapter, pinned base reference, training config, dataset manifest,
+checkpoint/state references, raw paired evaluations, reviews and summary. It then uploads a
+referenced Model version under `healthops-writer-qwen3-8b`. The registry version records an
+immutable release alias and metadata pointing to that release. The first Model receives a
+Vertex-assigned default version; subsequent uploads do not move the default alias.
+
+There is deliberately no serving container or `artifactUri` on the Model resource: the
+base-plus-adapter release URI is stored in metadata. This follows the SDK's
+[referenced-model upload path](https://github.com/googleapis/python-aiplatform/blob/main/google/cloud/aiplatform/models.py).
+Weights remain in GCS and need a separately verified serving configuration before deployment.
+The registry client permits Model upload and read-only operation/model/job lookups; it has
+no endpoint or deployment methods. It does not change production routing or IAM.
+
+GCS generation preconditions prevent overwrites and concurrent duplicate submission. An
+existing alias is reused, a saved operation is resumed, and an upload with an unknown outcome
+is not blindly retried. Run the same finalization command to inspect a pending operation.
+The caller needs existing GCS read/write and Vertex model-upload permissions; credentials
+come from `gcloud auth print-access-token` and are never printed or archived.
+
+Local tests use synthetic responses and a fake cloud transport, including successful
+registration, failed/incomplete review, tampering, wrong checkpoint/model, duplicate and
+ambiguous uploads, and forbidden deployment calls. GPU final replay and real registry upload
+remain unverified until a candidate completes evaluation; no dummy passing model is uploaded
+to test the integration.

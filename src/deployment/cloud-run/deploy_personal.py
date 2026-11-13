@@ -35,14 +35,6 @@ def command(config):
         )
         for arg in result
     ]
-    if type(config.get("narrative_enabled", False)) is not bool:
-        raise ValueError("narrative_enabled must be a boolean")
-    if config.get("narrative_enabled", False):
-        result = [
-            arg + ",HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED=true"
-            if arg.startswith("--set-env-vars=") else arg
-            for arg in result
-        ]
     oauth = config.get("google_oauth")
     if oauth is not None:
         # Only resource references belong in config; values stay in Secret Manager.

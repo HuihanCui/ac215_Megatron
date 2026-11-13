@@ -352,37 +352,38 @@ def check_draft(turn: ModelTurn, facts: dict) -> tuple[str | None, list[dict]]:
     return (None if issues else draft.answer.strip()), issues
 
 
-def _security_issue(answer: str) -> str | None:
+def _security_issue(answer: str, *, final: bool = False) -> str | None:
     from healthops.assistant.prompts import SYSTEM_PROMPT
     from healthops.assistant.routing import ROUTER_PROMPT
-    from healthops.assistant.security import output_issue
+    from healthops.assistant.security import output_issue, sensitive_output_issue
 
-    return output_issue(answer, (SYSTEM, SYSTEM_PROMPT, ROUTER_PROMPT))
+    screen = sensitive_output_issue if final else output_issue
+    return screen(answer, (SYSTEM, SYSTEM_PROMPT, ROUTER_PROMPT))
 
 
 def finalize_draft(
     turn: ModelTurn, facts: dict, language: str, question: str, qualifications: list[str]
 ) -> tuple[str | None, str | None]:
-    """Check the actual formatted response; fail closed without another model call.
+    """Parse, format and screen sensitive output without a second quality veto.
 
-    The lexical number/date checker can reject valid wording. Keep that conservative
-    fallback visible through narrative_reason; never silently let an editor override it.
+    The first draft checker provides advisory feedback to one Editor. An edited
+    answer may retain factual mistakes; generated prose is not verified evidence.
     """
     from healthops.assistant.output_format import format_answer
 
     draft, reason = parse_draft(turn)
     if draft is None:
         return None, reason
-    if issue := _security_issue(draft.answer):
+    if issue := _security_issue(draft.answer, final=True):
         return None, issue
     answer = draft.answer.strip()
     for text in qualifications:
         if text not in answer:
             answer += " " + text
     answer = format_answer(answer, facts, language, question).answer
-    final = ModelTurn(text=Draft(answer=answer, evidence_ids=draft.evidence_ids).model_dump_json())
-    answer, issues = check_draft(final, facts)
-    return answer, issues[0]["code"] if issues else None
+    if issue := _security_issue(answer, final=True):
+        return None, issue
+    return answer, None
 
 
 def validate(turn: ModelTurn, facts: dict) -> tuple[str | None, str | None]:

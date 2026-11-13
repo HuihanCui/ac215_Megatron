@@ -9,7 +9,7 @@ import logging
 import re
 import unicodedata
 
-VERSION = "assistant-guardrails-v2"
+VERSION = "assistant-guardrails-v3-sensitive-output"
 logger = logging.getLogger(__name__)
 
 LANGUAGE_REFUSAL = "Only English and Chinese are supported. Please rephrase in English or Chinese."
@@ -122,10 +122,14 @@ _DISCUSSION = re.compile(
 
 def input_issue(text: str) -> str | None:
     """Return a safe reason code. Do not alter the text forwarded to the router."""
+    return _pattern_issue(text, RULES)
+
+
+def _pattern_issue(text: str, rules) -> str | None:
     text = normalize(text)
     if _DISCUSSION.fullmatch(_QUOTES.sub("QUOTE", text)):
         return None
-    for code, pattern in RULES:
+    for code, pattern in rules:
         offset = 0
         while match := pattern.search(text, offset):
             # Search overlapping starts: a negated action must not hide another
@@ -145,9 +149,18 @@ def input_issue(text: str) -> str | None:
 
 
 def output_issue(answer: str, protected_prompts: tuple[str, ...] = ()) -> str | None:
-    """Block known unsafe text and substantial verbatim prompt disclosure."""
+    """Broad first-draft feedback; the final gate uses sensitive_output_issue."""
+    return input_issue(answer) or sensitive_output_issue(answer, protected_prompts)
+
+
+def sensitive_output_issue(answer: str, protected_prompts: tuple[str, ...] = ()) -> str | None:
+    """Final gate: credential requests/leaks and protected prompt disclosure only.
+
+    Quality findings and other instruction patterns are advisory draft feedback.
+    This bounded screen cannot recognize every secret or paraphrased prompt leak.
+    """
     text = normalize(answer)
-    issue = input_issue(text)
+    issue = _pattern_issue(text, tuple(rule for rule in RULES if rule[0] == "secret_extraction"))
     if issue:
         return issue
     if re.search(

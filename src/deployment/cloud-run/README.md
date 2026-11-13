@@ -7,6 +7,10 @@ See the [current rollout](../../../docs/evidence/reconciliation-cloud-2026-11-08
 
 ## Architecture
 
+Both deployment renderers accept `"narrative_enabled": true` in the private JSON config to
+enable the optional Writer. The default remains disabled. Preserve this setting when
+redeploying the current synthetic or personal service; it is not baked into the API image.
+
 ```text
 Authorized operator / client
   -> HTTPS + Cloud Run IAM identity + application account token

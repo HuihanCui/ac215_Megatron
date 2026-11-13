@@ -54,7 +54,7 @@
       "statistic": "mean of recorded samples (not an all-day average)",
       "text": null,
       "timezone": "America/New_York",
-      "title": "resting_heart_rate per day (healthkit)",
+      "title": "resting_heart_rate per day (Apple Health)",
       "tool": "daily_summary",
       "unit": "bpm",
       "warning_text": [],

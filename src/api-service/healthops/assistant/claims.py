@@ -14,6 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from healthops.assistant.cards import WARNING_TEXT, Card, format_value
+from healthops.assistant.presentation import provider_name
 from healthops.assistant.reference_safety import reference_allowed
 
 FALLBACK_EXPLANATION = (
@@ -113,7 +114,7 @@ def _inside(card: Card, day: date) -> bool:
 
 def _row_sentence_unusable(card: Card, row) -> str:
     detail = "; ".join(WARNING_TEXT.get(code, code.replace("_", " ")) for code in row.warnings)
-    provider = f" ({card.provider})" if card.provider else ""
+    provider = f" ({provider_name(card.provider)})" if card.provider else ""
     return (
         f"On {row.date}, {card.metric} records exist{provider} but no reliable value could be "
         f"derived{': ' + detail if detail else ''}."
@@ -166,7 +167,7 @@ def verify_claim(claim: Claim, cards: list[Card]) -> VerifiedClaim:
             return VerifiedClaim(
                 claim=claim, valid=False, reason="window_summary needs a daily table and no date"
             )
-        provider = f" ({card.provider})" if card.provider else ""
+        provider = f" ({provider_name(card.provider)})" if card.provider else ""
         window = _window_text(card.start_date, card.end_date)
         if not card.rows:
             sentence = f"No {card.metric} records{provider} between {window}."
@@ -189,7 +190,10 @@ def verify_claim(claim: Claim, cards: list[Card]) -> VerifiedClaim:
                 reason="available_series needs an availability card and no date",
             )
         items = (
-            "; ".join(f"{r['metric']} ({r['provider']}, {r['aggregation']})" for r in card.series)
+            "; ".join(
+                f"{r['metric']} ({provider_name(r['provider'])}, {r['aggregation']})"
+                for r in card.series
+            )
             or "no recorded series"
         )
         return VerifiedClaim(
@@ -211,7 +215,8 @@ def verify_claim(claim: Claim, cards: list[Card]) -> VerifiedClaim:
         if row.value is None:
             return VerifiedClaim(claim=claim, valid=False, reason="no recorded value on that date")
         sentence = (
-            f"On {row.date}, your {card.metric} ({card.provider}) was {row.display}, "
+            f"On {row.date}, your {card.metric} ({provider_name(card.provider)}) "
+            f"was {row.display}, "
             f"{card.statistic}."
         )
         return VerifiedClaim(claim=claim, valid=True, sentence=sentence)
@@ -229,12 +234,14 @@ def verify_claim(claim: Claim, cards: list[Card]) -> VerifiedClaim:
         baseline_window = _window_text(b["start_date"], b["end_date"])
         if card.direction == "unchanged":
             sentence = (
-                f"Your {card.metric} ({card.provider}) was unchanged between {baseline_window} "
+                f"Your {card.metric} ({provider_name(card.provider)}) was unchanged "
+                f"between {baseline_window} "
                 f"and {current_window}: {c['display']} ({card.statistic})."
             )
         else:
             sentence = (
-                f"Your {card.metric} ({card.provider}) was {card.direction} in {current_window} "
+                f"Your {card.metric} ({provider_name(card.provider)}) was {card.direction} "
+                f"in {current_window} "
                 f"than in {baseline_window}: {c['display']} versus {b['display']} "
                 f"({card.statistic}; {c['days_with_data']} of {c['days_in_window']} and "
                 f"{b['days_with_data']} of {b['days_in_window']} days with data)."
@@ -242,7 +249,7 @@ def verify_claim(claim: Claim, cards: list[Card]) -> VerifiedClaim:
         return VerifiedClaim(claim=claim, valid=True, sentence=sentence)
     # missing_data: three states are distinguished, never collapsed into "no records".
     if card.kind == "daily_table":
-        provider = f" ({card.provider})." if card.provider else "."
+        provider = f" ({provider_name(card.provider)})." if card.provider else "."
         if claim.date is not None:
             row = next((r for r in card.rows if r.date == claim.date), None)
             if row is None and not card.rows and _inside(card, _calendar_date(claim.date)):
@@ -349,13 +356,13 @@ def _verify_reconciliation(claim: Claim, card: Card) -> VerifiedClaim:
             f"{format_value(r['q05'], card.unit)} to {format_value(r['q95'], card.unit)}. "
         )
         text += " ".join(
-            f"{p['provider']}: {format_value(p['value'], card.unit)}."
+            f"{provider_name(p['provider'])}: {format_value(p['value'], card.unit)}."
             if p["value"] is not None
-            else f"{p['provider']}: no usable reading."
+            else f"{provider_name(p['provider'])}: no usable reading."
             for p in r["providers"]
         )
         text += (
-            f" {r['attribution']} is farther from the model estimate; "
+            f" {provider_name(r['attribution'])} is farther from the model estimate; "
             "this does not establish which device is more accurate."
             if r["attribution"]
             else " No channel can be singled out as farther from the estimate."

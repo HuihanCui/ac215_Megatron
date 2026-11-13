@@ -342,11 +342,12 @@ def test_writer_repairs_missing_source_once_using_unchanged_evidence():
     assert [c.name for c in response.tool_calls] == ["daily_summary", "state_findings"]
 
 
-def test_editor_still_missing_evidence_falls_back_without_looping():
+def test_editor_missing_evidence_keeps_feedback_without_a_second_quality_veto():
     response, model, _ = paired_writer([draft(), draft(), draft()])
-    assert response.narrative_status == "fallback"
-    assert response.narrative_reason == "evidence_coverage_mismatch"
-    assert response.explanation_status == "verified"
+    assert response.narrative_status == "generated"
+    assert response.narrative_reason is None
+    assert response.narrative_check_reason == "evidence_coverage_mismatch"
+    assert response.explanation_status == "model_generated"
     assert len(model.requests) == 4
 
 
@@ -384,7 +385,7 @@ def test_writer_repair_shares_original_timeout():
     assert response.explanation_status == "verified"
 
 
-def test_editor_cannot_introduce_unsupported_values_at_final_content_gate(monkeypatch):
+def test_editor_can_introduce_unsupported_values_without_second_quality_check(monkeypatch):
     count = 0
     original = narrative.check_draft
 
@@ -397,11 +398,12 @@ def test_editor_cannot_introduce_unsupported_values_at_final_content_gate(monkey
     response, model, _ = paired_writer(
         [draft(), draft("Your heart rate is 999999 bpm.", ids=["e1.healthkit", "e1.google_health"])]
     )
-    assert count == 2
-    assert response.narrative_status == "fallback"
-    assert response.narrative_reason == "unsupported_number"
-    assert response.explanation_status == "verified"
-    assert "999999" not in response.answer
+    assert count == 1
+    assert response.narrative_status == "generated"
+    assert response.narrative_reason is None
+    assert response.explanation_status == "model_generated"
+    assert "999999" in response.answer
+    assert response.numeric_consistency.status == "not_applicable"
     assert len(model.requests) == 4
 
 

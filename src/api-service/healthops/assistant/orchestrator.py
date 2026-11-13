@@ -19,7 +19,7 @@ from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 
 from healthops.assistant import numeric
-from healthops.assistant.cards import WARNING_TEXT, build_cards
+from healthops.assistant.cards import answer_source_warnings, build_cards
 from healthops.assistant.claims import FALLBACK_EXPLANATION, FindingsParams, render_explanation
 from healthops.assistant.context import compact_messages, request_size
 from healthops.assistant.contracts import (
@@ -636,8 +636,8 @@ class Assistant:
             if request_size(payload) > self.settings.model_context_budget_chars:
                 state.narrative_reason = "context_budget"
                 return {"route": "end"}
-            # One editor opportunity, followed by a mandatory deterministic gate.
-            # Never let the editor waive evidence/security failures or trigger a loop.
+            # One editor opportunity, then a sensitive-output gate. Draft quality
+            # feedback is advisory; an edited answer can still contain factual errors.
             attempts = 0
             answer, reason = None, None
             candidate = None
@@ -754,11 +754,9 @@ class Assistant:
         cards = build_cards(state.evidence)
         # Connector limitations are server-owned facts, independent of the model's
         # selected claims. Show them even when the model omits them or verification fails.
-        for card in cards:
-            if "google_heart_rate_not_synced" in card.warnings:
-                text = WARNING_TEXT["google_heart_rate_not_synced"]
-                if text not in state.answer:
-                    state.answer += " " + text
+        for text in answer_source_warnings(state.evidence):
+            if text not in state.answer:
+                state.answer += " " + text
         if state.explanation_status not in {"verified", "model_generated"}:
             # A failed claim must not hide the tool's safety qualifications. Keep the
             # answer unverified; only append server-owned warnings, never model prose.
@@ -779,9 +777,9 @@ class Assistant:
                 numbers_in_answer=[],
                 unmatched=[],
                 note=(
-                    "Final formatted prose passed narrative evidence and security checks. "
+                    "Final formatted prose passed the sensitive-output screen. "
                     "The template numeric scanner is not applicable to localized writer prose; "
-                    "these checks do not establish semantic correctness."
+                    "draft quality feedback is advisory and edited facts are not revalidated."
                 ),
             )
         elif status in ("answered", "insufficient_data"):

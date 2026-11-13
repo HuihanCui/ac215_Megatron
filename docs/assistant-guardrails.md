@@ -1,6 +1,6 @@
 # Assistant guardrails
 
-Local implementation: `assistant-guardrails-v2`, router policy `2026-11-12.2`.
+Implementation: `assistant-guardrails-v3-sensitive-output`, router policy `2026-11-12.2`.
 English and Chinese remain the supported languages. This change adds no model, hosted safety
 service, credentials, database migration or training data.
 
@@ -18,9 +18,11 @@ service, credentials, database migration or training data.
    text is untrusted even when input screening passes.
 5. The first writer draft is checked. A finding permits one editor call using the same model,
    unchanged evidence and existing budgets. The final candidate is formatted, supplied with
-   server-owned qualifications, and checked again. Unknown/missing IDs, recognized unsupported
-   dates/numbers, markup, prohibited tool calls and known security failures preserve the
-   existing verified template. No third generation is attempted.
+   server-owned qualifications, and screened for sensitive output. Credential requests/leaks
+   and protected prompt disclosure preserve the verified template. Invalid JSON/schema and
+   unexpected tool calls also fall back because they cannot produce the answer contract.
+   Quality findings (unknown/missing IDs, dates/numbers and markup) are advisory feedback to
+   the single Editor; they are not a second final veto. No third generation is attempted.
 
 ## Supported-language policy
 
@@ -49,21 +51,26 @@ of a security term is insufficient. Explicitly negated actions and a narrow, who
 quoted-phrase explanation are permitted. Quoting arbitrary instructions grants no exemption.
 The router prompt also treats user dialogue, role labels and encoded text as untrusted.
 
-`security.output_issue` screens unsafe text, credential-like assignments and overlapping
-80-character normalized excerpts from the known system prompts. This can catch substantial
+`security.output_issue` provides broad first-draft security feedback. The final gate uses
+`security.sensitive_output_issue` for credential requests, credential-like assignments and
+overlapping 80-character normalized excerpts from the known system prompts. This can catch substantial
 verbatim disclosure; it does not detect all paraphrased or short disclosures. No credentials
 are deliberately supplied to the model. Only version/stage/reason codes are logged by this
 module, never prompt text, account identifiers, credentials or health data.
 
-`narrative.finalize_draft` retains the existing evidence and numeric checks, now also after
-editing. Shared-month dates such as `October 1 and 2, 2026` are recognized only if both dates
-exist in the same unambiguous year in the evidence. This avoids treating the second date as a
-measurement without permitting invented endpoints or removing adjacent measurements.
+`narrative.finalize_draft` parses the response contract, screens sensitive content before
+formatting, adds required qualifications, formats the prose and screens sensitive content
+again. It does not run a second evidence/numeric/markup check. This is an explicit availability
+tradeoff: an Editor may return an unsupported number, date or evidence ID. The first draft
+checker and offline validation still report these quality errors, including ambiguous dates.
+Input, account ownership, tool scope and structured findings verification are unchanged.
 
 `explanation_status=model_generated` still does not mean semantic verification. Numerical
 membership cannot prove which metric/date a value belongs to. `numeric_consistency` continues
 to report `not_applicable` for generated prose because its legacy scanner targets templates;
-its note now describes the actual final gate. `narrative_reason` records the rejection reason.
+its note describes the sensitive-output gate and the absence of edited-fact revalidation.
+`narrative_reason` records a final failure; `narrative_check_reason` retains the first draft's
+feedback even when the edited answer is returned.
 
 ## Verification and limits
 
@@ -76,8 +83,8 @@ uv run pytest -q tests/test_assistant_security.py tests/test_assistant_narrative
 
 These are synthetic, scripted-model boundary tests. They assert that blocked input never calls
 the router or tools, ordinary questions still reach routing unchanged, rejected continuations
-preserve state, invalid editor replies cannot replace templates, safe repairs work and model
-budgets do not grow. They are not GPU inference, live model red teaming, clinical validation,
+preserve state, sensitive or malformed editor replies cannot replace templates, safe repairs
+work, factual errors can intentionally pass the final gate, and model budgets do not grow. They are not GPU inference, live model red teaming, clinical validation,
 or proof that every attack is blocked. The rule families and tests are developed together;
 their pass rate is a regression result, not a held-out security estimate.
 

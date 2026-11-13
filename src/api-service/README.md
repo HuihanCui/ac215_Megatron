@@ -140,16 +140,20 @@ Chinese. The router also has an `unsupported_language` refusal for other languag
 allowed scripts; that model-based decision is not guaranteed language detection.
 
 The writer/editor share one model and at most one edit opportunity. `narrative.finalize_draft`
-checks the actual formatted candidate, including server qualifications, before replacing the
-verified template. Failed schema, evidence coverage, date/number, markup or security checks
-preserve that template with `narrative_status=fallback` and a reason. No additional model call
-is made. `tests/test_assistant_security.py` covers bilingual attacks, benign requests, saved
-dialogue, safe repairs and malicious/incorrect editor output with scripted models. This is
+screens the actual formatted candidate, including server qualifications, for credential
+requests/leaks and protected prompt disclosure. The first draft checker still reports evidence
+coverage, date/number and markup findings to the single Editor. These quality findings do not
+trigger a second veto; edited answers can retain factual errors and remain `model_generated`.
+An invalid response schema, unexpected tool call or sensitive-output failure preserves the
+template with `narrative_status=fallback` and a reason. No additional model call is made. `tests/test_assistant_security.py` covers bilingual attacks, benign requests, saved
+dialogue, safe repairs, sensitive editor output and intentionally permitted factual mistakes with scripted models. This is
 not a live-model jailbreak-resistance score. Rules can miss paraphrased/encoded attacks and
 can reject legitimate wording; they are not authorization or semantic verification. Existing
 identity injection, tool allowlists, scope limits and untrusted-reference screening remain
-mandatory even when input screening passes. No language expansion, training or deployment
-is included. See the [guardrail contract](../../docs/assistant-guardrails.md).
+mandatory even when input screening passes. Source labels use Apple Health and Google Health in cards and template prose; canonical
+provider keys and evidence IDs are unchanged. Request-wide Google connector limitations are
+shown once in the answer instead of being attached to Apple Health cards. No language expansion
+or training is included. See the [guardrail contract](../../docs/assistant-guardrails.md).
 
 Graph state holds messages, the latest model turn, model-turn count, invalid-argument retry state,
 pending findings and the next route. Evidence and response state remain in a request-local

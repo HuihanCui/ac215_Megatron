@@ -8,7 +8,7 @@ from test_assistant_cards import comparison, daily, day
 from test_assistant_guards import data, findings, query, run, spec
 
 from healthops.assistant import numeric
-from healthops.assistant.cards import WARNING_TEXT, build_cards
+from healthops.assistant.cards import WARNING_TEXT, answer_source_warnings, build_cards
 from healthops.assistant.claims import FALLBACK_EXPLANATION
 from healthops.assistant.contracts import AskRequest
 from healthops.assistant.model import ModelTurn, ScriptedChatModel
@@ -25,8 +25,9 @@ def test_source_notice_matches_requested_channel_and_metric(provider, metric):
     evidence["arguments"]["provider"] = provider
     card = build_cards([evidence])[0]
     expected = metric == "heart_rate" and provider != "healthkit"
-    assert (CODE in card.warnings) == expected
-    assert (WARNING_TEXT[CODE] in card.warning_text) == expected
+    assert CODE not in card.warnings
+    assert WARNING_TEXT[CODE] not in card.warning_text
+    assert bool(answer_source_warnings([evidence])) == expected
     assert card.rows == []  # Never fabricate a measurement for an unsupported import.
 
 
@@ -34,8 +35,9 @@ def test_notice_is_kept_on_comparison_and_does_not_leak_to_other_metrics():
     evidence = comparison("heart_rate", "bpm", "62", "64", "2")
     rest = daily("resting_heart_rate", "bpm", "point", {})
     cards = build_cards([evidence, rest])
-    assert CODE in cards[0].warnings
-    assert CODE not in cards[1].warnings
+    assert all(CODE not in card.warnings for card in cards)
+    assert answer_source_warnings([evidence, evidence, rest]) == [WARNING_TEXT[CODE]]
+    assert answer_source_warnings([rest]) == []
 
 
 def test_existing_google_heart_rate_records_remain_visible_without_relabeling():
@@ -48,7 +50,8 @@ def test_existing_google_heart_rate_records_remain_visible_without_relabeling():
     card = build_cards([evidence])[0]
     assert card.provider == "google_health" and card.metric == "heart_rate"
     assert card.rows[0].value == "72"
-    assert CODE in card.warnings  # Import capability is distinct from existing records.
+    assert CODE not in card.warnings
+    assert answer_source_warnings([evidence]) == [WARNING_TEXT[CODE]]
 
 
 @pytest.mark.parametrize("valid", [True, False])
@@ -63,6 +66,13 @@ def test_source_limit_is_visible_even_if_model_omits_it_or_claims_fail(valid):
         {"heart_rate": data("heart_rate")},
     )
     assert result.answer.count(WARNING_TEXT[CODE]) == 1
+    assert all(CODE not in c.warnings for c in result.cards)
+    assert "Apple Health" in result.cards[0].title
+    assert result.cards[0].provider == "healthkit"
+    assert result.cards[0].evidence_id == "e1.healthkit"
+    if valid:
+        assert "(Apple Health)" in result.answer
+        assert "(healthkit)" not in result.answer
     assert result.explanation_status == ("verified" if valid else "unverified")
     assert result.completion_status == ("complete" if valid else "incomplete")
     if not valid:
