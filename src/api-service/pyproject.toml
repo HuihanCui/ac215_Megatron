@@ -1,0 +1,61 @@
+[build-system]
+requires = ["hatchling>=1.26,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "healthops"
+version = "0.1.0"
+description = "HealthOps local ingestion and history foundation"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.34,<1",
+  "sqlalchemy>=2.0,<2.1",
+  "psycopg[binary]>=3.2,<4",
+  "alembic>=1.14,<2",
+  "pydantic-settings>=2.7,<3",
+  "httpx>=0.28,<1",
+  "cryptography>=50.0.2",
+  "pypdf>=6.21.1",
+  "pgvector>=0.5.1",
+  "langgraph>=1.0,<2",
+  "langsmith>=0.14,<1",
+]
+
+[project.optional-dependencies]
+reconcile = ["torch>=2.6,<3"]
+synthetic = ["pyarrow>=19,<24", "pyyaml>=6,<7"]
+
+[dependency-groups]
+dev = ["pytest>=8.3,<9", "ruff>=0.11,<1"]
+
+[project.scripts]
+healthops = "healthops.cli:main"
+healthops-import-synthetic = "healthops.synthetic_import:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["healthops"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["integration: requires a dedicated PostgreSQL test database"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["healthops"]
+
+# CPU inference only; no CUDA runtime is needed by the API container.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
