@@ -19,6 +19,7 @@ def write_checkpoint(folder: Path, cfg: dict | None = None, seed: int = 42) -> d
     from healthops.reconciliation.model import build_net
 
     cfg = cfg or FIXTURE_CFG
+    folder.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(seed)
     torch.save(build_net(cfg).state_dict(), folder / "transformer.pt")
     scaler = {k: {"mean": 100.0, "sd": 1.0} for k in ("sleep", "steps", "rhr")}
