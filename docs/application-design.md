@@ -17,7 +17,9 @@ The user-facing application is the native iOS app in
 There is no web frontend: the data the product is about lives in HealthKit on the phone, which a
 browser cannot read, so the client is the component that holds the HealthKit permission. The
 Milestone 1 wireframe and the Milestone 2 Simulator screenshots are in
-[app-mockup/](app-mockup/README.md); the three screens are unchanged since then.
+[app-mockup/](app-mockup/README.md); the three screens are the same, and the wireframe below was
+redrawn from a recording of the app so the Ask tab shows the clarification form and the
+evidence cards as they are implemented.
 
 ![Wireframe of the three tabs](app-mockup/wireframe.svg)
 
