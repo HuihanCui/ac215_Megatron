@@ -142,71 +142,105 @@ readings; the API returns decimal text for values, and the phone displays withou
 
 ## 5. Sequence: a reconciliation question in the Ask tab
 
-The primary flow, as the code runs it. File names are under `src/api-service/healthops/`
-unless stated. This is the path exercised end to end by
-`tests/test_system_user_journey.py` and `tests/test_integration_flow.py` (with a scripted model).
+The primary flow, as the code runs it, split into two diagrams so each stays readable
+(GitHub scales a diagram to the page width). File names are under
+`src/api-service/healthops/`. The numbered table after each diagram gives the function behind
+every step. This is the path exercised end to end by `tests/test_system_user_journey.py` and
+`tests/test_integration_flow.py` (with a scripted model).
+
+### 5a. From the question to a routing decision
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant U as User
-  participant A as iOS app<br/>APIClient.swift
-  participant M as main.py<br/>/v1/assistant/ask
-  participant R as RoutedAssistant<br/>assistant/routed.py
-  participant L as Ollama<br/>(qwen3:8b)
-  participant G as Assistant graph<br/>assistant/orchestrator.py
-  participant T as Toolbox + reconcile tool<br/>assistant/toolbox.py, tools/reconcile.py
-  participant P as TransformerPredictor<br/>reconciliation/model.py
-  participant D as PostgreSQL
-
-  U->>A: "Which device is closer on my steps on 2026-09-30?"
-  A->>M: POST /v1/assistant/ask {question, timezone, provider?}<br/>Authorization: Bearer token (130 s client timeout)
-  M->>D: current_user(token) in a short-lived session (worker thread)
-  M->>M: per-user rate limiter (429 + Retry-After if exceeded)
-  M->>R: RoutedAssistant.ask(request, user_id)
-  R->>R: resolve(timezone, today) → time semantics
-  opt conversation_id present (clarification reply)
-    R->>D: ConversationStore.load(id, user, version) → saved messages, scope
+  participant App as iOS app
+  participant API as main.py
+  participant Router as routed.py
+  participant LLM as Ollama
+  participant DB as PostgreSQL
+  App->>API: POST /v1/assistant/ask
+  API->>DB: resolve token to user
+  API->>API: rate limit per user
+  API->>Router: ask(request, user_id)
+  Router->>Router: time semantics, intake guard
+  opt clarification reply
+    Router->>DB: load conversation checkpoint
   end
-  R->>R: intake_issue(each user message) → fixed refusal if an attack pattern matches
-  R->>L: route(): complete(ROUTER_PROMPT + messages, [route_request])
-  L-->>R: route_request{decision, task, metrics, time_phrase, …}
-  R->>R: grounded_metric / resolve_window: only what the user wrote counts
-  alt metrics or window not grounded, or rounds ≥ 3
-    R->>D: ConversationStore.save(pending=True) → id, version
-    R-->>A: 200 status needs_clarification + clarification form
+  Router->>LLM: router prompt + messages
+  LLM-->>Router: route_request decision
+  Router->>Router: ground metrics and dates in the user's words
+  alt not grounded
+    Router->>DB: save checkpoint (pending)
+    Router-->>App: 200 needs_clarification + form
   else unsupported
-    R-->>A: 200 status refused, fixed refusal text
-  else ready (device_reconciliation, steps, one day)
-    R->>G: Assistant.ask(messages, confirmed scope)
-    G->>L: model node: complete(messages, active tools)
-    L-->>G: tool call reconcile_devices{metric: steps, date}
-    G->>T: tools node: Toolbox.execute(user_id, call, scope)
-    T->>T: validate params, confirmed scope and identity enforced
-    T->>D: worker thread, own session: daily summaries of both providers over the 14-day window
-    T->>P: predict(days, readings, first_day, metric)
-    P-->>T: q05 ≤ q50 ≤ q95 in data units
-    T-->>G: ReconcileResult: estimate, interval, readings, deviations, attribution, warnings (single_device, …)
-    G->>L: model node: evidence card e1 in context
-    L-->>G: tool call state_findings["value_on_date e1 2026-09-30"]
-    G->>G: verify node: build_cards, verify_claim per finding, coverage of the confirmed scope
-    opt writer enabled (narrative_enabled)
-      G->>L: writer draft, check_draft, at most one editor pass
-      G->>G: finalize_draft: sensitive-output gate, server-owned qualifications, formatting
-    end
-    G-->>R: AskResponse{status answered, explanation_status verified, answer, cards, claims, tool_calls}
-    R-->>M: AskResponse
-    M-->>A: 200 JSON
+    Router-->>App: 200 refused (fixed text)
+  else ready
+    Router->>Router: continue in 5b
   end
-  A->>U: answer, status chips, reconciliation card with the red-flag sentence when a warning applies
-  note over G,L: Model unreachable → ModelConnectionError → 200 with status model_error (never a 5xx)
 ```
+
+| Step | In the code |
+|---|---|
+| 1 | `APIClient.swift` sends the question, timezone and optional channel with `Authorization: Bearer`; 130 s client timeout |
+| 2 | `main.py` `assistant_ask`: `current_user(session, credentials)` in a worker thread with a short-lived session |
+| 3 | `RateLimiter.allow(user_id)`; 429 with `Retry-After` when exceeded |
+| 4–5 | `RoutedAssistant.ask` (`routed.py`): `resolve(timezone, today)` builds the time semantics; `intake_issue()` on every user message returns a fixed refusal for attack patterns before any model call |
+| 6 | With `conversation_id` and `conversation_version`: `ConversationStore.load` (PostgreSQL); mismatched timezone, provider or today → 409 |
+| 7–8 | `route()` (`routing.py`): one model call with `ROUTER_PROMPT` and the `route_request` tool; the reply is validated as `RouterArguments` |
+| 9 | `grounded_metric`, `grounded_reconciliation_sleep`, `resolve_window`: a metric or date counts only when it appears in the user's own text; the router's proposal is not confirmation |
+| 10–11 | `ConversationStore.save(pending=True)` and `clarification_form(spec)`; after three rounds the reply asks for explicit dates and metrics instead |
+| 12 | `REFUSAL_TEXT[reason]`; a multi-day reconciliation request gets the single-day explanation |
+| 13 | A ready `device_reconciliation` request with one grounded metric and one day proceeds to the assistant graph |
+
+### 5b. Execution: tool, model estimate, verification, answer
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Router as routed.py
+  participant Graph as orchestrator.py
+  participant LLM as Ollama
+  participant Tools as toolbox.py + reconcile.py
+  participant Model as Transformer (CPU)
+  participant DB as PostgreSQL
+  Router->>Graph: Assistant.ask(messages, scope)
+  Graph->>LLM: messages + tool schemas
+  LLM-->>Graph: call reconcile_devices(steps, date)
+  Graph->>Tools: execute with user_id and scope
+  Tools->>DB: daily summaries, 14-day window
+  Tools->>Model: predict(days, readings)
+  Model-->>Tools: q05, q50, q95
+  Tools-->>Graph: ReconcileResult + warnings
+  Graph->>LLM: evidence card e1
+  LLM-->>Graph: state_findings(value_on_date e1 date)
+  Graph->>Graph: verify claims against cards, check coverage
+  opt writer enabled
+    Graph->>LLM: draft, one editor pass
+    Graph->>Graph: final gate and formatting
+  end
+  Graph-->>Router: AskResponse (answered, verified)
+  note over Graph,LLM: model unreachable → 200 with status model_error
+```
+
+| Step | In the code |
+|---|---|
+| 1 | `Assistant.ask` runs the LangGraph state graph `model → tools → verify → narrate` (`orchestrator.py`) |
+| 2–3 | `model_node`: `compact_messages`, context-budget check, `model.complete(messages, active_tools)`; the model may only return registered tool calls |
+| 4 | `tools_node` → `Toolbox.execute(user_id, call, scope)`: validates the arguments, enforces the confirmed scope and the token's identity, counts the call budget |
+| 5 | `reconcile_tool` (`tools/reconcile.py`) reads both providers' daily summaries for the window ending on the requested day, in a worker thread with its own session (`tools/queries.py`) |
+| 6–7 | `TransformerPredictor.predict` (`reconciliation/model.py`): feature rows in training order, one forward pass on CPU, quantiles sorted and decoded to data units |
+| 8 | `reconcile_from_summaries`: estimate, interval, each reading's deviation, attribution, and the warnings (`history_short`, `sparse_window`, `single_device`, `wide_interval`, …) with server-owned sentences |
+| 9–10 | The tool result becomes evidence card `e1`; the model submits findings such as `value_on_date e1 2026-09-30` |
+| 11 | `verify_node`: `build_cards`, `verify_claim` for every finding, `coverage` of the confirmed scope; `explanation_status` is `verified` only when every claim is valid and the scope is covered, otherwise the fixed fallback text is used |
+| 12–13 | `narrate_node` (only with `narrative_enabled`): writer draft, `check_draft`, at most one editor pass, `finalize_draft` with the sensitive-output gate, server-owned qualifications and deterministic formatting |
+| 14 | `_response`: `AskResponse` with `status`, `explanation_status`, `answer`, `cards`, `claims`, `tool_calls`, `coverage`; `main.py` returns it as 200 JSON and the app renders the answer, the chips and the reconciliation card with its red-flag sentence when a warning applies |
 
 What the sequence guarantees: the model chooses tools and words but never dates, identity or
 numbers; the server resolves time, enforces scope, runs the tool with the caller's identity,
 computes the estimate, and verifies each claim against the card before the answer is returned.
+A `ModelConnectionError` at any model call ends the run with status `model_error`, never a 5xx.
 
-### Sequence: HealthKit sync (the upload flow)
+### 5c. HealthKit sync (the upload flow)
 
 Implemented in `Sources/HealthOpsCore/SyncEngine.swift`; the same batch endpoint is used by the
 operator's synthetic import and by the test suites.
@@ -214,23 +248,32 @@ operator's synthetic import and by the test suites.
 ```mermaid
 sequenceDiagram
   autonumber
-  participant A as SyncEngine (iOS)
-  participant H as HealthKit
-  participant S as SyncState store (phone)
-  participant M as POST /v1/observations/batch
-  participant D as PostgreSQL
-  loop one page at a time, until the query returns nothing new
-    A->>H: fetchPage(after: committedAnchor, limit: 200)
-    H-->>A: samples + candidate anchor
-    A->>A: encode(): consent filter, history start, Mapper → canonical observations
-    A->>S: save pending page {payload, candidateAnchor}
-    A->>M: upload(payload) with bearer token and X-HealthOps-Data-Kind
-    M->>D: validate batch atomically, insert new source identities, count duplicates, reject conflicts
-    M-->>A: {received, inserted, duplicates}
-    A->>S: commit anchor, clear pending, add counts
+  participant Sync as SyncEngine
+  participant HK as HealthKit
+  participant Store as SyncState store
+  participant API as /v1/observations/batch
+  participant DB as PostgreSQL
+  loop one page at a time
+    Sync->>HK: fetchPage(after anchor, limit 200)
+    HK-->>Sync: samples, candidate anchor
+    Sync->>Sync: consent filter, map to canonical
+    Sync->>Store: save pending page
+    Sync->>API: upload (bearer token, data kind)
+    API->>DB: validate atomically, insert, count duplicates
+    API-->>Sync: received, inserted, duplicates
+    Sync->>Store: commit anchor, clear pending
   end
-  note over A,S: any failure leaves the pending page in place for an exact replay
+  note over Sync,Store: a failure keeps the pending page for an exact replay
 ```
+
+| Step | In the code |
+|---|---|
+| 1–2 | `HKAnchoredObjectQuery` through `SampleSource.fetchPage(after:limit:)`, page size 200 (the server accepts 1–500) |
+| 3 | `encode()`: consent filter per metric, history start, `Mapper` to the canonical contract; unmappable samples are counted, never sent |
+| 4 | `SyncState.pending = {payload, candidateAnchor}` persisted before the request |
+| 5 | `APIClient.upload`: `POST /v1/observations/batch` with `Authorization: Bearer` and `X-HealthOps-Data-Kind` |
+| 6–7 | `repository.py`: the whole batch is validated, new source identities are inserted, replays are counted as duplicates, a different value for a known identity rejects the batch (409) |
+| 8 | Only after a 200 does the engine commit the anchor, clear the pending page and add the counts to the report |
 
 ## 6. API contract summary
 
