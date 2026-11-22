@@ -289,7 +289,7 @@ tests and the evaluation.
 
 | Method / route | Meaning |
 |---|---|
-| POST `/v1/assistant/ask` | One question or clarification reply; structured response; 503 when no model is configured |
+| POST `/v1/assistant/ask` | One question or clarification reply; structured response; 503 when no model is configured; 200 with `status: model_error` when the configured model is unreachable |
 
 **Clarification.** The endpoint first routes the request to `ready`, `needs_clarification`, or
 `unsupported`. Responses add nullable `routing_status`, `request_spec`, `conversation_id` and
