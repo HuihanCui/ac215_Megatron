@@ -129,6 +129,13 @@ jobs:
         run: |
           echo "## ${{ matrix.service }} coverage" >> "$GITHUB_STEP_SUMMARY"
           uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Coverage by package (served models vs. writer fine-tuning toolchain)
+        if: always() && matrix.service == 'model-training'
+        run: |
+          echo "### training/ (reconciliation models, the served path)" >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --format=markdown --include='training/*' >> "$GITHUB_STEP_SUMMARY"
+          echo "### writer_dpo/ (writer fine-tuning toolchain, experimental)" >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --format=markdown --include='writer_dpo/*' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload coverage and test reports
         if: always()
         uses: actions/upload-artifact@v6
