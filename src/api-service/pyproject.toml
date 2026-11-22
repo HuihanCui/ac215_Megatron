@@ -43,7 +43,10 @@ packages = ["healthops"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["integration: requires a dedicated PostgreSQL test database"]
+markers = [
+    "integration: requires a dedicated PostgreSQL test database",
+    "system: end-to-end user journey over HTTP on the test database (select with -m system)",
+]
 
 # Coverage of the application package; the course threshold (Milestone 4) is 50 %.
 # Run: uv run pytest -q tests --cov=healthops --cov-report=term-missing
