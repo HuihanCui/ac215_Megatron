@@ -1,12 +1,15 @@
 """Cross-language contract: the Swift adapter's actual encoding must satisfy the Python schema.
 
-The committed fixture is validated everywhere. On a host with the Swift toolchain, the fixture
-is regenerated from the Swift package and compared byte-for-byte so it cannot go stale.
+The committed fixture is validated everywhere. On a macOS host with the Swift toolchain, the
+fixture is regenerated from the Swift package and compared byte-for-byte so it cannot go stale.
+The package declares only iOS and macOS platforms, so a Linux `swift` (GitHub's Ubuntu runners
+ship one) cannot build it; those two tests skip there and run with Xcode or `swift` on a Mac.
 """
 
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -35,9 +38,12 @@ def test_committed_fixture_is_a_valid_batch():
     assert len({fingerprint(o) for o in batch.observations}) == len(batch.observations)
 
 
+SWIFT_ON_MACOS = sys.platform == "darwin" and shutil.which("swift") is not None
+
+
 @pytest.mark.skipif(
-    shutil.which("swift") is None or not PACKAGE.exists(),
-    reason="Swift toolchain not available here; the committed fixture is still validated.",
+    not SWIFT_ON_MACOS or not PACKAGE.exists(),
+    reason="Swift package builds on macOS only; the committed fixture is still validated.",
 )
 def test_swift_output_matches_committed_fixture():
     result = subprocess.run(
@@ -52,8 +58,8 @@ def test_swift_output_matches_committed_fixture():
 
 
 @pytest.mark.skipif(
-    shutil.which("swift") is None or not PACKAGE.exists(),
-    reason="Swift toolchain not available here.",
+    not SWIFT_ON_MACOS or not PACKAGE.exists(),
+    reason="Swift package builds on macOS only.",
 )
 def test_swift_ask_request_satisfies_the_python_contract():
     from healthops.assistant.contracts import AskRequest
