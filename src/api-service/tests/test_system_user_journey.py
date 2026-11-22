@@ -59,7 +59,7 @@ def scripted_turns():
                 call(
                     "state_findings",
                     findings=[
-                        "value_on_date e1.healthkit 2026-10-01",
+                        "value_on_date e1.healthkit 2026-09-30",
                         "window_summary e1.healthkit",
                     ],
                 )
@@ -67,10 +67,10 @@ def scripted_turns():
         ),
         # Question 2: router -> reconcile_devices -> finding on the reconciliation card.
         decision(
-            intent="device_reconciliation", metrics=["steps"], window={"phrase": "2026-10-01"}
+            intent="device_reconciliation", metrics=["steps"], window={"phrase": "2026-09-30"}
         ),
-        ModelTurn(tool_calls=[call("reconcile_devices", metric="steps", date="2026-10-01")]),
-        ModelTurn(tool_calls=[call("state_findings", findings=["value_on_date e1 2026-10-01"])]),
+        ModelTurn(tool_calls=[call("reconcile_devices", metric="steps", date="2026-09-30")]),
+        ModelTurn(tool_calls=[call("state_findings", findings=["value_on_date e1 2026-09-30"])]),
     ]
 
 
@@ -155,7 +155,10 @@ def test_user_journey_from_onboarding_to_verified_answers(
             },
             headers=headers,
         ).json()
-        by_day = {d["date"]: d for p in steps["providers"] for d in p["days"]}
+        # The iOS sample touches 2026-10-01 (a 420-step interval, a 55.5 bpm resting sample), so
+        # day-level checks use 2026-09-30, which only the six-week history covers.
+        google = next(p for p in steps["providers"] if p["provider"] == "google_health")
+        by_day = {d["date"]: d for d in google["days"]}
         assert by_day["2026-09-29"]["daily_total"] == "0"  # a zero-step day is a measurement
         rhr = client.get(
             "/v1/tools/daily-summary",
@@ -167,8 +170,9 @@ def test_user_journey_from_onboarding_to_verified_answers(
             },
             headers=headers,
         ).json()
-        rhr_days = {d["date"]: d for p in rhr["providers"] for d in p["days"]}
-        assert rhr_days["2026-10-01"]["sample_mean"] == "55.000000"
+        apple = next(p for p in rhr["providers"] if p["provider"] == "healthkit")
+        rhr_days = {d["date"]: d for d in apple["days"]}
+        assert rhr_days["2026-09-30"]["sample_mean"] == "54.000000"
 
         # 5. Ask: a weekly summary question answered with a verified explanation.
         asked = client.post(
@@ -187,16 +191,16 @@ def test_user_journey_from_onboarding_to_verified_answers(
         assert answer["completion_status"] == "complete"
         assert all(c["valid"] for c in answer["claims"]) and len(answer["claims"]) == 2
         card = next(c for c in answer["cards"] if c["evidence_id"] == "e1.healthkit")
-        row = next(r for r in card["rows"] if r["date"] == "2026-10-01")
-        assert row["display"].startswith("55")
-        assert "2026-10-01" in answer["answer"] and "55" in answer["answer"]
+        row = next(r for r in card["rows"] if r["date"] == "2026-09-30")
+        assert row["display"].startswith("54")
+        assert "2026-09-30" in answer["answer"] and "54" in answer["answer"]
 
-        # 6. Ask: a cross-device estimate where only one device has steps -> red flag shown.
+        # 6. Ask: a cross-device estimate on a day where only Fitbit has steps -> red flag shown.
         reconciled = client.post(
             "/v1/assistant/ask",
             headers=headers,
             json={
-                "question": "Which device is closer on my steps on 2026-10-01?",
+                "question": "Which device is closer on my steps on 2026-09-30?",
                 "timezone": NY,
                 "today": TODAY,
             },
