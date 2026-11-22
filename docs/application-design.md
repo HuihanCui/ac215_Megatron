@@ -107,59 +107,70 @@ edge is named by the code that implements it in the table below the diagram.
 
 ```mermaid
 flowchart LR
-  HK[(HealthKit)] -->|1| APP[iOS SyncEngine]
-  APP -->|2| BATCH[POST /v1/observations/batch]
-  GH[Google Health API] -->|3| CONN[Connector sync]
-  OPS[Operator: synthetic import] -->|2| BATCH
-  BATCH -->|4| DB[(PostgreSQL)]
-  CONN --> DB
-  DB -->|5| SUM[Daily summaries]
-  SUM -->|6| TOOLS[Availability, comparison]
-  SUM -->|7| REC[Reconcile: 14-day window]
-  REC -->|8| PRED[Transformer, CPU]
-  PRED -->|9| EST[Estimate, interval, warnings]
-  SUM & TOOLS & EST -->|10| CARDS[Evidence cards]
-  CARDS -->|11| ANS[AskResponse]
-  ANS --> UI[Ask tab / debug page]
-  SUM --> CHART[Overview charts]
+  subgraph IN[1 Ingestion]
+    direction TB
+    HK[(HealthKit)] --> SYNC[iOS SyncEngine<br/>pages of 200]
+    GH[Google Health API] --> CONN[Connector sync]
+    OPS[Operator<br/>synthetic import]
+  end
+  subgraph ST[2 Storage and deterministic tools]
+    direction TB
+    DB[(PostgreSQL)] --> SUM[Daily summaries<br/>per day and provider]
+    SUM --> TOOLS[Availability<br/>Period comparison]
+    SUM --> REC[Reconcile<br/>14-day window]
+  end
+  subgraph MD[3 Model]
+    direction TB
+    PRED[Transformer, CPU<br/>pinned checkpoint] --> EST[Estimate, interval<br/>attribution, warnings]
+  end
+  subgraph OUT[4 Answer]
+    direction TB
+    CARDS[Evidence cards] --> ANS[AskResponse<br/>answer, cards, claims]
+    CHART[Overview charts]
+  end
+  IN -->|"a: POST batch, bearer token"| ST
+  ST -->|"b: readings of both devices"| MD
+  MD -->|"c: ReconcileResult"| OUT
+  ST -->|"d: tool results"| OUT
 ```
 
 | Edge | In the code |
 |---|---|
-| 1 | `HKAnchoredObjectQuery` pages of 200 samples; consent filter and `Mapper` to the canonical contract (`SyncEngine.swift`) |
-| 2 | `POST /v1/observations/batch`, 1–500 canonical observations, bearer token and `X-HealthOps-Data-Kind`; the operator's `healthops-import-synthetic` uses the same path in batches of 500 |
-| 3 | `connectors/google_health.py`: server-side OAuth, windowed sync with per-type watermarks; Fitbit-platform points only |
-| 4 | `repository.py`: the batch is validated atomically, replays are counted as duplicates, a conflicting value rejects the batch; rows are stored under the token's user |
-| 5 | `tools/queries.py` (one user, bounded window) → `tools/daily_summary.py`: one value per local day and provider; a missing day stays missing |
-| 6 | `tools/availability.py`, `tools/period_comparison.py` reduce the same summaries |
-| 7 | `tools/reconcile.py`: both providers' readings over the 14 days ending on the requested day, history and sparsity counted |
-| 8 | `reconciliation/model.py`: feature rows in training order, `TransformerPredictor.predict` on CPU from the checksum-pinned checkpoint |
-| 9 | Quantiles sorted and decoded to data units; deviations, attribution and the red-flag warnings are computed server-side |
-| 10 | `assistant/cards.py`: every tool result becomes a card with an evidence id |
-| 11 | Claims are verified against the cards; the response carries answer, cards, claims and status chips; the phone displays without recomputing |
+| 1 | `HKAnchoredObjectQuery` pages of 200 samples; consent filter and `Mapper` to the canonical contract (`SyncEngine.swift`). `connectors/google_health.py` syncs Fitbit-platform points with per-type watermarks. The operator's `healthops-import-synthetic` uses the same batch path |
+| a | `POST /v1/observations/batch`, 1–500 canonical observations, bearer token and `X-HealthOps-Data-Kind`; `repository.py` validates the batch atomically, counts replays as duplicates, rejects a conflicting value, and stores rows under the token's user |
+| 2 | `tools/queries.py` (one user, bounded window) → `tools/daily_summary.py`: one value per local day and provider, a missing day stays missing; `availability.py` and `period_comparison.py` reduce the same summaries; `tools/reconcile.py` collects both providers' readings over the 14 days ending on the requested day |
+| b, 3 | `reconciliation/model.py`: feature rows in training order, `TransformerPredictor.predict` on CPU from the checksum-pinned checkpoint; quantiles sorted and decoded to data units; deviations, attribution and the red-flag warnings are computed server-side |
+| c, d, 4 | `assistant/cards.py` turns every tool result into a card with an evidence id; claims are verified against the cards; `AskResponse` carries answer, cards, claims and status chips. The Overview tab draws the daily summaries directly; the phone never recomputes |
 
 ### 4b. Offline: data versions and training
 
 ```mermaid
 flowchart LR
-  SYN[synthea-generator] -.->|a| RAW[(raw-v1)]
-  REAL[NetHealth, BIDSleep<br/>data-collector] -.->|a| RAW
-  RAW -.->|b| CAN[(canonical-v0.1)]
-  CAN -.->|c| SV[(synthetic-v0.2)]
-  SV -.->|d| TR[Vertex AI training<br/>and pipeline]
-  TR -.->|e| CK[transformer.pt<br/>meta.json]
-  CK -.->|f| IMG[API image]
-  IMG -.-> PRED[Transformer, CPU<br/>at request time]
+  subgraph DATA[1 Data versions, DVC in the bucket]
+    direction TB
+    SRC[Synthea patients<br/>NetHealth, BIDSleep] --> RAW[(raw-v1)]
+    RAW --> CAN[(canonical-v0.1)]
+    CAN --> SV[(synthetic-v0.2)]
+  end
+  subgraph TRAIN[2 Training on Vertex AI]
+    direction TB
+    JOB[Custom job or pipeline<br/>prepare, train, compare] --> WB[W&B run<br/>metrics, artifact]
+    JOB --> CK[transformer.pt<br/>meta.json in the bucket]
+  end
+  subgraph SERVE[3 Serving]
+    direction TB
+    PIN[reconcile-model.json<br/>SHA-256 pins] --> IMG[API image<br/>/app/models/reconcile]
+    IMG --> PRED[Transformer, CPU<br/>at request time]
+  end
+  DATA -.->|"e: plain copies read at /gcs"| TRAIN
+  TRAIN -.->|"f: chosen run"| SERVE
 ```
 
 | Edge | In the code |
 |---|---|
-| a | `synthea-generator` runs the pinned Synthea JAR; `data-collector` downloads NetHealth and BIDSleep and verifies the publishers' checksums; together they form the immutable `raw-v1` with its manifest |
-| b | `data-processor` maps both datasets to the canonical observation schema with provenance columns |
-| c | `data-synthesizer`: calibration on the real data, LLM-written life-event context (cached), latent daily truth, two device observation models with the literature-based bias layer |
-| d | DVC remote and plain copies in the team bucket; `model-training` (`make train-vertex`) and `ml-workflow` (`make pipeline`: prepare → train per window on L4 → compare) read from the bucket and log to W&B |
-| e | The chosen run writes `transformer.pt` and `meta.json` to the bucket; `src/api-service/reconcile-model.json` pins their SHA-256 and location |
-| f | `cloudbuild-reconcile.yaml` downloads, verifies and bundles them into `/app/models/reconcile`; the API loads them once per process and refuses a checksum mismatch |
+| 1 | `synthea-generator` (pinned Synthea JAR) and `data-collector` (publisher checksums) form the immutable `raw-v1`; `data-processor` maps to the canonical schema with provenance; `data-synthesizer` calibrates on the real data, writes LLM life-event context (cached) and two device models with the literature-based bias layer. Every version has a manifest and is immutable (`versioning.py`, identical in all four containers) |
+| e, 2 | DVC remote and plain copies in the team bucket; `make train-vertex` (one custom job) and `make pipeline` (prepare → train per window on L4 → compare) read from `/gcs/<bucket>`, log config, curves, metrics and the saved model to W&B, and write results back to the bucket |
+| f, 3 | `src/api-service/reconcile-model.json` pins the chosen run's `transformer.pt` and `meta.json` by SHA-256; `cloudbuild-reconcile.yaml` downloads, verifies and bundles them; the API loads them once per process and refuses a checksum mismatch |
 
 Rules that hold on every edge: identity is the token's user, never a body field; a missing day
 is reported as missing, never as zero; the model never receives the synthesizer's truth, only
