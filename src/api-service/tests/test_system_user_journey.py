@@ -14,6 +14,7 @@ database. The step comments are the user-facing checkpoints a demo walks through
 
 import json
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -159,7 +160,8 @@ def test_user_journey_from_onboarding_to_verified_answers(
         # day-level checks use 2026-09-30, which only the six-week history covers.
         google = next(p for p in steps["providers"] if p["provider"] == "google_health")
         by_day = {d["date"]: d for d in google["days"]}
-        assert by_day["2026-09-29"]["daily_total"] == "0"  # a zero-step day is a measurement
+        # A zero-step day is a measurement, not missing data (decimal text, six places).
+        assert Decimal(by_day["2026-09-29"]["daily_total"]) == 0
         rhr = client.get(
             "/v1/tools/daily-summary",
             params={
