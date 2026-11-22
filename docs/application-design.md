@@ -99,46 +99,71 @@ Components and responsibilities:
 
 ## 4. Data flow
 
-End to end, from a sample on the phone to an answer on the screen, and from the raw public
-datasets to the checkpoint the API serves. Solid arrows are request-time flows, dashed arrows
-are offline builds.
+Two flows: what happens at request time (left to right, from a sample on the phone to an
+answer on the screen) and what happens offline to produce the checkpoint the API serves. Each
+edge is named by the code that implements it in the table below the diagram.
+
+### 4a. Request time
 
 ```mermaid
-flowchart TB
-  subgraph ingest[Ingestion]
-    HK[(HealthKit samples)] -->|"SyncEngine.fetchPage, Mapper"| B[POST /v1/observations/batch<br/>canonical observations, ≤500]
-    GH[Google Health API] -->|"connectors/google_health.py, OAuth"| B2[Connector sync<br/>per-type watermarks]
-    OP[Operator: synthetic cohort<br/>healthops-import-synthetic] -->|"same batch path, ≤500 per batch"| B
-    B -->|"repository.py: validate, replay-safe insert"| OBS[(observations<br/>PostgreSQL)]
-    B2 --> OBS
-  end
-  subgraph compute[Deterministic computation]
-    OBS -->|"tools/queries.py: one user, bounded window"| DS[daily summaries<br/>tools/daily_summary.py]
-    DS --> AV[availability, period comparison]
-    DS -->|"reconcile.py: 14-day window of readings"| FEAT[feature rows<br/>reconciliation/model.py]
-    FEAT -->|"TransformerPredictor.predict (CPU)"| Q[q05 / q50 / q95, deviations,<br/>attribution, warnings]
-  end
-  subgraph answer[Assistant]
-    DS & AV & Q -->|"ToolOutcome → evidence"| CARDS[Cards<br/>assistant/cards.py]
-    CARDS -->|"claims verified against cards"| RESP[AskResponse<br/>answer, cards, status chips]
-  end
-  RESP --> UI[iOS Ask tab / debug page]
-  DS --> UI2[iOS Overview charts]
-  subgraph offline[Offline: data versions and training]
-    SYN[synthea-generator] -.-> RAW[(raw-v1)]
-    REAL[NetHealth, BIDSleep<br/>data-collector] -.-> RAW
-    RAW -.->|data-processor| CAN[(canonical-v0.1)]
-    CAN -.->|"data-synthesizer: calibrate, LLM context, device bias"| SYNV[(synthetic-v0.2)]
-    SYNV -.->|"DVC remote = GCS bucket"| TR[model-training / ml-workflow on Vertex AI]
-    TR -.->|"W&B run + transformer.pt, meta.json in the bucket"| CK[reconcile-model.json<br/>SHA-256 pins]
-    CK -.->|"cloudbuild-reconcile.yaml: download, verify, bundle"| IMG[API image /app/models/reconcile]
-  end
-  IMG -.-> FEAT
+flowchart LR
+  HK[(HealthKit)] -->|1| APP[iOS SyncEngine]
+  APP -->|2| BATCH[POST /v1/observations/batch]
+  GH[Google Health API] -->|3| CONN[Connector sync]
+  OPS[Operator: synthetic import] -->|2| BATCH
+  BATCH -->|4| DB[(PostgreSQL)]
+  CONN --> DB
+  DB -->|5| SUM[Daily summaries]
+  SUM -->|6| TOOLS[Availability, comparison]
+  SUM -->|7| REC[Reconcile: 14-day window]
+  REC -->|8| PRED[Transformer, CPU]
+  PRED -->|9| EST[Estimate, interval, warnings]
+  SUM & TOOLS & EST -->|10| CARDS[Evidence cards]
+  CARDS -->|11| ANS[AskResponse]
+  ANS --> UI[Ask tab / debug page]
+  SUM --> CHART[Overview charts]
 ```
+
+| Edge | In the code |
+|---|---|
+| 1 | `HKAnchoredObjectQuery` pages of 200 samples; consent filter and `Mapper` to the canonical contract (`SyncEngine.swift`) |
+| 2 | `POST /v1/observations/batch`, 1–500 canonical observations, bearer token and `X-HealthOps-Data-Kind`; the operator's `healthops-import-synthetic` uses the same path in batches of 500 |
+| 3 | `connectors/google_health.py`: server-side OAuth, windowed sync with per-type watermarks; Fitbit-platform points only |
+| 4 | `repository.py`: the batch is validated atomically, replays are counted as duplicates, a conflicting value rejects the batch; rows are stored under the token's user |
+| 5 | `tools/queries.py` (one user, bounded window) → `tools/daily_summary.py`: one value per local day and provider; a missing day stays missing |
+| 6 | `tools/availability.py`, `tools/period_comparison.py` reduce the same summaries |
+| 7 | `tools/reconcile.py`: both providers' readings over the 14 days ending on the requested day, history and sparsity counted |
+| 8 | `reconciliation/model.py`: feature rows in training order, `TransformerPredictor.predict` on CPU from the checksum-pinned checkpoint |
+| 9 | Quantiles sorted and decoded to data units; deviations, attribution and the red-flag warnings are computed server-side |
+| 10 | `assistant/cards.py`: every tool result becomes a card with an evidence id |
+| 11 | Claims are verified against the cards; the response carries answer, cards, claims and status chips; the phone displays without recomputing |
+
+### 4b. Offline: data versions and training
+
+```mermaid
+flowchart LR
+  SYN[synthea-generator] -.->|a| RAW[(raw-v1)]
+  REAL[NetHealth, BIDSleep<br/>data-collector] -.->|a| RAW
+  RAW -.->|b| CAN[(canonical-v0.1)]
+  CAN -.->|c| SV[(synthetic-v0.2)]
+  SV -.->|d| TR[Vertex AI training<br/>and pipeline]
+  TR -.->|e| CK[transformer.pt<br/>meta.json]
+  CK -.->|f| IMG[API image]
+  IMG -.-> PRED[Transformer, CPU<br/>at request time]
+```
+
+| Edge | In the code |
+|---|---|
+| a | `synthea-generator` runs the pinned Synthea JAR; `data-collector` downloads NetHealth and BIDSleep and verifies the publishers' checksums; together they form the immutable `raw-v1` with its manifest |
+| b | `data-processor` maps both datasets to the canonical observation schema with provenance columns |
+| c | `data-synthesizer`: calibration on the real data, LLM-written life-event context (cached), latent daily truth, two device observation models with the literature-based bias layer |
+| d | DVC remote and plain copies in the team bucket; `model-training` (`make train-vertex`) and `ml-workflow` (`make pipeline`: prepare → train per window on L4 → compare) read from the bucket and log to W&B |
+| e | The chosen run writes `transformer.pt` and `meta.json` to the bucket; `src/api-service/reconcile-model.json` pins their SHA-256 and location |
+| f | `cloudbuild-reconcile.yaml` downloads, verifies and bundles them into `/app/models/reconcile`; the API loads them once per process and refuses a checksum mismatch |
 
 Rules that hold on every edge: identity is the token's user, never a body field; a missing day
 is reported as missing, never as zero; the model never receives the synthesizer's truth, only
-readings; the API returns decimal text for values, and the phone displays without recomputing.
+readings; values travel as decimal text and the phone displays them unchanged.
 
 ## 5. Sequence: a reconciliation question in the Ask tab
 
