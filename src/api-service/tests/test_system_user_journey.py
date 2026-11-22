@@ -97,7 +97,10 @@ def test_user_journey_from_onboarding_to_verified_answers(
             session.commit()
         assert credentials_file.stat().st_mode & 0o777 == 0o600
         credentials = json.loads(credentials_file.read_text())
-        headers = {"Authorization": f"Bearer {credentials['token']}"}
+        auth = {"Authorization": f"Bearer {credentials['token']}"}
+        # The app declares what kind of data it uploads; a synthetic environment refuses an
+        # upload without that declaration (the boundary test covers every mode/kind pair).
+        headers = auth | {"X-HealthOps-Data-Kind": "synthetic"}
         assert client.get("/v1/me").status_code == 401
         me = client.get("/v1/me", headers=headers)
         assert me.status_code == 200, me.text
@@ -106,6 +109,8 @@ def test_user_journey_from_onboarding_to_verified_answers(
 
         # 2. The app uploads: the committed iOS payload sample, replay-safe.
         app_payload = json.loads((ROOT / "examples/ios-upload.synthetic.json").read_text())
+        undeclared = client.post("/v1/observations/batch", headers=auth, json=app_payload)
+        assert undeclared.status_code == 403, undeclared.text
         first = client.post("/v1/observations/batch", headers=headers, json=app_payload)
         assert first.status_code == 200, first.text
         assert first.json() == {"received": 7, "inserted": 7, "duplicates": 0}
