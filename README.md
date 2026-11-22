@@ -378,13 +378,13 @@ ollama pull qwen3:8b            # the assistant (needed to ask questions)
 ollama pull qwen3:4b            # only to build new data versions
 ```
 
-**3. Get the code and access to the data.** Clone the `milestone3` branch and log in to Google
+**3. Get the code and access to the data.** Clone the `milestone4` branch and log in to Google
 Cloud with an account that can read the team's data bucket (the data never goes into Git; see
 [data/README.md](data/README.md)). Without cloud access, put a copy of the offline store
 `healthops-dvc-store/` next to the repository folder and select it instead:
 
 ```bash
-git clone -b milestone3 https://github.com/HuihanCui/ac215_Megatron.git
+git clone -b milestone4 https://github.com/HuihanCui/ac215_Megatron.git
 cd ac215_Megatron
 gcloud auth application-default login   # bucket access; or, offline:
 # tar -xf ../healthops-dvc-store.tar -C .. && uvx --from "dvc[gs]==3.67.1" dvc remote default --local local
