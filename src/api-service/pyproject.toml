@@ -27,7 +27,11 @@ reconcile = ["torch>=2.6,<3"]
 synthetic = ["pyarrow>=19,<24", "pyyaml>=6,<7"]
 
 [dependency-groups]
-dev = ["pytest>=8.3,<9", "ruff>=0.11,<1"]
+dev = [
+    "pytest>=8.3,<9",
+    "pytest-cov>=6,<8",
+    "ruff>=0.11,<1",
+]
 
 [project.scripts]
 healthops = "healthops.cli:main"
@@ -40,6 +44,16 @@ packages = ["healthops"]
 testpaths = ["tests"]
 pythonpath = ["."]
 markers = ["integration: requires a dedicated PostgreSQL test database"]
+
+# Coverage of the application package; the course threshold (Milestone 4) is 50 %.
+# Run: uv run pytest -q tests --cov=healthops --cov-report=term-missing
+[tool.coverage.run]
+source = ["healthops"]
+
+[tool.coverage.report]
+fail_under = 50
+show_missing = true
+skip_covered = true
 
 [tool.ruff]
 target-version = "py312"
