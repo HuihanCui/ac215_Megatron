@@ -13,6 +13,60 @@ The optional [cross-device reconciliation tool](docs/reconciliation.md) connects
 14-day Transformer to the assistant. It produces qualified daily estimates and intervals on CPU;
 Qwen selects the tool, and server-side checks enforce missing-data and short-history warnings.
 
+## Milestone 4: design, CI and automated testing
+
+Milestone 3 ended with the model trained, served and deployed. Milestone 4 makes the
+application deployment-ready and verifiable: a design document drawn from the code, a CI
+pipeline on every push, and an automated test suite at three levels with coverage reports.
+
+- **Application design document**: [docs/application-design.md](docs/application-design.md):
+  the user interface and its primary flow, solution and technical architecture, the data-flow
+  diagram, two sequence diagrams (a reconciliation question in the Ask tab; the HealthKit sync),
+  the API contract summary and the code organisation. Every step names the file and function it
+  comes from.
+- **Continuous integration**: [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every
+  push and pull request: ruff lint and format checks, locked `uv` installs, the API test suite
+  against a PostgreSQL service container with the pgvector image the application uses, the test
+  suites of the six other Python services, a coverage table per service in the run summary with
+  HTML and JUnit reports as artifacts, the Compose definition validated from both entry points,
+  and the API image built. No job touches Google Cloud.
+- **Automated tests**: unit, integration and system tests, described with run instructions in
+  [docs/testing.md](docs/testing.md). On `milestone4` the API service runs 803 tests at 95 %
+  coverage (threshold 50 % enforced in CI); the other Python services report 93 to 99 %, and
+  model-training reports its served path (`training/`, 96 %) separately from the experimental
+  writer fine-tuning toolchain (`writer_dpo/`, 57 %).
+- **Integration tests added**: the app loading the checksum-pinned Transformer through its
+  configuration and serving it over HTTP; a configured but unreachable model server (what the
+  client sees while the model VM is stopped: `200` with `status: model_error`); one chained flow
+  upload → tools → reconcile → ask. **System test**: one user's journey from operator onboarding
+  through upload, Overview, two verified answers and token revocation
+  (`src/api-service/tests/test_system_user_journey.py`).
+- **Unit tests added** for the data-processor (BIDSleep mapping, versioning, the CLI, every
+  validation rule), the data-collector and the synthea-generator (both previously untested),
+  the data-synthesizer's LLM context module, and the pipeline submit path, all without network,
+  Java or cloud access.
+- **The frontend** is the iOS app ([docs/app-mockup](docs/app-mockup/README.md),
+  [src/frontend-app](src/frontend-app/README.md)); it is built with Xcode rather than a
+  container, and its 71 Swift tests run on a Mac (`swift test`), not in CI, because the Linux
+  Swift toolchain cannot build an iOS/macOS package. CI validates the committed fixture the Swift
+  code generates against the Python schema instead. The browser-reachable local surfaces are the
+  OpenAPI page (`/docs`) and the assistant debug page (`/debug/assistant`) of the API.
+- **Documentation fix**: a stopped model VM makes `/v1/assistant/ask` answer `200` with
+  `status: model_error`, not 503; the Cloud Run and monitoring READMEs, both alert policies and
+  the API contract now say so (verified by `tests/test_integration_flow.py`).
+
+## Milestone 4 deliverables, where to find each one
+
+| Objective / deliverable (course page) | Where it is in this repository |
+|---|---|
+| 1. Application design document | [docs/application-design.md](docs/application-design.md): UI wireframe and primary flow (section 1), solution architecture (2), technical architecture (3), data-flow diagram (4), sequence diagrams (5), API contract summary (6), code organisation (7), deployment readiness (8). Source records: [docs/architecture.md](docs/architecture.md), [docs/api-contract.md](docs/api-contract.md), [docs/app-mockup/](docs/app-mockup/README.md) |
+| 2. APIs and frontend implementation | API: [src/api-service/](src/api-service/README.md) (endpoints and example calls); frontend: the iOS app [src/frontend-app/](src/frontend-app/README.md) with Simulator screenshots in [docs/app-mockup/](docs/app-mockup/README.md); local URLs and the one-command start: "Quick start" below and [application-design.md § 8](docs/application-design.md#8-deployment-readiness-what-milestone-4-asks-for) |
+| 2. Containerisation | [docker-compose.yml](docker-compose.yml): api, db, migrate, test, rag-ingest, the four data containers, model-training; `src/docker-compose.yml` is the template entry point. The iOS app is an Xcode build, not a container |
+| 3. Continuous integration | [`.github/workflows/ci.yml`](.github/workflows/ci.yml); results under GitHub → Actions → "CI"; job list in [docs/testing.md](docs/testing.md#what-ci-does) |
+| 4. Automated testing: unit, integration, system | [docs/testing.md](docs/testing.md): levels, locations, counts; integration tests `src/api-service/tests/test_integration_flow.py` and the database-backed files marked `integration`; system test `src/api-service/tests/test_system_user_journey.py` |
+| 4. Coverage reports, ≥ 50 % on API and backend | `fail_under = 50` in `src/api-service/pyproject.toml`, enforced by the CI job; tables in every CI run summary, HTML and XML in the `<service>-coverage` artifacts; observed values in [docs/testing.md](docs/testing.md#results-on-milestone4-ci) |
+| 5. Test documentation | [docs/testing.md](docs/testing.md): tools, levels, how to run each suite locally, where to read results, limits (iOS tests on macOS only, scripted LLM, model-training read per package) |
+
 ## Milestone 3: what changed since Milestone 2
 
 Milestone 2 ended with everything running locally in Docker Compose. Since then the system has
@@ -498,31 +552,36 @@ What runs when the system is used (`make app`), and what each block is responsib
 
 ## Tests
 
+Strategy, levels, locations, CI steps and limits: [docs/testing.md](docs/testing.md). The short
+version:
+
 ```bash
-# Unit tests, no database (from src/api-service/):
+# API service: unit tests with coverage (database-backed tests skip without a test database):
 cd src/api-service
-uv run pytest -q tests/test_schema.py tests/test_tools.py tests/test_period_comparison.py tests/test_assistant.py tests/test_assistant_model.py tests/test_assistant_toolbox.py tests/test_assistant_cards.py tests/test_assistant_limits.py tests/test_assistant_fixtures.py tests/test_knowledge.py tests/test_knowledge_manifest.py tests/test_debug_page_dom.py tests/test_eval_sets.py tests/test_ios_contract.py
+uv run pytest -q tests --cov
 uv run ruff check . && uv run ruff format --check .
 cd ../..
 
-# Data containers:
-(cd src/data-processor && uv run pytest -q)
-(cd src/data-synthesizer && uv run pytest -q)
-
-# Full application suite in Docker against an ephemeral PostgreSQL (no host port):
+# Everything for the API service, including the 60 integration tests and the system test, in
+# Docker against an ephemeral PostgreSQL (the same image and migrations as the application):
 docker compose --profile test build test
 docker compose --profile test run --rm test
 
-# iOS package and repository policy:
-(cd src/frontend-app/HealthOpsUploader && swift test)
+# Every other Python service, each with its coverage table:
+for s in data-processor data-synthesizer data-collector synthea-generator model-training ml-workflow; do
+  (cd src/$s && uv run pytest -q --cov)
+done
+
+# Repository policy, public-content check, and the iOS package (macOS with Xcode):
 uv run --directory src/api-service pytest -q ../../scripts/tests
 python3 scripts/check_public_content.py
+(cd src/frontend-app/HealthOpsUploader && swift test)
 ```
 
-Outside Compose, database tests skip unless `HEALTHOPS_TEST_DATABASE_URL` points to a dedicated
-`healthops_test` database. The latest observed counts: host 188 passed / 2 skipped, Docker suite
-238 passed / 5 skipped ([docs/evidence/docker-test-suite.log](docs/evidence/docker-test-suite.log)),
-Swift 52, repository policy 8.
+CI runs all of this except `swift test` on every push ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+Latest CI counts on `milestone4`: API service 803 passed / 3 skipped at 95 % coverage;
+data-processor 27, ml-workflow 14, data-synthesizer 24, synthea-generator 6, data-collector 9,
+model-training 134; repository policy 44; Swift 71 on a Mac.
 
 ## Repository layout
 
@@ -545,8 +604,9 @@ src/
 configs/                Synthetic generator configuration
 data/                   README, manifests and DVC pointers; dataset contents live in DVC
 knowledge/              RAG source manifest (licences, sha256) and the project's own notes
-docs/                   API contract, architecture, runtime diagram, evidence, screenshots, mock-up, RAG example
+docs/                   Application design document, testing guide, API contract, architecture, runtime diagram, evidence, screenshots, mock-up, RAG example
 scripts/                Publication check and DVC tracking helper
+.github/workflows/      CI: lint, build, unit + integration + system tests with coverage on every push
 docker-compose.yml      Application, tests, RAG ingest (profile rag), data pipeline (profile data), training (profile train)
 src/docker-compose.yml  Template entry point: includes the root stack with the same project name, services and volumes
 Makefile                make all / run / rag / app / train-smoke / train / dvc-track / dvc-pull
