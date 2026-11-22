@@ -182,7 +182,7 @@ sequenceDiagram
     G->>L: model node: complete(messages, active tools)
     L-->>G: tool call reconcile_devices{metric: steps, date}
     G->>T: tools node: Toolbox.execute(user_id, call, scope)
-    T->>T: validate params; confirmed scope and identity enforced
+    T->>T: validate params, confirmed scope and identity enforced
     T->>D: worker thread, own session: daily summaries of both providers over the 14-day window
     T->>P: predict(days, readings, first_day, metric)
     P-->>T: q05 ≤ q50 ≤ q95 in data units
@@ -191,7 +191,7 @@ sequenceDiagram
     L-->>G: tool call state_findings["value_on_date e1 2026-09-30"]
     G->>G: verify node: build_cards, verify_claim per finding, coverage of the confirmed scope
     opt writer enabled (narrative_enabled)
-      G->>L: writer draft; check_draft; at most one editor pass
+      G->>L: writer draft, check_draft, at most one editor pass
       G->>G: finalize_draft: sensitive-output gate, server-owned qualifications, formatting
     end
     G-->>R: AskResponse{status answered, explanation_status verified, answer, cards, claims, tool_calls}
@@ -225,7 +225,7 @@ sequenceDiagram
     A->>A: encode(): consent filter, history start, Mapper → canonical observations
     A->>S: save pending page {payload, candidateAnchor}
     A->>M: upload(payload) with bearer token and X-HealthOps-Data-Kind
-    M->>D: validate batch atomically; insert new source identities, count duplicates, reject conflicts
+    M->>D: validate batch atomically, insert new source identities, count duplicates, reject conflicts
     M-->>A: {received, inserted, duplicates}
     A->>S: commit anchor, clear pending, add counts
   end
