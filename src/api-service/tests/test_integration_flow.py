@@ -194,8 +194,10 @@ def test_upload_tools_reconcile_and_ask_in_one_flow(migrated_database, credentia
         asked = client.post(
             "/v1/assistant/ask",
             headers=alice,
+            # The metric must be grounded in the user's own words (routing.grounded_metric);
+            # a router proposal alone is not confirmation, so "steps" is said explicitly.
             json={
-                "question": "Which device is closer on 2026-08-20?",
+                "question": "Which device is closer on my steps on 2026-08-20?",
                 "timezone": "UTC",
                 "today": "2026-08-21",
             },
