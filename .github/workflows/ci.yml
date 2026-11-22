@@ -94,7 +94,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [model-training, data-processor, data-synthesizer, ml-workflow]
+        service:
+          - model-training
+          - data-processor
+          - data-synthesizer
+          - ml-workflow
+          - data-collector
+          - synthea-generator
     defaults:
       run:
         working-directory: src/${{ matrix.service }}
@@ -133,29 +139,6 @@ jobs:
             src/${{ matrix.service }}/coverage-html
             src/${{ matrix.service }}/test-results.xml
           retention-days: 14
-
-  lint-only:
-    name: ${{ matrix.service }} (lint)
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        service: [data-collector, synthea-generator]
-    defaults:
-      run:
-        working-directory: src/${{ matrix.service }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v7
-        with:
-          python-version: "3.12"
-          enable-cache: true
-          cache-dependency-glob: src/${{ matrix.service }}/uv.lock
-      - name: Install
-        run: uv sync
-      - name: Lint and format check
-        run: |
-          uv run ruff check .
-          uv run ruff format --check .
 
   build:
     name: Container build (API image, Compose definition)
