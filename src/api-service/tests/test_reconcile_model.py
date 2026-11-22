@@ -1,34 +1,18 @@
 """CPU serving parity and artifact integrity; no cloud calls or clinical accuracy claims."""
 
-import hashlib
-import json
 import sys
 from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
+from fixture_checkpoint import write_checkpoint
 
 from healthops.reconciliation.model import TransformerPredictor, build_net, feature_rows
 
 
 def test_checkpoint_load_integrity_and_one_model_window(tmp_path):
-    torch = pytest.importorskip("torch")
-    cfg = dict(d_model=8, heads=2, layers=1, ff=16, dropout=0.0, window=14)
-    torch.manual_seed(42)
-    net = build_net(cfg)
-    torch.save(net.state_dict(), tmp_path / "transformer.pt")
-    scaler = {k: {"mean": 100.0, "sd": 1.0} for k in ("sleep", "steps", "rhr")}
-    scaler["steps"]["mean"] = 8.0
-    (tmp_path / "meta.json").write_text(json.dumps({"cfg": cfg, "scaler": scaler}))
-    manifest = {
-        "model_version": "fixture",
-        "data_version": "synthetic-fixture",
-        "sha256": {
-            n: hashlib.sha256((tmp_path / n).read_bytes()).hexdigest()
-            for n in ("meta.json", "transformer.pt")
-        },
-    }
-    (tmp_path / "serving.json").write_text(json.dumps(manifest))
+    pytest.importorskip("torch")
+    write_checkpoint(tmp_path)
     model = TransformerPredictor(str(tmp_path))
     days = [date(2026, 8, 1) + timedelta(days=i) for i in range(14)]
     q = model.predict(days, {}, days[0], "resting_heart_rate")
