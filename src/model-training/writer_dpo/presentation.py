@@ -4,6 +4,13 @@ from copy import deepcopy
 from decimal import ROUND_HALF_UP, Decimal
 
 PROVIDER_NAMES = {"healthkit": "Apple Health", "google_health": "Google Health"}
+
+
+def provider_name(provider: str | None) -> str:
+    """Display a source without changing its storage key or evidence identity."""
+    return PROVIDER_NAMES.get(provider, provider or "")
+
+
 DURATION_SUMMARIES = (
     "minimum",
     "maximum",
