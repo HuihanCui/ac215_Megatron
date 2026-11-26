@@ -295,3 +295,15 @@ before handoff; no original-tree success is claimed for the timed-out attempt.
   Full decode, scene narration lengths and sampled visual inspection passed; MP4 SHA is
   4d817c0a0b5227c2f235308535db1a448a72f402f8459f9139271fc259099be8.
   The draft remains unpublished and explicitly labels missing cloud automation/event hosting.
+
+
+## 2026-11-26: CPU training profile without new cloud resources
+
+- The disabled retraining workflow now selects a fixed CPU or L4 profile before authentication.
+  CPU is the default: locked CPU Torch, n1-standard-4, zero accelerators. Explicit l4 retains
+  CUDA Torch and g2-standard-4. Image runtime and submitted hardware come from one profile.
+- Full-data windows and quality policy are unchanged. This only affects reconciliation training,
+  not the Step 32 Writer. No workflow variables, cloud resources or credentials were changed.
+- Four offline tests verify CPU/L4 worker parameters, full-data defaults, invalid-profile refusal
+  before output and safe append of GitHub step outputs. ML suite: 37 passed, 88.02% coverage.
+  Local CPU evidence motivates the option; remote CPU timing/acceptance remain unverified.

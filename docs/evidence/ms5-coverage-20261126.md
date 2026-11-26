@@ -13,7 +13,7 @@ Training ran in Linux because the local macOS Torch/LightGBM combination conflic
 | data-processor | 27 | 99.62% | 1 / 266 |
 | data-synthesizer | 24 | 97.81% | 18 / 822 |
 | synthea-generator | 6 | 98.37% | 2 / 123 |
-| ml-workflow | 33 | 87.77% | 28 / 229 |
+| ml-workflow | 37 | 88.02% | 29 / 242 |
 | model-training | 167 | 79.68% | 640 / 3149 |
 | web-frontend | 45 | 99.31% | 1 / 145 |
 
@@ -105,6 +105,7 @@ concurrent capacity, GPU training, clinical accuracy or a successful deployed re
 | --- | ---: | --- |
 | `pipeline/artifacts.py` | 11 | `main`, `read_bundle`, module-level statements |
 | `pipeline/pipeline.py` | 1 | `build_pipeline` |
+| `pipeline/profiles.py` | 1 | module-level CLI entry guard |
 | `pipeline/submit.py` | 1 | module-level statements |
 | `pipeline/trigger.py` | 15 | `main`, `newest_dataset`, module-level statements |
 

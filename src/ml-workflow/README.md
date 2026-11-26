@@ -210,17 +210,36 @@ frontend/docs and Writer-DPO code changes do not launch reconciliation training.
 registration requires both the DVC pointer and matching versioned manifest in Git; underlying
 objects must already exist under the synthetic data prefix in the configured bucket.
 
-The training job builds the tested CUDA image, submits the existing four-stage Vertex graph
+The training job selects a matching CPU or CUDA image, then submits the existing four-stage Vertex graph
 with disabled W&B tracking and sequential windows 14/30, then waits for its validation gate.
 Each custom job is bounded to 3600 seconds, with 600 seconds maximum scheduling wait; those
 limits bound individual jobs, not the whole pipeline's bill. The workflow's 180-minute timeout
-does not replace the cloud job limits. GPU image build and cloud execution still need validation.
+does not replace the cloud job limits. Cloud execution of either hardware profile still needs validation.
 
 Configure the `ms5-training` environment with `MS5_ML_REGION`, `MS5_ML_BUCKET`,
 `MS5_ML_SUBMIT_SERVICE_ACCOUNT` and `MS5_ML_WORKER_SERVICE_ACCOUNT`, plus the approved project,
 registry and federation variables. The submit identity needs only pipeline/custom-job execution
 and permission to use the dedicated worker identity. The worker reads synthetic dataset objects
 and writes new `pipelines/runs/ms5-*` outputs, with no personal-data or Secret Manager access.
+
+### Explicit training hardware
+
+`MS5_ML_PROFILE` in the `ms5-training` environment selects one fixed configuration before
+cloud authentication. An unset value defaults to `cpu`; unknown values fail without submitting
+anything. This setting does not enable the workflow or authorize spending.
+
+| Profile | Image runtime | Training worker | Prepare/compare/gate worker |
+| --- | --- | --- | --- |
+| `cpu` | Locked CPU Torch | `n1-standard-4`, no accelerator | `n1-standard-4` |
+| `l4` | Same Torch version with `cu132` | `g2-standard-4`, one NVIDIA L4 | `n1-standard-8` |
+
+`pipeline/profiles.py` emits the image build argument and submit environment from the same
+profile, preventing a CPU image/GPU allocation mismatch in this workflow. Both use the complete
+registered dataset, unchanged quality policy and sequential 14/30 windows. Only reconciliation
+training is affected; the separate Step 32 Writer model server is unchanged. The existing CLI
+still supports explicit machine/accelerator parameters for separately approved experiments.
+Local full-data CPU acceptance supports trying the CPU profile; it does not predict Vertex
+runtime or prove a remote run. All jobs, including CPU jobs, still require approved resources.
 
 ## Controlled model rollout (implemented, not enabled)
 
@@ -253,7 +272,8 @@ identity retains namespace-scoped Kubernetes rights and pinned-cluster access. N
 are embedded in artifacts or images. These new grants and paid training are **not configured or
 approved** by the earlier application-only validation.
 
-All enable flags remain unset. Controlled fixtures verify acceptance, stale-champion rejection,
-tampering and rollback; a real 5,000-user local training run passed numerical criteria but was
-rejected for dirty-source provenance. Neither is a clean, accepted, automatically deployed cloud
-model. That observed end-to-end run remains an acceptance criterion.
+All enable flags remain unset. Controlled fixtures verify stale-champion rejection, tampering
+and rollback. A dirty-source full-data run was rejected; a fresh clean-source run was accepted
+and deployed into local kind, with actual model identity/Writer checks, code-only retention
+and rollback. See the [local evidence](../../docs/evidence/reconciliation-local-20261126.md).
+An automatically trained and deployed cloud model remains an acceptance criterion.

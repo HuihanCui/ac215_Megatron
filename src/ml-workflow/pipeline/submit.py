@@ -44,7 +44,11 @@ def parse_args(argv=None) -> argparse.Namespace:
             f"healthops-vertex-training@{DEFAULT_PROJECT}.iam.gserviceaccount.com",
         ),
     )
-    p.add_argument("--image", default=env("IMAGE", ""), help="training image (the GPU build)")
+    p.add_argument(
+        "--image",
+        default=env("IMAGE", ""),
+        help="training image matching the selected CPU or GPU hardware",
+    )
     p.add_argument("--data-version", default=env("DATA_VERSION", "synthetic-v0.2"))
     p.add_argument("--windows", default=env("WINDOWS", "14,30"), help="comma-separated windows")
     p.add_argument("--job-timeout-seconds", type=int, default=3600)
@@ -152,7 +156,9 @@ def main(argv=None) -> int:
     if args.compile_only:
         return 0
     if not args.image:
-        raise SystemExit("--image (or IMAGE) is required to submit; use the GPU build")
+        raise SystemExit(
+            "--image (or IMAGE) is required to submit; match the image to CPU or GPU hardware"
+        )
     run_id = args.run_id or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     key = wandb_key(args.project, args.wandb_secret) if args.tracking == "online" else ""
     if args.tracking == "online" and not key:
