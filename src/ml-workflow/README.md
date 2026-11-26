@@ -212,9 +212,25 @@ objects must already exist under the synthetic data prefix in the configured buc
 
 The training job selects a matching CPU or CUDA image, then submits the existing four-stage Vertex graph
 with disabled W&B tracking and sequential windows 14/30, then waits for its validation gate.
-Each custom job is bounded to 3600 seconds, with 600 seconds maximum scheduling wait; those
-limits bound individual jobs, not the whole pipeline's bill. The workflow's 180-minute timeout
-does not replace the cloud job limits. Cloud execution of either hardware profile still needs validation.
+Each custom job requests a 3600-second runtime limit. The pinned component launcher removes
+`max_wait_duration` under STANDARD scheduling, so the previous 600-second queue bound was not
+enforced. Queue time is not bounded by that setting.
+
+The workflow now also uses `--wait-timeout-seconds 5400`: after submission, monotonic elapsed
+time bounds its polling loop, including time spent waiting for workers. Each state RPC has at
+most a 20-second timeout with SDK retries disabled. Transient observation failures re-poll the
+same job; they never launch a replacement. At the deadline the client requests cancellation of
+that exact PipelineJob and fails the workflow, preventing promotion. Failed/cancelled jobs are
+also failures. The default CLI value is 0 (legacy unbounded waiting); a nonzero value requires
+`--wait` and must be 60..7200 seconds.
+
+[Cancellation](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1/projects.locations.pipelineJobs/cancel)
+is asynchronous and best-effort, not proof of stopped billing. RPC failure is
+reported, and interruption or loss of the submitting process can prevent the request entirely.
+The session operator must still verify the PipelineJob and its child CustomJobs are terminal
+before teardown. Neither the workflow's 180-minute timeout nor this 90-minute submission-side
+wait includes earlier image builds or replaces the separate cloud-session cleanup deadline.
+Cloud execution of either hardware profile and cancellation still need validation.
 
 Configure the `ms5-training` environment with `MS5_ML_REGION`, `MS5_ML_BUCKET`,
 `MS5_ML_SUBMIT_SERVICE_ACCOUNT` and `MS5_ML_WORKER_SERVICE_ACCOUNT`, plus the approved project,

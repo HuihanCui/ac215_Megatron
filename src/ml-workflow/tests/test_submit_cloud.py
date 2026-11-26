@@ -43,7 +43,10 @@ def test_git_commit_falls_back_to_the_environment(monkeypatch):
     assert submit.git_commit() == "abc1234"
 
 
-def test_submit_builds_the_pipeline_job_from_the_compiled_spec(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("bounded", [False, True])
+def test_submit_builds_the_pipeline_job_from_the_compiled_spec(
+    tmp_path, monkeypatch, capsys, bounded
+):
     calls = {}
 
     class FakeJob:
@@ -63,6 +66,14 @@ def test_submit_builds_the_pipeline_job_from_the_compiled_spec(tmp_path, monkeyp
     monkeypatch.setattr(aiplatform, "PipelineJob", FakeJob)
     monkeypatch.setattr(submit, "wandb_key", lambda project, secret: "the-key")
     monkeypatch.setattr(submit, "git_commit", lambda: "abc1234")
+
+    def bounded_wait(job, seconds):
+        assert seconds == 5400 and job.resource_name.endswith(job.job_id)
+        calls["waited"] = True
+        calls["bounded_wait"] = True
+        return "PIPELINE_STATE_SUCCEEDED"
+
+    monkeypatch.setattr(submit, "wait_for_pipeline", bounded_wait)
     out = tmp_path / "pipeline.json"
     argv = [
         "--image", "us-east4-docker.pkg.dev/proj/healthops/model-training:abc-cu132",
@@ -70,7 +81,10 @@ def test_submit_builds_the_pipeline_job_from_the_compiled_spec(tmp_path, monkeyp
         "--service-account", "sa@proj.iam.gserviceaccount.com",
         "--run-id", "20260101T000000Z", "--windows", "14,30", "--out", str(out), "--wait",
     ]  # fmt: skip
+    if bounded:
+        argv += ["--wait-timeout-seconds", "5400"]
     assert submit.main(argv) == 0
+    assert calls.get("bounded_wait", False) is bounded
     assert out.exists()
     assert calls["init"] == {"project": "proj", "location": "us-east4"}
     job = calls["job"]

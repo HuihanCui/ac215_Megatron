@@ -23,6 +23,7 @@ from pathlib import Path
 from kfp import compiler
 
 from pipeline.pipeline import PIPELINE_NAME, build_pipeline
+from pipeline.wait import wait_for_pipeline
 
 DEFAULT_PROJECT = "ac215-project-509705"
 DEFAULT_REGION = "us-east4"
@@ -81,7 +82,16 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--out", default="pipeline.json", help="compiled pipeline spec")
     p.add_argument("--compile-only", action="store_true")
     p.add_argument("--wait", action="store_true", help="block until the run finishes")
-    return p.parse_args(argv)
+    p.add_argument(
+        "--wait-timeout-seconds",
+        type=int,
+        default=0,
+        help="with --wait: request cancellation after this duration; 0 keeps unbounded waiting",
+    )
+    args = p.parse_args(argv)
+    if args.wait_timeout_seconds and (not args.wait or not 60 <= args.wait_timeout_seconds <= 7200):
+        p.error("--wait-timeout-seconds requires --wait and must be 60..7200 (or 0 to disable)")
+    return args
 
 
 def git_commit() -> str:
@@ -192,8 +202,12 @@ def main(argv=None) -> int:
         f"outputs: gs://{args.bucket}/pipelines/runs/{run_id}/ (prepared/, w<window>/, comparison/)"
     )
     if args.wait:
-        job.wait()
-        print(f"state: {job.state}")
+        if args.wait_timeout_seconds:
+            state = wait_for_pipeline(job, args.wait_timeout_seconds)
+        else:
+            job.wait()
+            state = job.state
+        print(f"state: {state}")
     return 0
 
 

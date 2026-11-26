@@ -107,7 +107,6 @@ def build_pipeline(parallelism: int = 1, *, tracking: bool = True, max_job_secon
             location=location,
             service_account=service_account,
             timeout=f"{max_job_seconds}s",
-            max_wait_duration="600s",
             worker_pool_specs=worker_pool(
                 image,
                 [
@@ -136,7 +135,6 @@ def build_pipeline(parallelism: int = 1, *, tracking: bool = True, max_job_secon
                 location=location,
                 service_account=service_account,
                 timeout=f"{max_job_seconds}s",
-                max_wait_duration="600s",
                 worker_pool_specs=worker_pool(
                     image,
                     [
@@ -171,7 +169,6 @@ def build_pipeline(parallelism: int = 1, *, tracking: bool = True, max_job_secon
             location=location,
             service_account=service_account,
             timeout=f"{max_job_seconds}s",
-            max_wait_duration="600s",
             worker_pool_specs=worker_pool(
                 image,
                 [
@@ -199,7 +196,6 @@ def build_pipeline(parallelism: int = 1, *, tracking: bool = True, max_job_secon
             location=location,
             service_account=service_account,
             timeout=f"{max_job_seconds}s",
-            max_wait_duration="600s",
             worker_pool_specs=worker_pool(
                 image,
                 [
