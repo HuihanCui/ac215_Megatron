@@ -93,6 +93,8 @@ both the served reconciliation identity and a complete synthetic Writer answer. 
 the previous images/model template. Migrations are not downgraded, so schema changes must remain
 compatible with the previous application release.
 
-The full local 5,000-user experiment passed numerical checks but was rejected for dirty-source
-provenance. Local fixture tests cover bundle integrity, runtime loading and rollback. A clean
-accepted candidate and observed automatic cloud delivery remain unfinished acceptance criteria.
+The first full local 5,000-user experiment was rejected for dirty-source provenance. A fresh
+run from committed source passed the unchanged gate and deployed into local kind. Real
+reconciliation identity checks and complete Writer questions verified the accepted release,
+code-only model retention and recovery after a failed image. See the [observed evidence](evidence/reconciliation-local-20261126.md).
+Automatic cloud training and delivery remain unfinished acceptance criteria.

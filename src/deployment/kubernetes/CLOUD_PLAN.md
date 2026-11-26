@@ -71,7 +71,8 @@ latency can vary; managed certificate provisioning may take up to an hour.
   name, synthetic-only initialization and a separate ignored kubeconfig/state directory.
 - `public_ingress.py`: frontend-only GKE routing, managed HTTPS, HTTP redirect, explicit
   readiness path and a 180-second backend timeout for the model request. It is rendering
-  code only; its GKE-specific resources have not been applied or cloud-validated.
+  code prepared for this plan; the completed session subsequently verified these resources
+  on GKE as recorded in the observed-results link above.
 - `access.py`, `release.py` and `cd.yml`: scoped release RBAC, CI-success/main-only federation,
   immutable images, migration, readiness, real-model verification and image rollback.
 - Model preparation must verify the base/Writer hashes documented in the L4 comparison.
