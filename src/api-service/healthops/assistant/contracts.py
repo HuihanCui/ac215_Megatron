@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from healthops.assistant.cards import Card
 from healthops.assistant.claims import VerifiedClaim
 from healthops.schemas import Provider
+from healthops.timing import TimingReport
 
 AskStatus = Literal[
     "answered",
@@ -158,6 +159,7 @@ class ClarificationForm(BaseModel):
 
 
 class AskResponse(BaseModel):
+    timing: TimingReport | None = None
     # Generated prose passes only basic checks; verified claims remain separate below.
     narrative_status: Literal["disabled", "generated", "fallback", "not_eligible"] = "disabled"
     narrative_reason: str | None = None
@@ -165,6 +167,7 @@ class AskResponse(BaseModel):
     narrative_check_reason: str | None = None
     narrative_edit_attempted: bool = False
     narrative_prompt_version: str | None = None
+    narrative_model: ModelInfo | None = None
     clarification: ClarificationForm | None = None
     conversation_expires_at: datetime | None = None
     coverage: list[CoverageItem] = Field(default_factory=list)

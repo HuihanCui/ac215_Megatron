@@ -194,7 +194,36 @@ public struct VerifiedClaim: Decodable, Equatable, Sendable {
     public var sentence: String?
 }
 
+public struct RequestTiming: Decodable, Equatable, Sendable {
+    public var requestID: String
+    public var totalMS: Double
+    public var spans: [TimingSpan]
+    enum CodingKeys: String, CodingKey {
+        case requestID = "request_id", totalMS = "total_ms", spans
+    }
+}
+
+public struct TimingSpan: Decodable, Equatable, Sendable {
+    public var stage: String
+    public var durationMS: Double
+    public var outcome: String
+    public var model: String?
+    public var promptTokens: Int?
+    public var completionTokens: Int?
+    public var loadMS: Double?
+    public var promptEvalMS: Double?
+    public var generationMS: Double?
+    enum CodingKeys: String, CodingKey {
+        case stage, durationMS = "duration_ms", outcome, model
+        case promptTokens = "prompt_tokens", completionTokens = "completion_tokens"
+        case loadMS = "load_ms", promptEvalMS = "prompt_eval_ms", generationMS = "generation_ms"
+    }
+}
+
 public struct AskResponse: Decodable, Equatable, Sendable {
+    public var timing: RequestTiming?
+    /// Monotonic client request/decoding duration, never sent to the server.
+    public var clientDurationMS: Double? = nil
     public var clarification: ClarificationForm?
     public var conversationExpiresAt: String?
     public var conversationID: String?
@@ -209,6 +238,7 @@ public struct AskResponse: Decodable, Equatable, Sendable {
     public var disclaimer: String
 
     enum CodingKeys: String, CodingKey {
+        case timing
         case status, explanationStatus = "explanation_status", answer, claims, cards, disclaimer
         case narrativeStatus = "narrative_status", narrativeReason = "narrative_reason"
         case clarification, conversationExpiresAt = "conversation_expires_at"
@@ -217,6 +247,7 @@ public struct AskResponse: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        timing = try c.decodeIfPresent(RequestTiming.self, forKey: .timing)
         clarification = try c.decodeIfPresent(ClarificationForm.self, forKey: .clarification)
         conversationExpiresAt = try c.decodeIfPresent(String.self, forKey: .conversationExpiresAt)
         conversationID = try c.decodeIfPresent(String.self, forKey: .conversationID)

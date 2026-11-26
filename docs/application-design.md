@@ -14,9 +14,12 @@ Simulator screenshots), [reconciliation.md](reconciliation.md) (the served model
 
 The user-facing application is the native iOS app in
 [`src/frontend-app/HealthOpsUploader/`](../src/frontend-app/HealthOpsUploader/README.md) (SwiftUI).
-There is no web frontend: the data the product is about lives in HealthKit on the phone, which a
-browser cannot read, so the client is the component that holds the HealthKit permission. The
-Milestone 1 wireframe and the Milestone 2 Simulator screenshots are in
+The iOS client holds the HealthKit permission. A separate
+[browser demo](../src/web-frontend/README.md) reads initialized synthetic history through the
+same API contracts; it does not access HealthKit. Its Overview, Ask, and Account screens cover
+charts, clarification, evidence disclosure, connection, and error states. Run `make web-demo`
+and open <http://127.0.0.1:3000> for the local interactive design. Figma export is not complete.
+The Milestone 1 wireframe and the Milestone 2 Simulator screenshots are in
 [app-mockup/](app-mockup/README.md); the three screens are the same, and the wireframe below was
 redrawn from a recording of the app so the Ask tab shows the clarification form and the
 evidence cards as they are implemented.
@@ -88,6 +91,7 @@ Components and responsibilities:
 
 | Layer | Technology | Where | Design patterns and rules |
 |---|---|---|---|
+| Browser demo | HTML/CSS/ES modules, FastAPI, httpx | `src/web-frontend/` | Static UI and allowlisted same-origin proxy; synthetic-only identity check; tab-memory token; no database or model ownership |
 | iOS client | Swift 5.9, SwiftUI, HealthKit (`HKAnchoredObjectQuery`), Keychain, XcodeGen | `src/frontend-app/HealthOpsUploader/` | `HealthOpsCore` is a HealthKit-free package (contract mirror, mapper, sync engine, API client) tested on macOS; the SwiftUI app depends on it. Pending-page-then-commit sync; stale-response protection in the Ask tab |
 | API | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, psycopg, httpx | `src/api-service/healthops/` | Routes handle auth and parameters only; `repository.py` owns transactions; `tools/queries.py` enforces user isolation and bounded reads; tool modules compute from explicit inputs. Replay-safe batches (source identity), atomic batch validation |
 | Assistant | LangGraph state graph, Ollama `/api/chat` (or an OpenAI-compatible endpoint) | `healthops/assistant/` | Router → tool agent → verifier → optional writer. The model may only call registered tools; the server injects identity and confirmed scope; every claim is verified against server-built cards; fixed refusals; input and sensitive-output guards |
@@ -340,6 +344,7 @@ The repository separates frontend, backend and data-science code by folder; each
 is one container (or, for the iOS app, one Xcode project) with its own dependencies and tests.
 
 ```text
+src/web-frontend/                    Browser: FastAPI gateway, static UI, unit/browser tests
 src/frontend-app/HealthOpsUploader/   Frontend: Swift package (HealthOpsCore) + SwiftUI app + tests
 src/api-service/                      Backend: FastAPI routes, tools, assistant, reconciliation,
   healthops/                            connectors, knowledge, CLI; migrations/; tests/ (unit,
@@ -373,7 +378,10 @@ mirrored into `model-training/writer_dpo/` are checked byte for byte; secrets, `
 - **Containerised**: the API, database, migrations, test runner, RAG ingest, the four data
   containers and the training container are all in `docker-compose.yml`. The iOS app is not a
   container by nature; it is built by Xcode (see the frontend README) and talks to the
-  containerised API. The browser-reachable surface is the API's OpenAPI page and the local
-  assistant debug page, not a separate frontend service.
+  containerised API. The browser demo is a separate FastAPI container in the `web-demo`
+  profile: browser -> gateway -> existing API image -> isolated PostgreSQL. The API alone
+  calls the shared model endpoint. `demo-init` writes the frozen date manifest and uploads
+  deterministic synthetic records before the frontend starts; credentials never mount into
+  the frontend container. See the [service README](../src/web-frontend/README.md).
 - **Cloud**: the same API image already runs on Cloud Run against Cloud SQL
   ([deployment README](../src/deployment/cloud-run/README.md)); Milestone 5 adds deploy-on-merge.

@@ -41,6 +41,7 @@ from healthops.schemas import (
     Provider,
     UserOut,
 )
+from healthops.timing import TimingMiddleware, current, span
 from healthops.tools.availability import availability_tool
 from healthops.tools.contracts import (
     AvailabilityParams,
@@ -65,6 +66,7 @@ def build_assistant(
     settings: Settings, session_factory: sessionmaker, chat_model: ChatModel | None, predictor=None
 ):
     """The assistant exists only when a model endpoint is configured or a model is injected."""
+    writer_model = None
     if chat_model is None:
         if not settings.assistant_model_base_url:
             return None
@@ -84,6 +86,19 @@ def build_assistant(
             temperature=settings.assistant_temperature,
             thinking=settings.assistant_thinking,
         )
+        if settings.assistant_writer_model_name:
+            from healthops.assistant.narrative import PROMPT_VERSION as WRITER_PROMPT_VERSION
+
+            writer_model = adapter(
+                settings.assistant_model_base_url,
+                settings.assistant_writer_model_name,
+                prompt_version=WRITER_PROMPT_VERSION,
+                timeout_seconds=settings.assistant_model_timeout_seconds,
+                connect_timeout_seconds=settings.assistant_model_connect_timeout_seconds,
+                max_output_tokens=settings.assistant_max_output_tokens,
+                temperature=settings.assistant_temperature,
+                thinking=settings.assistant_thinking,
+            )
     knowledge = None
     if settings.knowledge_embedding_url:
         knowledge = KnowledgeContext(
@@ -109,6 +124,7 @@ def build_assistant(
             narrative_enabled=settings.assistant_narrative_enabled,
             narrative_timeout_seconds=settings.assistant_narrative_timeout_seconds,
         ),
+        writer_model=writer_model,
     )
 
 
@@ -127,6 +143,7 @@ def create_app(
         engine.dispose()
 
     app = FastAPI(title="HealthOps local ingestion API", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(TimingMiddleware)
     app.state.session_factory = sessionmaker(engine, expire_on_commit=False)
     app.state.reconcile_predictor = (
         TransformerPredictor(settings.reconcile_model_dir) if settings.reconcile_model_dir else None
@@ -377,7 +394,8 @@ def create_app(
             with request.app.state.session_factory() as session:
                 return current_user(session, credentials).id
 
-        user_id = await asyncio.to_thread(authenticate)
+        with span("authentication"):
+            user_id = await asyncio.to_thread(authenticate)
         limiter: RateLimiter = request.app.state.assistant_limiter
         if not limiter.allow(user_id):
             raise HTTPException(
@@ -386,9 +404,12 @@ def create_app(
                 headers={"Retry-After": str(limiter.retry_after_seconds(user_id))},
             )
         try:
-            return await RoutedAssistant(
+            result = await RoutedAssistant(
                 assistant, ConversationStore(request.app.state.session_factory)
             ).ask(body, user_id)
+            if recorder := current.get():
+                result.timing = recorder.report()
+            return result
         except ConversationConflict as exc:
             raise HTTPException(
                 409,

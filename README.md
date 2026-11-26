@@ -31,7 +31,7 @@ pipeline on every push, and an automated test suite at three levels with coverag
   HTML and JUnit reports as artifacts, the Compose definition validated from both entry points,
   and the API image built. No job touches Google Cloud.
 - **Automated tests**: unit, integration and system tests, described with run instructions in
-  [docs/testing.md](docs/testing.md). On `milestone4` the API service runs 803 tests at 95 %
+  [docs/testing.md](docs/testing.md). In the pre-browser CI baseline, the API service ran 803 tests at 95 %
   coverage (threshold 50 % enforced in CI); the other Python services report 93 to 99 %, and
   model-training reports its served path (`training/`, 96 %) separately from the experimental
   writer fine-tuning toolchain (`writer_dpo/`, 57 %).
@@ -45,12 +45,15 @@ pipeline on every push, and an automated test suite at three levels with coverag
   validation rule), the data-collector and the synthea-generator (both previously untested),
   the data-synthesizer's LLM context module, and the pipeline submit path, all without network,
   Java or cloud access.
-- **The frontend** is the iOS app ([docs/app-mockup](docs/app-mockup/README.md),
-  [src/frontend-app](src/frontend-app/README.md)); it is built with Xcode rather than a
-  container, and its 71 Swift tests run on a Mac (`swift test`), not in CI, because the Linux
-  Swift toolchain cannot build an iOS/macOS package. CI validates the committed fixture the Swift
-  code generates against the Python schema instead. The browser-reachable local surfaces are the
-  OpenAPI page (`/docs`) and the assistant debug page (`/debug/assistant`) of the API.
+- **Browser frontend**: [src/web-frontend](src/web-frontend/README.md) adds an independent
+  FastAPI static UI and same-origin gateway. Run `make web-demo`, then open
+  <http://127.0.0.1:3000> for synthetic history, questions, clarification, and evidence cards.
+  The profile uses a dedicated synthetic API/database and reuses the existing model endpoint.
+  Initialization freezes the dates; replay does not duplicate observations. GitHub Actions
+  adds gateway coverage, JavaScript tests, Chromium journeys, and a frontend image build.
+- **iOS frontend**: [docs/app-mockup](docs/app-mockup/README.md) and
+  [src/frontend-app](src/frontend-app/README.md). Its 71 Swift tests run on a Mac (`swift test`);
+  CI validates the committed Swift payload against the Python schema.
 - **Documentation fix**: a stopped model VM makes `/v1/assistant/ask` answer `200` with
   `status: model_error`, not 503; the Cloud Run and monitoring READMEs, both alert policies and
   the API contract now say so (verified by `tests/test_integration_flow.py`).
@@ -60,8 +63,8 @@ pipeline on every push, and an automated test suite at three levels with coverag
 | Objective / deliverable (course page) | Where it is in this repository |
 |---|---|
 | 1. Application design document | [docs/application-design.md](docs/application-design.md): UI wireframe and primary flow (section 1), solution architecture (2), technical architecture (3), data-flow diagram (4), sequence diagrams (5), API contract summary (6), code organisation (7), deployment readiness (8). Source records: [docs/architecture.md](docs/architecture.md), [docs/api-contract.md](docs/api-contract.md), [docs/app-mockup/](docs/app-mockup/README.md) |
-| 2. APIs and frontend implementation | API: [src/api-service/](src/api-service/README.md) (endpoints and example calls); frontend: the iOS app [src/frontend-app/](src/frontend-app/README.md) with Simulator screenshots in [docs/app-mockup/](docs/app-mockup/README.md); local URLs and the one-command start: "Quick start" below and [application-design.md § 8](docs/application-design.md#8-deployment-readiness-what-milestone-4-asks-for) |
-| 2. Containerisation | [docker-compose.yml](docker-compose.yml): api, db, migrate, test, rag-ingest, the four data containers, model-training; `src/docker-compose.yml` is the template entry point. The iOS app is an Xcode build, not a container |
+| 2. APIs and frontend implementation | API: [src/api-service/](src/api-service/README.md) (endpoints and example calls); frontends: the browser demo [src/web-frontend/](src/web-frontend/README.md) (`make web-demo`, port 3000) and the iOS app [src/frontend-app/](src/frontend-app/README.md) with Simulator screenshots in [docs/app-mockup/](docs/app-mockup/README.md); local URLs and the one-command start: "Quick start" below and [application-design.md § 8](docs/application-design.md#8-deployment-readiness-what-milestone-4-asks-for) |
+| 2. Containerisation | [docker-compose.yml](docker-compose.yml): api, db, migrate, test, rag-ingest, the four data containers, model-training; the `web-demo` profile adds the browser gateway and isolated synthetic API/database/initializer; `src/docker-compose.yml` is the template entry point. The iOS app is an Xcode build, not a container |
 | 3. Continuous integration | [`.github/workflows/ci.yml`](.github/workflows/ci.yml); results under GitHub → Actions → "CI"; job list in [docs/testing.md](docs/testing.md#what-ci-does) |
 | 4. Automated testing: unit, integration, system | [docs/testing.md](docs/testing.md): levels, locations, counts; integration tests `src/api-service/tests/test_integration_flow.py` and the database-backed files marked `integration`; system test `src/api-service/tests/test_system_user_journey.py` |
 | 4. Coverage reports, ≥ 50 % on API and backend | `fail_under = 50` in `src/api-service/pyproject.toml`, enforced by the CI job; tables in every CI run summary, HTML and XML in the `<service>-coverage` artifacts; observed values in [docs/testing.md](docs/testing.md#results-on-milestone4-ci) |
@@ -593,6 +596,7 @@ src/
     eval/                 Synthetic assistant evaluation sets and observed results
     examples/             Synthetic request and response examples, RAG run log
     scripts/              Smoke test, evaluation, synthetic seeding, RAG fetch + ingest
+  web-frontend/         Browser demo: static UI, FastAPI gateway, unit and browser tests
   frontend-app/         iOS app: Swift package, SwiftUI app, XcodeGen project
   synthea-generator/    Synthetic patients (raw data version)
   data-collector/       Real dataset download and checksum verification (raw data version)

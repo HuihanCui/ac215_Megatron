@@ -30,6 +30,7 @@ class ModelTurn:
     tool_calls: list[ToolCallRequest] = field(default_factory=list)
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
+    server_timings: dict[str, float] = field(default_factory=dict)
 
 
 class ModelError(Exception):
@@ -365,4 +366,16 @@ def parse_ollama_chat(payload: Any) -> ModelTurn:
         tool_calls=calls,
         prompt_tokens=prompt_tokens if isinstance(prompt_tokens, int) else None,
         completion_tokens=completion_tokens if isinstance(completion_tokens, int) else None,
+        server_timings={
+            target: round(payload[source] / 1_000_000, 3)
+            for source, target in {
+                "total_duration": "model_total_ms",
+                "load_duration": "load_ms",
+                "prompt_eval_duration": "prompt_eval_ms",
+                "eval_duration": "generation_ms",
+            }.items()
+            if isinstance(payload.get(source), (int, float))
+            and not isinstance(payload[source], bool)
+            and 0 <= payload[source] < 1e18
+        },
     )

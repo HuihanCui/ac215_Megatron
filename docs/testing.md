@@ -3,7 +3,7 @@
 Every Python service has its own `tests/` folder and runs under `pytest` with coverage; the iOS
 package has a Swift test target. GitHub Actions runs everything except the Swift tests on every
 push and pull request ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)). Counts and
-percentages below are from CI run `45061958046` on `milestone4` (2026-11-22).
+the original service counts and percentages below are from CI run `45061958046` on `milestone4` (2026-11-22).
 
 ## Tools
 
@@ -15,6 +15,7 @@ percentages below are from CI run `45061958046` on `milestone4` (2026-11-22).
 | `ScriptedChatModel` (`healthops/assistant/model.py`) | A stand-in for the LLM with scripted turns; the router, tools, verification and cards run unchanged |
 | `httpx.MockTransport`, fakes in each `tests/` | Network and process stand-ins for the data containers (no downloads, no Java, no GCP) |
 | ruff | Lint (`E, F, I, UP`) and format check on every service |
+| Playwright + Chromium, Node test runner, ESLint | Browser journey, UI error states, pure rendering rules, JavaScript lint |
 | XCTest (`swift test`) | The iOS package, on macOS |
 | GitHub Actions, `astral-sh/setup-uv` | CI runner; locked `uv sync` so the lockfiles are the only dependency source |
 
@@ -26,6 +27,7 @@ percentages below are from CI run `45061958046` on `milestone4` (2026-11-22).
 | **Integration** | Several real components together: the app on a migrated PostgreSQL with real authentication, tools, the Google connector against a fake Google, the pgvector store, the real Transformer predictor loaded through `Settings`, the assistant with a scripted LLM, a configured-but-unreachable model endpoint | `src/api-service/tests/test_api.py`, `test_tools_api.py`, `test_assistant_api.py`, `test_assistant_interaction_http.py`, `test_reconcile_api.py`, `test_google_health_connection.py`, `test_knowledge_store.py`, `test_upload_environment.py`, `test_synthetic_import.py`, `test_integration_flow.py` (marker `integration`) | yes, 60 tests on the service container |
 | **System** | One user's journey over HTTP on the real app and database: operator creates the account with the CLI → the app's upload (the committed iOS payload, replay-safe) → six weeks of committed synthetic history → Overview tools → a verified answer → a cross-device estimate with its red flag → token revoked, app locked out | `src/api-service/tests/test_system_user_journey.py` (markers `integration`, `system`) | yes |
 | **Contract / parity** | Swift encoding against the Python schema; serving model against training model; mirrored modules identical; CI pipeline compiles; deployment config refuses unsafe values; repository content policy | `test_ios_contract.py`, `test_reconcile_model.py`, `model-training/tests/test_writer_experiment.py`, `data-processor/tests/test_versioning.py`, `ml-workflow/tests/`, `scripts/tests/` | yes |
+| **Browser system / UI** | Real browser -> gateway -> API -> PostgreSQL with a scripted LLM; error/card states injected separately | `src/web-frontend/tests/`, `scripts/test_web_browser.sh` | yes, `web-frontend` job |
 | **iOS unit** | Mapper, sync engine with a fake HealthKit and fake server, contracts, conversation state, charts | `src/frontend-app/HealthOpsUploader/Tests/HealthOpsCoreTests/` (71 tests) | **no**, see below |
 
 The LLM is never called in tests. Model quality is measured separately by the evaluation sets
@@ -126,8 +128,105 @@ clients are replaced by fakes, and the data-collector's downloads go to an in-pr
   registry); it is validated mostly by its end-to-end runs on Vertex and its unit tests cover
   parameter validation, snapshots and the registry (57 %). Three of its files are byte-for-byte
   mirrors of API modules that are tested in the API suite at 94 to 96 %.
-- **Frontend tests** are the iOS unit tests above and the Python contract tests; there is no
-  browser frontend to drive with Playwright. The system test plays the app's role over HTTP with
-  the app's own committed payload.
+- **Frontend tests** now include Chromium journeys for the synthetic browser demo, alongside
+  iOS unit and Python contract tests. Browser journeys use real authentication, ingestion,
+  summary tools and PostgreSQL; only the LLM is scripted. UI error cases deliberately intercept
+  individual responses. They do not measure live model quality, Safari/Firefox compatibility,
+  accessibility certification or cloud deployment.
 - **Skipped in CI**: 3 API tests (the two Swift-building tests and the pandas parity test, which
   runs in its own step). Nothing is skipped silently: each skip carries its reason.
+
+## Browser demo verification (local, 2026-11-25)
+
+The new `web-frontend` GitHub Actions job runs JavaScript rules and lint, gateway coverage,
+then a real Chromium/API/PostgreSQL journey. The build job also builds the frontend image and
+validates both demo and browser-test Compose configurations. This workflow change has not yet
+been pushed or observed on GitHub; the earlier CI counts above are a separate baseline.
+
+Local checks: 22 gateway tests passed with 100% Python gateway coverage, and 5 JavaScript rule
+tests passed. This is not coverage of browser JavaScript. The gateway tests verify authentication,
+synthetic-only access, the route allowlist, body limits, public metadata, forwarding, and failure
+status preservation. The JavaScript tests verify zero versus missing/unusable data, source
+separation, daily-value precedence, DST-safe calendar arithmetic, explanation labels and explicit
+clarification selections.
+
+All 9 browser tests passed. They cover the real journey (charts, question, evidence and clarification), HTTP errors
+including 200/model_error, five card kinds with unsafe text/URL inputs, a mobile empty range,
+expired credentials, and source changes invalidating pending clarification. See
+[the web README](../src/web-frontend/README.md#development-and-verification) for commands and
+isolation. Screenshots stay under the ignored frontend `.local/browser-artifacts/` directory;
+GitHub uploads only coverage and JUnit reports.
+
+`make web-demo` was run locally: the initializer inserted 231 synthetic observations; its next
+run reported 231 duplicates and zero new inserts. The dedicated database, API and frontend
+passed readiness checks. The API initializer tests validate generated records, gaps, zeroes,
+DST, frozen dates, manifest rejection, and local synthetic target restrictions. These tests
+complement the observed Compose initialization; they do not establish model answer quality.
+
+The 5 initializer tests and 44 repository policy tests passed locally. One additional live
+request used the already installed `qwen3:8b` through host Ollama and the Compose gateway/API:
+an explicit-date Google Health steps question returned HTTP 200, `answered`, `verified`, and
+one evidence card with the seeded 4,750-step value. This single smoke test is not an evaluation
+of general answer quality. Raw output is local-only. The demo does not install RAG sources or
+the reconciliation checkpoint, so rendering tests for those cards do not claim that those
+features are enabled in this profile.
+
+The API regression run against the isolated test database finished with **786 passed,
+7 skipped, 2 deselected**, at **89.56%** coverage (50% threshold). This local environment used
+locked base/dev dependencies, without the optional synthetic/reconciliation/parity dependencies;
+its skips and coverage are not comparable to the full-extras CI baseline above. The two
+explicitly deselected tests regenerate Swift fixtures and stalled in the synced macOS workspace.
+Committed Swift fixtures were still checked. Other service suites and the full-extras Compose
+test runner were not rerun for this browser increment.
+
+## Single-window routing and dedicated Writer follow-up (local, 2026-11-25)
+
+The router now distinguishes changes within one date window from comparisons against another
+window. Six opt-in real `qwen3:8b` routing checks passed, including English/Chinese single-window
+questions, an explicit two-window comparison, and missing-baseline/ambiguous-date clarification.
+Run `uv run python scripts/eval_window_routes.py` inside the API service to reproduce these
+synthetic, database-free checks. This small regression set is not a general routing benchmark.
+
+Dedicated Writer integration preserves the base routing/tool model and sends only narrative
+and editor requests to the configured Writer. Protocol tests check both normal generation and
+one editor attempt. Bounded daily-card coverage completion is also restored: after the existing
+repair attempt, only valid, already-fetched, exactly scoped evidence can gain a whole-window
+summary. The missing-day regression verifies that a gap remains null and no extra query occurs.
+
+The updated local API run passed **801 tests**, with **7 optional-dependency skips** and the
+same **2 native Swift regeneration tests deselected**, at **89.66%** coverage. All **11 browser
+tests** passed, including generated/fallback Writer identity labels; **44 policy tests** passed.
+Public-content, lint, formatting, and diff checks passed. These are local observations, not a
+new GitHub Actions run. A real synthetic request for resting-heart-rate changes over
+2026-11-18 through 2026-11-24 returned `ready`, `summary`, `answered`, `verified`, `complete`,
+and two evidence cards with Writer explicitly disabled for this routing-stage check.
+
+The final synthetic end-to-end request used the restored Step 32 Writer through the local
+Ollama service. Both the serving manifest and every model blob were checked against the
+previously recorded SHA-256 digests before import. The same single-window question returned
+`summary`, `complete`, `narrative_status=generated`, the dedicated Step 32 `narrative_model`,
+and two evidence cards; the base `model` remained `qwen3:8b`. Its answer reported a 1 bpm
+increase between the endpoints, consistent with both seeded sources. This is one observed
+integration smoke test, not a general Writer-quality evaluation. The temporary model-retrieval
+VM was stopped afterward; inference for this check ran locally.
+
+## Shared timing and 15-day clarification (local, 2026-11-26)
+
+The final API regression run passed **808 tests**, with **7 optional-dependency skips** and
+**2 native Swift fixture-regeneration checks deselected**, at **89.88% coverage**. An earlier
+run hit a 60-second Node subprocess timeout while reading files in the synced workspace;
+the final full rerun passed without relaxing the test timeout. The Swift package separately
+passed **73 tests**, including timing decoding, client measurement and older-server compatibility.
+The iOS Simulator app build succeeded with signing disabled; no physical device or cloud API
+was updated. Gateway tests passed **23 cases**. See [request timing](request-timing.md) for
+stage boundaries and observed local model measurements, which are separate from scripted tests.
+
+The real synthetic clarification flow for heart_rate, hrv_sdnn and hrv_rmssd over past 15 days
+returned `insufficient_data`, `complete`, and a Step 32 generated answer describing missing
+records. Three daily queries succeeded; none substituted a different metric. The initial
+clarification took about 11.55 s and the final reply 33.61 s in this diagnostic run. Raw outputs
+stay local-only. This proves the observed flow works, not that all model requests will be correct.
+
+All **11 browser tests** passed, including real API timing disclosure for both answers and
+clarification, and **44 repository policy tests** passed. Frontend ESLint and five JavaScript
+rule tests passed using the locked dependencies in a temporary environment.

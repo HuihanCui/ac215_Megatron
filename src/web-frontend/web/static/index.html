@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>HealthOps · Your health, in context</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="#overview"><span class="brand-mark">h</span>healthops</a>
+    <p class="eyebrow">Your health, in context</p>
+    <nav aria-label="Main navigation">
+      <a href="#overview" data-page="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M7 14l4-5 4 3 5-7"/></svg>Overview</a>
+      <a href="#ask" data-page="ask"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4V4zM8 8h8M8 12h5"/></svg>Ask your assistant</a>
+      <a href="#account" data-page="account"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>Account</a>
+    </nav>
+    <div class="sidebar-note"><span class="demo-label">SYNTHETIC DEMO</span><p>Explore sample history.<br>No personal health records.</p><small>Not medical advice.</small></div>
+  </aside>
+  <main>
+    <header class="topbar"><span>HEALTHOPS / WEB DEMO</span><span id="identity">Not connected</span></header>
+    <div id="global-notice" class="notice" role="status" hidden></div>
+    <section id="account-page" class="page" hidden aria-labelledby="account-title">
+      <p class="eyebrow">A place to start</p><h1 id="account-title">Meet your demo account.</h1>
+      <p class="intro">Connect to a synthetic history of activity, heart rate and sleep.</p>
+      <div class="connect-grid">
+        <form id="connect-form" class="panel">
+          <h2>Connect securely</h2><p class="muted">Use the token saved by the local demo initializer. It stays in this tab’s memory.</p>
+          <label for="token">Demo account token</label><input id="token" type="password" autocomplete="off" required maxlength="512" placeholder="Paste your local demo token">
+          <button id="connect" class="primary" type="submit">Connect account</button>
+          <p id="connect-message" role="status"></p>
+          <button id="disconnect" class="quiet" type="button" hidden>Disconnect and clear history</button>
+        </form>
+        <div class="welcome-panel"><span class="eyebrow">What you can explore</span><h2>Your records.<br>Your sources.<br>A clearer picture.</h2><p>See daily patterns, ask a specific question, and open the evidence behind each answer.</p><p class="muted">The demo includes missing days and a zero-step day, so you can see the difference.</p></div>
+      </div>
+    </section>
+    <section id="overview-page" class="page" aria-labelledby="overview-title" hidden>
+      <p class="eyebrow">The everyday picture</p><h1 id="overview-title">Your days, at a glance.</h1>
+      <p class="intro">Explore your recorded activity and sleep. Each source keeps its own story.</p>
+      <div class="toolbar">
+        <div class="segmented" aria-label="Date range"><button type="button" data-range="7" aria-pressed="true">7 days</button><button type="button" data-range="30" aria-pressed="false">30 days</button></div>
+        <div><label for="end-date">Ending on</label><input type="date" id="end-date" required></div>
+        <button id="refresh" type="button">Refresh</button><span id="overview-progress" role="status"></span>
+      </div>
+      <p id="date-context" class="muted"></p>
+      <div id="charts" class="chart-grid" aria-live="polite"></div>
+      <div class="ask-invitation"><div><h2>A question behind the numbers?</h2><p>Compare periods or explore a gap in your history.</p></div><a class="button primary" href="#ask">Ask your assistant</a></div>
+    </section>
+    <section id="ask-page" class="page" aria-labelledby="ask-title" hidden>
+      <p class="eyebrow">From records to understanding</p><h1 id="ask-title">Ask about your history.</h1>
+      <p class="intro">Answers grounded in your records, with the evidence close by.</p>
+      <div class="source-bar"><label for="provider">Data source</label><select id="provider"><option value="">All sources</option><option value="healthkit">Apple Health</option><option value="google_health">Google Health</option></select><button id="new-question" class="quiet" type="button">New question</button></div>
+      <div id="suggestions" class="suggestions"></div>
+      <p id="ask-notice" class="notice" role="status" hidden></p>
+      <div id="turns" aria-live="polite"></div>
+      <form id="composer" class="composer">
+        <label for="question">Ask a question or add a detail</label>
+        <textarea id="question" maxlength="2000" rows="3" required placeholder="For example, how did my resting heart rate change?"></textarea>
+        <div class="composer-actions"><span id="ask-progress" class="muted" role="status"></span><button id="stop" type="button" hidden>Stop waiting</button><button id="send" type="submit" class="primary">Send question</button></div>
+      </form>
+      <p class="footnote">Only the current clarification is continued. Completed answers stay in this tab until you disconnect or reload.</p>
+    </section>
+    <footer>Built from recorded values. Missing data stays missing. <span>HealthOps · AC215</span></footer>
+  </main>
+</div>
+</body>
+</html>

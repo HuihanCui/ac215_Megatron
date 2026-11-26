@@ -21,6 +21,22 @@ DVC ?= uvx --from "dvc[gs]==3.67.1" dvc
 
 .PHONY: run data rag app all dvc-track dvc-pull synthetic-import train-smoke train train-vertex pipeline
 
+.PHONY: web-demo web-demo-stop
+web-demo:
+	mkdir -p src/api-service/.local/web-demo
+	docker compose --profile web-demo up -d --build demo-api
+	docker compose --profile web-demo run --rm --build demo-init
+	docker compose --profile web-demo up -d --build web-frontend
+	@for i in $$(seq 30); do \
+	  curl -fsS http://127.0.0.1:3000/health/ready >/dev/null 2>&1 && \
+	    { echo "Web demo ready: http://localhost:3000"; \
+	      echo "Open src/api-service/.local/web-demo/credentials.json locally and paste its token into Account."; exit 0; }; \
+	  sleep 2; \
+	done; echo "Web demo not ready; inspect docker compose logs web-frontend demo-init"; exit 1
+
+web-demo-stop:
+	docker compose --profile web-demo stop web-frontend demo-api demo-db
+
 run: data
 
 data:

@@ -406,6 +406,10 @@ unavailable or over-budget editor preserves the checked template instead of loop
 Generated prose has `explanation_status=model_generated`, never `verified`. `claims` and
 `completion_status=complete` describe the earlier structured verification, not final prose.
 `narrative_status` remains `disabled`, `generated`, `fallback`, or `not_eligible`.
+The nullable `narrative_model` field uses the same model-info shape as `model` and identifies
+the configured Writer for generated/fallback states. A budget rejection can fall back before a model call. `model` continues to identify the
+routing/tool model. A fallback does not mean the Writer generated the displayed answer;
+clients must retain that distinction when showing model identity.
 `narrative_reason` records terminal fallback errors; `narrative_check_reason` retains the initial
 checker finding even after successful editing; `narrative_edit_attempted` reports whether the
 editor was called. `narrative_prompt_version` identifies the policy. Generated responses set
@@ -587,3 +591,12 @@ Completed, unsupported and clarification-limit responses do not carry actionable
 Empty successful reference retrieval now returns `insufficient_data`, `not_applicable`, no
 claims/cards, and a fixed no-matching-reference message. This is not a verified reference answer
 or proof of complete evidence coverage. Retrieval exceptions still return tool errors.
+
+## Request timing diagnostics
+
+Assistant responses add nullable `timing` (`request_id`, `total_ms`, `spans`). API responses
+also include `X-Request-ID` and `Server-Timing` headers, including validation/authentication
+failures. Durations use monotonic clocks and milliseconds. Model spans may include token
+counts and backend load/prompt/generation durations; absent values remain null. No health
+content is included in the timing report. See [request timing](request-timing.md) for stage
+boundaries, overlapping totals, client behavior, and observed diagnostic results.
