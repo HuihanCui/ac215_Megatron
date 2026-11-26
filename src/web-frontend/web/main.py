@@ -30,7 +30,7 @@ SECURITY_HEADERS = {
 }
 
 
-def create_app(*, upstream=None, config_path=None, transport=None):
+def create_app(*, upstream=None, config_path=None, transport=None, local_session=None):
     base = upstream or os.getenv("HEALTHOPS_WEB_API_URL", "http://127.0.0.1:8000")
     url = httpx.URL(base)
     if url.scheme not in {"http", "https"} or not url.host or url.userinfo or url.query:
@@ -38,6 +38,11 @@ def create_app(*, upstream=None, config_path=None, transport=None):
     if url.path not in {"", "/"} or url.fragment:
         raise ValueError("Expected an API origin without a path or fragment.")
     config = Path(config_path or os.getenv("HEALTHOPS_WEB_DEMO_CONFIG", "/demo-state/demo.json"))
+    local_session = (
+        os.getenv("HEALTHOPS_WEB_LOCAL_SESSION") == "true"
+        if local_session is None
+        else local_session
+    )
 
     @asynccontextmanager
     async def lifespan(app):
@@ -76,9 +81,46 @@ def create_app(*, upstream=None, config_path=None, transport=None):
     def demo_config():
         try:
             data = json.loads(config.read_text())
-            return {key: data[key] for key in PUBLIC_CONFIG_KEYS}
+            return {
+                **{key: data[key] for key in PUBLIC_CONFIG_KEYS},
+                "local_session": local_session,
+            }
         except (OSError, ValueError, KeyError, TypeError):
             raise HTTPException(503, "Demo initialization has not completed.") from None
+
+    @app.post("/demo-session")
+    async def demo_session(request: Request):
+        # This opt-in capability is only for a loopback-bound synthetic demo, not app login.
+        # Check Host against DNS rebinding and Origin/custom header against cross-site requests.
+        if not local_session:
+            raise HTTPException(404, "Local demo connection is disabled.")
+        if (
+            request.url.hostname not in {"localhost", "127.0.0.1", "::1"}
+            or request.headers.get("origin") != str(request.url).removesuffix("/demo-session")
+            or request.headers.get("x-healthops-demo") != "connect"
+            or request.headers.get("sec-fetch-site", "same-origin") != "same-origin"
+        ):
+            raise HTTPException(403, "Open the demo directly on localhost to connect.")
+        try:
+            credential = json.loads((config.parent / "credentials.json").read_text())
+            token = credential["token"]
+            if not isinstance(token, str) or not 1 <= len(token) <= 512:
+                raise ValueError("Invalid credential")
+            identity = await request.app.state.upstream.get(
+                "/v1/me", headers={"Authorization": f"Bearer {token}"}
+            )
+            identity.raise_for_status()
+            account = identity.json()
+            if (
+                account.get("data_mode") != "synthetic"
+                or account.get("id") != credential["user_id"]
+            ):
+                raise ValueError("Unexpected account")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, httpx.HTTPError):
+            raise HTTPException(
+                503, "Run make web-demo to initialize or renew the demo account."
+            ) from None
+        return {"token": token}
 
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     async def proxy(path: str, request: Request):

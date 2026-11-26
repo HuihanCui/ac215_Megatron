@@ -67,11 +67,17 @@ async function api(path, { body, signal, token = state.token } = {}) {
   }
   return data;
 }
-async function connect(event) {
-  event.preventDefault(); const token = $('token').value.trim(); if (!token) return;
+async function connect(event, local = false) {
+  event.preventDefault(); let token = $('token').value.trim(); if (!local && !token) return;
   clearIdentity(); const epoch = state.epoch;
   $('connect').disabled = true; $('connect-message').textContent = 'Verifying the demo account…';
+  $('connect-local').disabled = true;
   try {
+    if (local) {
+      const session = await fetch('/demo-session', { method: 'POST', headers: { 'X-HealthOps-Demo': 'connect' } });
+      if (!session.ok) throw new Error('Local demo connection failed. Run make web-demo and try again.');
+      token = (await session.json()).token;
+    }
     const user = await api('/v1/me', { token });
     const configResponse = await fetch('/demo-config');
     if (!configResponse.ok) throw new Error('Demo initialization has not completed. Run make web-demo.');
@@ -85,7 +91,7 @@ async function connect(event) {
     $('disconnect').hidden = false; $('end-date').value = config.end_date;
     suggestions(); location.hash = '#overview'; route(); await loadOverview();
   } catch (error) { $('connect-message').textContent = error.message; }
-  finally { $('connect').disabled = false; }
+  finally { $('connect').disabled = false; $('connect-local').disabled = false; }
 }
 function suggestions() {
   const end = state.config.end_date, start = shiftDate(end, -6);
@@ -321,6 +327,10 @@ async function ask(event) {
   }
 }
 $('connect-form').addEventListener('submit', connect);
+$('connect-local').addEventListener('click', event => connect(event, true));
+fetch('/demo-config').then(response => response.ok ? response.json() : null).then(config => {
+  $('connect-local').hidden = !config?.local_session;
+}).catch(() => { /* Manual connection remains available when initialization is incomplete. */ });
 $('disconnect').addEventListener('click', () => { clearIdentity(); $('connect-message').textContent = 'Disconnected. This tab’s account and history were cleared.'; });
 $('refresh').addEventListener('click', loadOverview);
 $('end-date').addEventListener('change', loadOverview);

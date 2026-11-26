@@ -7,8 +7,9 @@ download datasets, or contact a cloud database. Data enters through the producti
 import argparse
 import json
 import os
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -16,10 +17,11 @@ from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-from healthops.cli import create_user
+from healthops.auth import hash_token
+from healthops.cli import create_user, issue_token
 from healthops.config import Settings
 from healthops.db import build_engine
-from healthops.models import User
+from healthops.models import ApiToken, User
 
 ZONE = "America/New_York"
 VERSION = "web-demo-v1"
@@ -114,6 +116,34 @@ def validate_target(settings: Settings, api_url: str):
         raise ValueError("Bootstrap requires the isolated local synthetic web-demo stack.")
 
 
+def ensure_credentials(session: Session, folder: Path) -> dict:
+    """Preserve identity; renew expired/revoked credentials under the bootstrap lock."""
+    path = folder / "credentials.json"
+    if not path.exists():
+        if session.scalar(select(User.id).limit(1)) is not None:
+            raise ValueError("Demo credentials missing for an existing database.")
+        create_user(session, "Synthetic web demo", path, days=30)
+    credential = json.loads(path.read_text())
+    token = session.get(ApiToken, UUID(credential["token_id"]))
+    if (
+        token is None
+        or str(token.user_id) != credential["user_id"]
+        or token.token_hash != hash_token(credential["token"])
+    ):
+        raise ValueError("Demo credentials do not match the database. Preserve both together.")
+    if token.revoked or token.expires_at <= datetime.now(UTC) + timedelta(days=1):
+        temporary = folder / "credentials.next.json"
+        # A previous interrupted renewal may leave this file. The existing identity remains
+        # authoritative; discard only this initializer-owned temporary file before retrying.
+        temporary.unlink(missing_ok=True)
+        token.revoked = True
+        issue_token(session, token.user_id, temporary, days=30)
+        temporary.replace(path)
+        credential = json.loads(path.read_text())
+    os.chmod(path, 0o600)
+    return credential
+
+
 def initialize(settings: Settings, api_url: str, folder: Path, end: date):
     validate_target(settings, api_url)
     engine = build_engine(settings.database_url.get_secret_value())
@@ -124,12 +154,7 @@ def initialize(settings: Settings, api_url: str, folder: Path, end: date):
             connection.commit()
             try:
                 manifest = ensure_manifest(folder, end)
-                credential_path = folder / "credentials.json"
-                if not credential_path.exists():
-                    if session.scalar(select(User.id).limit(1)) is not None:
-                        raise ValueError("Demo credentials missing for an existing database.")
-                    create_user(session, "Synthetic web demo", credential_path, days=30)
-                credential = json.loads(credential_path.read_text())
+                credential = ensure_credentials(session, folder)
                 with httpx.Client(base_url=api_url, timeout=60, trust_env=False) as client:
                     headers = {
                         "Authorization": f"Bearer {credential['token']}",

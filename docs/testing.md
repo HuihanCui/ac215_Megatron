@@ -140,8 +140,10 @@ clients are replaced by fakes, and the data-collector's downloads go to an in-pr
 
 The new `web-frontend` GitHub Actions job runs JavaScript rules and lint, gateway coverage,
 then a real Chromium/API/PostgreSQL journey. The build job also builds the frontend image and
-validates both demo and browser-test Compose configurations. This workflow change has not yet
-been pushed or observed on GitHub; the earlier CI counts above are a separate baseline.
+validates both demo and browser-test Compose configurations. This workflow was subsequently pushed as `fc592393b1b617d60c442748baebaf7745b97dcf`;
+[CI run 45764061391](https://github.com/HuihanCui/ac215_Megatron/actions/runs/45764061391)
+passed all 10 jobs. The earlier counts above remain historical baselines, not measurements of
+the current uncommitted closeout increment.
 
 Local checks: 22 gateway tests passed with 100% Python gateway coverage, and 5 JavaScript rule
 tests passed. This is not coverage of browser JavaScript. The gateway tests verify authentication,
@@ -230,3 +232,28 @@ stay local-only. This proves the observed flow works, not that all model request
 All **11 browser tests** passed, including real API timing disclosure for both answers and
 clarification, and **44 repository policy tests** passed. Frontend ESLint and five JavaScript
 rule tests passed using the locked dependencies in a temporary environment.
+
+## One-command demo closeout (local, 2026-11-26)
+
+The closeout regression passed **814 API tests**, with **7 optional-dependency skips**, at
+**89.96% coverage**. Native Swift fixture contract tests ran successfully from the temporary
+unsynced checkout. Gateway tests passed **31 cases**, browser tests **12**, JavaScript rules
+**5**, and repository/script tests **51**. Ruff and ESLint checks passed for the changed code.
+
+New credential tests create a synthetic account in `healthops_test`, expire or revoke its
+token, and assert renewal keeps its user ID, frozen dates, private file mode and subsequent
+idempotence. A valid token is reused; an identity/hash mismatch is rejected. Gateway tests
+check opt-in local connection, synthetic identity, cross-origin/DNS-rebinding rejection and
+missing-credential failure. The new browser test connects without typing a token, loads all
+three charts and verifies browser storage remains empty. Tiny fake artifact tests validate
+checksum rejection and idempotent model-bundle import without a model download.
+
+The default `make web-demo` smoke uses real Ollama routing and the actual Step 32 Writer,
+unlike scripted CI journeys. See [the closeout evidence](ms4-closeout.md) for its result and
+remaining first-machine distribution and submission tasks. Other data/training service suites
+and the full-extras Compose test runner were not rerun for this focused initializer/gateway
+change. Cloud and physical-device validation were not performed.
+
+Docker ignore rules now exclude nested `.local`, credentials, environments and coverage artifacts.
+The original workspace contained an accidental nested local evaluation directory; its contents
+were neither inspected nor used as fixtures.

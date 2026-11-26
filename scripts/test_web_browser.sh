@@ -38,6 +38,7 @@ curl -fsS http://127.0.0.1:8002/health/ready >/dev/null
   cd "$repo_root/src/web-frontend"
   export HEALTHOPS_WEB_API_URL=http://127.0.0.1:8002
   export HEALTHOPS_WEB_DEMO_CONFIG="$test_state/demo.json"
+  export HEALTHOPS_WEB_LOCAL_SESSION=true
   exec uv run --locked --group browser uvicorn web.main:app --host 127.0.0.1 --port 3001 --no-access-log
 ) >"$test_state/web.log" 2>&1 &
 web_pid=$!

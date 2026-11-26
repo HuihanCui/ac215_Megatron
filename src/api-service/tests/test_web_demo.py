@@ -1,11 +1,15 @@
 import json
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
+from uuid import UUID
 
 import pytest
+from sqlalchemy.orm import Session
 
+from healthops.cli import create_user
 from healthops.config import Settings
+from healthops.models import ApiToken
 from healthops.schemas import ObservationBatch
-from healthops.web_demo import ensure_manifest, observations, validate_target
+from healthops.web_demo import ensure_credentials, ensure_manifest, observations, validate_target
 
 
 def test_seed_is_valid_deterministic_and_contains_real_gaps_and_zero():
@@ -69,3 +73,38 @@ def test_initializer_accepts_only_isolated_local_synthetic_stack():
                 else Settings(data_mode="synthetic", **overrides),
                 url,
             )
+
+
+@pytest.mark.parametrize("reason", ["expired", "revoked", "valid"])
+def test_credential_renewal_preserves_account_and_replay_state(engine, tmp_path, reason):
+    with Session(engine) as session:
+        path = tmp_path / "credentials.json"
+        create_user(session, "Synthetic web demo", path, days=30)
+        before = json.loads(path.read_text())
+        old = session.get(ApiToken, UUID(before["token_id"]))
+        if reason == "expired":
+            old.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        elif reason == "revoked":
+            old.revoked = True
+        session.commit()
+        manifest = ensure_manifest(tmp_path, date(2026, 11, 24))
+        after = ensure_credentials(session, tmp_path)
+        assert after["user_id"] == before["user_id"]
+        assert (after["token"] == before["token"]) == (reason == "valid")
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert ensure_manifest(tmp_path, date(2026, 12, 15)) == manifest
+        assert ensure_credentials(session, tmp_path) == after
+        if reason != "valid":
+            session.refresh(old)
+            assert old.revoked
+
+
+def test_credential_identity_mismatch_is_not_silently_replaced(engine, tmp_path):
+    with Session(engine) as session:
+        path = tmp_path / "credentials.json"
+        create_user(session, "Synthetic web demo", path, days=30)
+        credential = json.loads(path.read_text())
+        credential["token"] = "wrong-synthetic-token"
+        path.write_text(json.dumps(credential))
+        with pytest.raises(ValueError, match="do not match"):
+            ensure_credentials(session, tmp_path)

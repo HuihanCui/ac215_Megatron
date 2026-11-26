@@ -7,20 +7,30 @@ an allowlist of authenticated API operations; it owns no health database or mode
 
 ## Start and explore
 
-Prerequisites: Docker with Compose, `make`, and an existing Ollama endpoint with `qwen3:8b`
-for routing/tools plus the verified `healthops-writer-focused16-step32:q4_K_M` artifact for
-the selected answer Writer. The default endpoint is the host at port 11434. If Ollama is installed
-but stopped, run `ollama serve` in another terminal. An unavailable model produces a visible
-model error; charts do not require a model. No model weights are downloaded by this command.
-The Step 32 model must actually be imported; assigning its name to base weights is not valid.
-The previously verified serving manifest SHA-256 is
-`bc05fa43cc211a45dc0e6385f920abde7a2410c0865e35f3dcf8b0725d7d9251`, and its GGUF weights SHA-256 is
-`c756f03137ac9cf77e16f9f2da9fe822385c2bebc579f8aa974b20cd597f5b11` (Q4_K_M).
-An unavailable Writer falls back to the verified data summary and is labeled as unavailable;
-it never silently uses the base model as Step 32. To intentionally run without a Writer, use
-`WEB_DEMO_NARRATIVE_ENABLED=false make web-demo`. `WEB_DEMO_WRITER_MODEL_NAME` selects another
-already-installed Writer explicitly. **Answer details** distinguishes routing/tool model,
-answer Writer (or configured Writer on fallback), and Writer status.
+Prerequisites: Docker with Compose running, Python 3, `make`, and the Ollama CLI installed
+on the local machine. The startup target checks Ollama, starts the local daemon if needed,
+and pulls the public `qwen3:8b` routing/tool model if absent. Existing models are reused.
+The default container endpoint is `http://host.docker.internal:11434`; on macOS this uses
+host-native Ollama GPU acceleration rather than CPU-only inference in Docker Desktop.
+
+The custom Step 32 Writer is a separately distributed artifact. On this reviewed machine it
+is already installed. On another machine, obtain the verified Ollama export from the team and
+place it under `.local/models/writer-step32/` (or set `WEB_DEMO_WRITER_BUNDLE`). The bundle layout is:
+
+```text
+manifests/registry.ollama.ai/library/healthops-writer-focused16-step32/q4_K_M
+blobs/sha256-<digest>  (every config/layer referenced by the manifest)
+```
+
+The startup validates the manifest SHA-256
+`bc05fa43cc211a45dc0e6385f920abde7a2410c0865e35f3dcf8b0725d7d9251` and every blob before importing
+an absent Writer. The Q4_K_M weights digest is
+`c756f03137ac9cf77e16f9f2da9fe822385c2bebc579f8aa974b20cd597f5b11`.
+A missing bundle or mismatched installed Writer fails startup explicitly; base weights are never
+relabeled as Step 32. Model artifacts stay outside Git. Automated distribution of this private
+artifact to a fresh reviewer machine is still a handoff prerequisite, not a completed feature.
+The target never starts a cloud VM. A custom `WEB_DEMO_MODEL_BASE_URL` must already serve both
+models; automated daemon startup/import applies only to the local default endpoint.
 
 From the repository root:
 
@@ -31,8 +41,8 @@ make web-demo-stop
 ```
 
 1. Open <http://127.0.0.1:3000>.
-2. Open `src/api-service/.local/web-demo/credentials.json` locally and paste its `token` into
-   **Account**. Do not share or commit that file. The initializer sets its permissions to 0600.
+2. Choose **Connect local demo** on **Account**. No token copying is needed. Manual token
+   entry remains available for debugging; the initializer stores credentials in a 0600 local file.
 3. **Overview** shows steps, resting heart rate, and sleep duration for 7 or 30 days. Each
    provider stays separate; gaps are not zeroes. Expand **View daily values** for the table.
 4. **Ask your assistant** offers questions with explicit dates taken from the demo manifest.
@@ -41,9 +51,23 @@ make web-demo-stop
    retaining completed answers in the tab; **Disconnect** clears the account and history.
 
 The token lives only in JavaScript memory, not cookies, URLs, or browser storage. Reloading
-requires reconnecting. The frontend container mounts only public `demo.json` date metadata,
-not the credentials directory. The gateway checks `/v1/me` before every operation and rejects
+requires reconnecting. The opt-in local gateway mounts demo state read-only, outside the static directory.
+`POST /demo-session` checks a loopback Host, exact same Origin and a custom header, then validates
+the credential against the synthetic API and matching account before returning it to tab memory.
+It is disabled by default outside this localhost-only Compose profile. This convenience endpoint
+is not production login and must not be exposed through a public tunnel. `/demo-config` contains
+only dates/version/timezone and the availability flag, never credentials. The gateway checks `/v1/me` before every operation and rejects
 backends whose `data_mode` is not `synthetic`.
+
+
+`make web-demo` finishes by asking a real, explicit-date resting-heart-rate question through
+`/api/v1/assistant/ask` on the gateway. It requires an answered/complete response, evidence cards,
+`qwen3:8b` routing and a generated Step 32 narrative. A failed smoke makes the command fail while
+leaving the services running for diagnosis. Its credential-free summary is saved to
+`.local/web-demo/smoke.json`. The initial request can take up to 150 seconds.
+For presentation-only work, explicitly opt out with `WEB_DEMO_SMOKE=false make web-demo`.
+A Writer-free diagnostic run also needs `WEB_DEMO_NARRATIVE_ENABLED=false`; neither opt-out
+counts as a real Step 32 acceptance run. `make web-demo-stop` leaves shared Ollama running.
 
 ## Service boundaries
 
@@ -81,9 +105,11 @@ The bootstrap uses stable source IDs, the normal batch upload endpoint, and the 
 `X-HealthOps-Data-Kind: synthetic` marker. Replays are duplicates, not new history. A PostgreSQL
 advisory lock serializes initializers across the account-creation commit.
 
-The 30-day demo token can expire. The initializer deliberately refuses to recreate an account
-when credentials disappear while its database still contains users. Preserve both local state
-and the volume together; use the existing API operator CLI for token rotation. Changing only
+The initializer renews a revoked token or a token with less than one day remaining, retaining
+the same account, frozen dates and observations. The previous token is revoked; the replacement
+file is published atomically with mode 0600. A valid token is reused. Missing credentials for an
+existing database or a mismatched identity fail closed: preserve the local state and volume
+together; these cases require operator recovery, not silent account recreation. Changing only
 `demo.json` is not a supported way to move existing observations to new dates. For a genuinely
 new demo, intentionally reset only this profile's database and local state after preserving
 anything needed; never run a blanket `docker compose down -v` against other application data.

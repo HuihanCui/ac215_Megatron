@@ -47,6 +47,70 @@ def test_missing_or_invalid_metadata_is_explicit(tmp_path):
         assert web.get("/demo-config").status_code == 503
 
 
+def test_local_session_is_opt_in(config):
+    with client(config, lambda r: httpx.Response(500)) as web:
+        assert web.post("/demo-session").status_code == 404
+
+
+@pytest.mark.parametrize("mode", ["synthetic", "personal", "development"])
+def test_local_session_checks_identity_and_keeps_token_out_of_public_config(config, mode):
+    (config.parent / "credentials.json").write_text(
+        json.dumps({"token": "synthetic-secret", "user_id": "demo"})
+    )
+
+    def upstream(request):
+        assert request.headers["authorization"] == "Bearer synthetic-secret"
+        return httpx.Response(200, json={"id": "demo", "data_mode": mode})
+
+    app = create_app(
+        config_path=config, transport=httpx.MockTransport(upstream), local_session=True
+    )
+    with TestClient(app, base_url="http://localhost:3000") as web:
+        response = web.post(
+            "/demo-session",
+            headers={"Origin": "http://localhost:3000", "X-HealthOps-Demo": "connect"},
+        )
+        assert response.status_code == (200 if mode == "synthetic" else 503)
+        assert response.headers["cache-control"] == "no-store"
+        if mode == "synthetic":
+            assert response.json() == {"token": "synthetic-secret"}
+        assert "synthetic-secret" not in web.get("/demo-config").text
+        assert web.get("/credentials.json").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "host,origin,header",
+    [
+        ("localhost:3000", "https://evil.invalid", "connect"),
+        ("evil.invalid", "http://evil.invalid", "connect"),
+        ("localhost:3000", "http://localhost:3000", ""),
+    ],
+)
+def test_local_session_rejects_cross_site_and_rebinding_before_reading_credentials(
+    config, host, origin, header
+):
+    app = create_app(config_path=config, local_session=True)
+    with TestClient(app, base_url="http://" + host) as web:
+        assert (
+            web.post(
+                "/demo-session", headers={"Origin": origin, "X-HealthOps-Demo": header}
+            ).status_code
+            == 403
+        )
+
+
+def test_local_session_missing_credentials_is_actionable(config):
+    with TestClient(
+        create_app(config_path=config, local_session=True), base_url="http://localhost:3000"
+    ) as web:
+        response = web.post(
+            "/demo-session",
+            headers={"Origin": "http://localhost:3000", "X-HealthOps-Demo": "connect"},
+        )
+        assert response.status_code == 503
+        assert "make web-demo" in response.text
+
+
 @pytest.mark.parametrize("mode", ["personal", "development", None])
 def test_other_data_environments_are_rejected_before_tool_access(config, mode):
     calls = []

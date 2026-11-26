@@ -94,12 +94,14 @@ services:
   web-frontend:
     build: ./src/web-frontend
     profiles: ["web-demo"]
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     environment:
       HEALTHOPS_WEB_API_URL: http://demo-api:8000
       HEALTHOPS_WEB_DEMO_CONFIG: /demo-state/demo.json
-    # Only public date metadata is mounted; never mount the credential directory.
+      HEALTHOPS_WEB_LOCAL_SESSION: "true"
+    # Local synthetic demo only. Credentials are read server-side, never served as static files.
     volumes:
-      - ./src/api-service/.local/web-demo/demo.json:/demo-state/demo.json:ro
+      - ./src/api-service/.local/web-demo:/demo-state:ro
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

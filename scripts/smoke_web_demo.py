@@ -1,0 +1,83 @@
+"""Run one synthetic question through the browser gateway and the real model server."""
+
+import json
+from datetime import date, timedelta
+from pathlib import Path
+from urllib.request import ProxyHandler, Request, build_opener
+
+BASE = "http://127.0.0.1:3000"
+WRITER = "healthops-writer-focused16-step32:q4_K_M"
+
+
+def request(path, body=None, token=None):
+    headers = {
+        "Origin": BASE,
+        "X-HealthOps-Demo": "connect",
+        "Content-Type": "application/json",
+    }
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    req = Request(
+        BASE + path,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers=headers,
+    )
+    with build_opener(ProxyHandler({})).open(req, timeout=160) as response:
+        return json.load(response)
+
+
+def main():
+    config = request("/demo-config")
+    token = request("/demo-session", {})["token"]
+    identity = request("/api/v1/me", token=token)
+    if identity.get("data_mode") != "synthetic":
+        raise ValueError("Synthetic identity required")
+    end = date.fromisoformat(config["end_date"])
+    question = (
+        f"How did my resting heart rate change from {end - timedelta(days=6)} to {end}?"
+    )
+    print(
+        "Checking one real-model question through the web gateway (may take up to 150 seconds).",
+        flush=True,
+    )
+    result = request(
+        "/api/v1/assistant/ask",
+        {"question": question, "timezone": config["timezone"]},
+        token,
+    )
+    summary = {
+        "question": question,
+        "status": result.get("status"),
+        "completion_status": result.get("completion_status"),
+        "narrative_status": result.get("narrative_status"),
+        "model": result.get("model", {}).get("name"),
+        "writer": (result.get("narrative_model") or {}).get("name"),
+        "cards": len(result.get("cards", [])),
+        "api_ms": (result.get("timing") or {}).get("total_ms"),
+    }
+    output = Path(__file__).resolve().parents[1] / ".local/web-demo"
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "smoke.json").write_text(json.dumps(summary, indent=2) + "\n")
+    print(json.dumps(summary, indent=2))
+    if not (
+        summary["status"] == "answered"
+        and summary["completion_status"] == "complete"
+        and summary["model"] == "qwen3:8b"
+        and summary["writer"] == WRITER
+        and summary["narrative_status"] == "generated"
+        and summary["cards"] >= 1
+    ):
+        raise ValueError("Real model smoke did not meet the expected contract")
+    print(
+        "Real-model smoke passed. Open http://localhost:3000 and select Connect local demo."
+    )
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        print(
+            f"Demo smoke failed ({type(exc).__name__}). Inspect local model readiness and .local/web-demo/smoke.json; the demo remains running."
+        )
+        raise SystemExit(1) from None

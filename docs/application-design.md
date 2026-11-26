@@ -12,8 +12,9 @@ Simulator screenshots), [reconciliation.md](reconciliation.md) (the served model
 
 ## 1. User interface and primary flow
 
-The user-facing application is the native iOS app in
-[`src/frontend-app/HealthOpsUploader/`](../src/frontend-app/HealthOpsUploader/README.md) (SwiftUI).
+The MS4 submission entry point is the containerized browser demo. The native SwiftUI app in
+[`src/frontend-app/HealthOpsUploader/`](../src/frontend-app/HealthOpsUploader/README.md) remains
+the companion interface for consented HealthKit upload and native UI development.
 The iOS client holds the HealthKit permission. A separate
 [browser demo](../src/web-frontend/README.md) reads initialized synthetic history through the
 same API contracts; it does not access HealthKit. Its Overview, Ask, and Account screens cover
@@ -26,7 +27,7 @@ evidence cards as they are implemented.
 
 ![Wireframe of the three tabs](app-mockup/wireframe.svg)
 
-Primary flow, as implemented (screen → what the app sends → what the server does):
+Native iOS companion flow (the browser acceptance flow is shown below):
 
 | Step | Screen | App | Server |
 |---|---|---|---|
@@ -42,6 +43,54 @@ field, a question field and the rendered answer with its cards, calling the same
 `POST /v1/assistant/ask`. It is a verification page, not a product UI, and is not served on the
 public edge. The interactive OpenAPI page is at `http://127.0.0.1:8000/docs`.
 
+### Browser acceptance flow
+
+Run `make web-demo`, open <http://localhost:3000>, choose **Connect local demo**, inspect
+**Overview**, then ask an explicit-date question and expand **Evidence and sources**.
+The local initializer seeds 42 days through the normal ingestion API before the gateway starts.
+A valid credential is reused; expiring/revoked credentials are renewed for the same account.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Browser
+    participant Web as Local FastAPI gateway
+    participant API as Synthetic demo API
+    participant DB as Dedicated PostgreSQL
+    participant LLM as Host Ollama
+    User->>Browser: Connect local demo
+    Browser->>Web: POST /demo-session (same origin)
+    Web->>API: GET /v1/me (server-read credential)
+    API->>DB: Authenticate account
+    API-->>Web: Synthetic account identity
+    Web-->>Browser: Token for tab memory only
+    Browser->>Web: GET /api/v1/tools/daily-summary
+    Web->>API: Authenticated summary request
+    API->>DB: Per-day, per-provider aggregation
+    API-->>Browser: Values, coverage and gaps via gateway
+    User->>Browser: Ask explicit-date question
+    Browser->>Web: POST /api/v1/assistant/ask
+    Web->>API: Forward bounded request
+    API->>LLM: qwen3:8b routing and tool turns
+    API->>DB: Scoped deterministic queries
+    API->>LLM: Step 32 answer Writer
+    API-->>Browser: Checked answer, evidence and timing via gateway
+```
+
+```mermaid
+flowchart LR
+    INIT[Local initializer] -->|Canonical synthetic upload| API[Demo API]
+    API --> DB[(Isolated demo database)]
+    DB --> TOOLS[Scoped summary tools]
+    TOOLS --> WRITER[Step 32 Writer via Ollama]
+    WRITER --> CHECK[Answer checks and cards]
+    CHECK --> WEB[FastAPI gateway]
+    WEB --> UI[Browser Overview and Ask]
+```
+
+The earlier wireframe/Simulator screenshots remain design history. Current browser evidence
+and acceptance boundaries are indexed in [the MS4 closeout checklist](ms4-closeout.md).
+
 ## 2. Solution architecture
 
 ```mermaid
@@ -56,10 +105,11 @@ flowchart LR
     TOOLS --> PRED[Transformer predictor<br/>reconciliation/model.py, CPU]
     API --> CONN[Google Health connector<br/>connectors/]
   end
+  WEB[Browser + FastAPI gateway] -- "Synthetic demo instance" --> API
   APP -- "HTTPS + bearer token" --> API
   TOOLS --> DB[(PostgreSQL 17 + pgvector)]
   CONN --> DB
-  ASSIST -- "chat + tool calls" --> LLM[Ollama<br/>qwen3:8b, nomic-embed-text]
+  ASSIST -- "chat + tool calls" --> LLM[Ollama<br/>qwen3:8b, Step 32 Writer, nomic-embed-text]
   CONN -- OAuth --> GH[Google Health API]
   subgraph offline[Offline: data and training]
     PIPE[synthea-generator → data-collector →<br/>data-processor → data-synthesizer] --> DVC[(Data versions<br/>DVC, GCS bucket)]
@@ -369,19 +419,20 @@ mirrored into `model-training/writer_dpo/` are checked byte for byte; secrets, `
 
 ## 8. Deployment readiness (what Milestone 4 asks for)
 
-- **One command**: `cp .env.example .env` once, then `make app` builds and starts PostgreSQL,
-  the migration step and the API, and waits for `http://127.0.0.1:8000/health/ready`. `make all`
-  also restores the data versions and ingests the reference library. No further manual
-  configuration is needed; the assistant uses the host's Ollama by default.
-- **Local URLs**: API `http://127.0.0.1:8000` (`/docs`, `/debug/assistant`); PostgreSQL on
-  `127.0.0.1:5432`; the iOS app in the Simulator connects to the same API over loopback.
+- **Browser command**: `make web-demo` prepares local models, starts the isolated database,
+  runs migrations and account initialization, builds/starts the API and gateway, waits for
+  readiness and runs a real-model question. See the web README for first-machine model-bundle
+  prerequisites. Docker and Ollama installation are prerequisites; no cloud provisioning occurs.
+- **Local URLs**: browser `http://127.0.0.1:3000`; synthetic API `http://127.0.0.1:8001/docs`.
+  `make app` separately starts the original API on port 8000 and is not the browser entry point.
+  The demo database has no published host port.
 - **Containerised**: the API, database, migrations, test runner, RAG ingest, the four data
   containers and the training container are all in `docker-compose.yml`. The iOS app is not a
   container by nature; it is built by Xcode (see the frontend README) and talks to the
   containerised API. The browser demo is a separate FastAPI container in the `web-demo`
   profile: browser -> gateway -> existing API image -> isolated PostgreSQL. The API alone
   calls the shared model endpoint. `demo-init` writes the frozen date manifest and uploads
-  deterministic synthetic records before the frontend starts; credentials never mount into
-  the frontend container. See the [service README](../src/web-frontend/README.md).
+  deterministic synthetic records before the frontend starts. Only the opt-in, loopback-bound
+  gateway reads the local credential file; it is never mounted under static assets. See the [service README](../src/web-frontend/README.md).
 - **Cloud**: the same API image already runs on Cloud Run against Cloud SQL
   ([deployment README](../src/deployment/cloud-run/README.md)); Milestone 5 adds deploy-on-merge.

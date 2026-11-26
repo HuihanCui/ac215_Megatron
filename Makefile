@@ -13,7 +13,12 @@
 #   make dvc-pull   fetch the datasets that the committed .dvc pointers describe
 
 # The commit (with -dirty when there are uncommitted changes) is written into every manifest.
+ifeq ($(strip $(MAKECMDGOALS)),web-demo)
+# The demo does not produce dataset manifests. Avoid a full worktree scan on synced folders.
+GIT_COMMIT := $(shell git --git-dir=.git rev-parse --short HEAD 2>/dev/null || echo unknown)
+else
 GIT_COMMIT := $(shell git describe --always --dirty 2>/dev/null || echo unknown)
+endif
 HOST_UID := $(shell id -u)
 HOST_GID := $(shell id -g)
 export GIT_COMMIT HOST_UID HOST_GID
@@ -23,6 +28,7 @@ DVC ?= uvx --from "dvc[gs]==3.67.1" dvc
 
 .PHONY: web-demo web-demo-stop
 web-demo:
+	python3 scripts/prepare_web_models.py
 	mkdir -p src/api-service/.local/web-demo
 	docker compose --profile web-demo up -d --build demo-api
 	docker compose --profile web-demo run --rm --build demo-init
@@ -30,9 +36,10 @@ web-demo:
 	@for i in $$(seq 30); do \
 	  curl -fsS http://127.0.0.1:3000/health/ready >/dev/null 2>&1 && \
 	    { echo "Web demo ready: http://localhost:3000"; \
-	      echo "Open src/api-service/.local/web-demo/credentials.json locally and paste its token into Account."; exit 0; }; \
+	      echo "Open Account and choose Connect local demo. No token copying is needed."; exit 0; }; \
 	  sleep 2; \
 	done; echo "Web demo not ready; inspect docker compose logs web-frontend demo-init"; exit 1
+	@if [ "$${WEB_DEMO_SMOKE:-true}" = "true" ]; then python3 scripts/smoke_web_demo.py; fi
 
 web-demo-stop:
 	docker compose --profile web-demo stop web-frontend demo-api demo-db

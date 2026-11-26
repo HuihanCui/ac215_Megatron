@@ -39,6 +39,19 @@ def screenshot(page, name):
     page.screenshot(path=str(folder / f"{name}.png"), full_page=True)
 
 
+def test_local_demo_connects_without_copying_a_token(page):
+    from playwright.sync_api import expect
+
+    page.goto(BASE)
+    page.get_by_role("button", name="Connect local demo", exact=True).click()
+    expect(page.get_by_role("heading", name="Your days, at a glance.")).to_be_visible()
+    expect(page.locator(".metric-card")).to_have_count(3)
+    assert page.locator("#token").input_value() == ""
+    assert (
+        page.evaluate("Object.keys(localStorage).length + Object.keys(sessionStorage).length") == 0
+    )
+
+
 def test_browser_real_api_journey_and_clarification(page):
     from playwright.sync_api import expect
 
