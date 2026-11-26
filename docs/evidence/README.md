@@ -7,7 +7,7 @@ in ignored local directories; these summaries contain only publishable aggregate
 | Evidence | Environment | What it establishes | What it does not establish |
 | --- | --- | --- | --- |
 | [Serving comparison](serving-l4-comparison-20261126.md) | One isolated L4, deleted after testing | Actual vLLM/LoRA and Ollama/merged-Writer question timings and accepted outputs | Framework-only speed, concurrent load capacity, clinical quality |
-| [Coverage inventory](ms5-coverage-20261126.md) | Local service suites; training in Linux | Initial MS5 coverage measurements and untested function inventory | Current remote CI success |
+| [Coverage inventory](ms5-coverage-20261126.md) | Local service suites; training in Linux | Current local coverage, untested functions and linked green CI | Successful cloud delivery |
 | [Kubernetes baseline](kubernetes-local-20261126.md) | Local kind cluster and Mac Ollama | Bootstrap, real Writer QA, idempotency and replica scaling | Public cloud hosting, network-policy enforcement or multi-node availability |
 | [Release and gate increment](ms5-release-gate-20261126.md) | Local kind, isolated test DB and Linux training | Shared admission, public-gateway boundaries, rollback, scoped RBAC and ML gate checks | Cloud federation, accepted production candidate or cloud model rollout |
 
@@ -18,3 +18,8 @@ and submission confirmations are still pending. Do not replace those observation
 - [Isolated GKE validation](kubernetes-gcp-20261126.md): real HTTPS, synthetic browser, network policy, replica scaling and failed-release rollback; cloud Writer QA blocked by L4 stockout.
 
 - [Local reconciliation evaluation](reconciliation-local-20261126.md): full synthetic training, dirty-source rejection, clean-source acceptance and real local model release/retention/rollback.
+
+
+The implementation was merged through [PR #2](https://github.com/HuihanCui/ac215_Megatron/pull/2)
+as c2e105a. [Main CI 45906616002](https://github.com/HuihanCui/ac215_Megatron/actions/runs/45906616002)
+passed all 17 jobs. Main CD and ML workflow runs were skipped by disabled flags, not cloud-verified.

@@ -307,3 +307,18 @@ before handoff; no original-tree success is claimed for the timed-out attempt.
 - Four offline tests verify CPU/L4 worker parameters, full-data defaults, invalid-profile refusal
   before output and safe append of GitHub step outputs. ML suite: 37 passed, 88.02% coverage.
   Local CPU evidence motivates the option; remote CPU timing/acceptance remain unverified.
+
+
+## 2026-11-26: merged implementation and main CI
+
+- Commit 566297e passed all 17 push and PR jobs. PR #2 was merged as
+  c2e105a0566ac82a1283e0783437eea905e6058a after checking the exact head, mergeability,
+  review state and disabled cloud flags. Main CI 45906616002 passed all 17 jobs.
+  Main deployment 45906773734 and retraining 45906773747 were explicitly skipped, not passed.
+- A read-only cloud audit found no temporary MS5 clusters and all three original GPU VMs still
+  TERMINATED. No new resources were started. Both local demo health endpoints respond normally.
+- The next cloud acceptance needs fresh approval for a bounded same-region session and CPU
+  Vertex training; the previous session did not authorize this. A reviewable proposal remains
+  local, and a permission question is pending. No region substitution is planned.
+- Main CI is verified, but the goal is not complete: real cloud Writer/CD/automatic ML evidence,
+  event-period URL/QR, final media publication and owner-provided forms are outstanding.

@@ -35,7 +35,8 @@ Milestone 4 remains the reproducible local baseline; the final submission is `ma
 - [x] Keep unit tests for every application container and exposed-HTTP integration tests on PRs.
   CI defines push/PR jobs for all services, API HTTP integration and the real browser journey.
 - [x] Validate all build, lint, policy, contract and synthetic browser journeys locally and in CI.
-  Commit 4f77d1f: GitHub CI run 45902977466, all 17 jobs passed. Later changes require new CI.
+  Merged implementation c2e105a: main CI 45906616002 passed all 17 jobs; CD/ML jobs
+  were skipped because their enable flags remain unset.
 - [x] Preserve a one-command local demo with real-model and authenticated synthetic data checks.
   Latest `make web-demo` completed with Step 32 generated answer, two cards and 47.983 s API time.
 
@@ -105,6 +106,7 @@ Milestone 4 remains the reproducible local baseline; the final submission is `ma
 - [x] Prepare contribution evidence for self/peer forms; the user supplies personal assessments.
   `docs/delivery/contribution-evidence.md`; personal forms and submission remain pending.
 - [ ] Verify final `main` commit, CI/CD status and submission checklist before the deadline.
+  PR #2 merged as c2e105a and main CI passed. Actual cloud CD and final submission remain pending.
 
 ## Completion rule
 
