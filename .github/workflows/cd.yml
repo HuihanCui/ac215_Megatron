@@ -1,0 +1,135 @@
+# Enable only after the isolated MS5 environment and scoped cloud identities are approved.
+name: Deploy synthetic showcase
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ms5-synthetic-release
+  cancel-in-progress: false
+
+jobs:
+  images:
+    if: >-
+      vars.MS5_CD_ENABLED == 'true' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: ms5
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      api: ${{ steps.api.outputs.digest }}
+      web: ${{ steps.web.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Refuse an outdated successful CI revision
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const branch = await github.rest.repos.getBranch({
+              owner: context.repo.owner, repo: context.repo.repo, branch: 'main'
+            });
+            if (branch.data.commit.sha !== context.payload.workflow_run.head_sha) {
+              core.setFailed('Main advanced; only its latest successful CI revision may deploy.');
+            }
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          project_id: ${{ vars.MS5_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.MS5_WIF_PROVIDER }}
+          service_account: ${{ vars.MS5_BUILD_SERVICE_ACCOUNT }}
+          token_format: access_token
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ vars.MS5_REGISTRY_HOST }}
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+      - uses: docker/setup-buildx-action@v4
+      - name: Build and publish tested API source
+        uses: docker/build-push-action@v7
+        id: api
+        with:
+          context: src/api-service
+          push: true
+          tags: ${{ vars.MS5_IMAGE_PREFIX }}/api:${{ github.event.workflow_run.head_sha }}
+          build-args: |
+            INSTALL_RECONCILE=true
+          provenance: true
+      - name: Build and publish tested frontend source
+        uses: docker/build-push-action@v7
+        id: web
+        with:
+          context: src/web-frontend
+          push: true
+          tags: ${{ vars.MS5_IMAGE_PREFIX }}/web:${{ github.event.workflow_run.head_sha }}
+          provenance: true
+
+  deploy:
+    needs: images
+    runs-on: ubuntu-latest
+    environment: ms5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Recheck main before deploying built images
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const branch = await github.rest.repos.getBranch({
+              owner: context.repo.owner, repo: context.repo.repo, branch: 'main'
+            });
+            if (branch.data.commit.sha !== context.payload.workflow_run.head_sha) {
+              core.setFailed('Main advanced during the build; this release is superseded.');
+            }
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.MS5_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.MS5_WIF_PROVIDER }}
+          service_account: ${{ vars.MS5_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/get-gke-credentials@v3
+        with:
+          project_id: ${{ vars.MS5_PROJECT_ID }}
+          cluster_name: ${{ vars.MS5_CLUSTER_NAME }}
+          location: ${{ vars.MS5_CLUSTER_LOCATION }}
+      - name: Migrate, roll out immutable images and verify a real synthetic answer
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          API_IMAGE: ${{ vars.MS5_IMAGE_PREFIX }}/api@${{ needs.images.outputs.api }}
+          WEB_IMAGE: ${{ vars.MS5_IMAGE_PREFIX }}/web@${{ needs.images.outputs.web }}
+          CLUSTER_CONTEXT: gke_${{ vars.MS5_PROJECT_ID }}_${{ vars.MS5_CLUSTER_LOCATION }}_${{ vars.MS5_CLUSTER_NAME }}
+          CLUSTER_UID: ${{ vars.MS5_CLUSTER_UID }}
+          SHOWCASE_URL: ${{ vars.MS5_PUBLIC_ORIGIN }}
+          WRITER_MODEL: ${{ vars.MS5_WRITER_MODEL }}
+        run: |
+          python3 src/deployment/kubernetes/release.py \
+            --kubeconfig "$KUBECONFIG" --context "$CLUSTER_CONTEXT" \
+            --expected-cluster-uid "$CLUSTER_UID" --revision "${RELEASE_SHA:0:12}" \
+            --api-image "$API_IMAGE" --web-image "$WEB_IMAGE" \
+            --verify-url "$SHOWCASE_URL" --writer-model "$WRITER_MODEL" \
+            --report .local/kubernetes/release.json
+      - name: Retain deployment outcome without credentials or health payloads
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ms5-release-${{ github.event.workflow_run.head_sha }}
+          path: .local/kubernetes/release.json
+          if-no-files-found: ignore
+          retention-days: 14

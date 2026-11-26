@@ -45,9 +45,13 @@ SMOKE = {
 
 def git_commit() -> str:
     try:
-        return subprocess.run(
-            ["git", "describe", "--always", "--dirty"], capture_output=True, text=True, check=True
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
         ).stdout.strip()
+        changes = subprocess.run(
+            ["git", "status", "--porcelain"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        return commit + ("-dirty" if changes else "")
     except (OSError, subprocess.CalledProcessError):
         return os.environ.get("GIT_COMMIT", "unknown")
 
@@ -164,6 +168,7 @@ def main(argv=None) -> int:
     base = evaluate.baselines(truth)
     for name, frame in base.items():
         results[name] = evaluate.evaluate(frame, truth)
+        results[name]["val"] = evaluate.score(evaluate.apply_rule(frame, truth), truth, "val")
 
     for name in names:
         cfg = {**(SMOKE[name] if args.smoke else {}), **overrides.get(name, {})}

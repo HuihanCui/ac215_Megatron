@@ -1,0 +1,309 @@
+# Milestone 5 progress
+
+## Current state — 2026-11-26
+
+The execution checklist is [PLAN.md](PLAN.md). The local MS4 baseline is commit
+`a3727eaea668691d691c4c99ef125073efd32751`; subsequent serving and MS5 changes remain
+uncommitted. Preserve the existing stash and all ignored local artifacts.
+
+### Active work
+
+1. Completed the same-L4 comparison and verified temporary VM/disk deletion.
+2. Audit coverage and Kubernetes/continuous-delivery/ML-promotion gaps.
+3. Implement the next unmet acceptance criterion, with reproducible tests and evidence.
+
+### Verified this increment
+
+- The original synthetic L4 VM could not start because of regional capacity. The user
+  approved one isolated temporary L4, limited to two hours with automatic STOP and deletion.
+- Verified all pinned HF base files and Step 32 LoRA files, plus the Ollama GGUF manifest
+  and blobs. No personal records or cloud database were used.
+- vLLM 0.32.0 loaded Qwen3-8B BF16 plus rank-16 Step 32 LoRA on a 24 GB L4. Fixed the
+  removed request-logging flag in the Compose recipes to `--no-enable-log-requests`.
+- One synthetic end-to-end smoke answer and eight serial benchmark answers succeeded:
+  two warmup requests and six measured requests. Measured client median 15.761 s,
+  minimum 14.511 s, maximum 16.980 s. Server TTFT/queue/generation/ITL metrics reached the API.
+- The smoke answer's 1 bpm endpoint change matched both synthetic source cards.
+- Targeted API protocol, benchmark guard and preflight tests: 21 passed. Compose parsing
+  and lint passed; formatter corrections applied to the new benchmark helpers.
+
+### Pending evidence / limitations
+
+- Ollama measured median 8.535 s (6/6 accepted), versus vLLM 15.761 s (6/6 accepted). Keep Ollama as default; see [the measured evidence](docs/evidence/serving-l4-comparison-20261126.md).
+- Compute API confirmed temporary VM and disk absent at 19:14 UTC; the three original GPU VMs remain stopped. The benchmark API was removed; the regular demo remains healthy.
+- Local kind v0.33.0 / Kubernetes v1.37.0 cluster is ready in an isolated kubeconfig. No cloud cluster exists.
+- Native macOS training tests abort because PyTorch and LightGBM load duplicate OpenMP runtimes. Verify the Linux container rather than enabling the unsafe duplicate-library override.
+- BF16 vLLM versus Q4_K_M Ollama compares deployed configurations, not framework-only speed.
+- Warm repeated questions reuse caches; this is not a diverse workload or concurrency study.
+- Local Kubernetes deployment is verified. Cloud delivery and model promotion remain pending.
+- No new cloud deployment, training expenditure or publication has been authorized.
+- Final showcase/video/blog/submission requirements remain pending, not completed by code alone.
+
+Raw synthetic responses, credentials, model logs and timings remain under ignored `.local/`.
+Chinese code walkthroughs remain under ignored `docs/learning/`. Neither enters Git.
+
+### Local validation incident
+
+The parallel MS5 coverage installs encountered host disk exhaustion; the Docker builder
+then reported overlay filesystem I/O errors and the existing local containers became
+unhealthy. No test-pass claim is made for these attempts. Pruned regenerable uv cache
+(1.5 GiB reported) and restarting Docker Desktop to recover its filesystem. Preserve all
+volumes, model files, code and stash; restore the regular demo before proceeding.
+
+### Coverage and local recovery completed
+
+Docker recovered after restart; Web/API/demo-db/test-db are healthy and the local kind node
+is Ready. Removed only reproducible uv/pip download caches (pip reported 3.24 GB removed).
+All database volumes, model files and the stash were preserved. Reinstalled environments
+partially created during disk exhaustion before trusting any test results.
+
+Current coverage: API 94.74% (850 passed); collector 92.61% (9); processor 99.62% (27);
+synthesizer 97.81% (24); Synthea 98.37% (6); ML workflow 99.11% (14); training 77.16%
+(142, Linux); Python web gateway 99.11% (31). See the full
+[uncovered-function inventory](docs/evidence/ms5-coverage-20261126.md).
+
+Training's initial 68.86% exposed missing coverage of mirrored evidence/format modules.
+Added behavioral tests for gap-aware arithmetic, immutable evidence, finite durations,
+protected identifiers, exact unit requests and reconciliation provenance. Non-finite
+durations are intentionally rejected before enrichment; tests assert that existing contract.
+No production behavior or coverage exclusions were changed to pass.
+
+Next: Kubernetes manifests and an idempotent synthetic initialization/deployment command;
+validate locally before proposing a paid cloud deployment.
+
+### Local Kubernetes application verified
+
+Implemented `src/deployment/kubernetes/render.py` and `deploy_local.py`. Eleven boundary
+tests and server-side resource validation pass. Database/migration, two API replicas and two
+frontend replicas started; one real Step 32 synthetic question returned a complete generated
+answer and two cards in 46.80 s (Mac Ollama, including loading). Repeated initialization
+inserted zero rows and recognized all 231 duplicates. Scaled API 2 -> 3 -> 1 -> 2, checking
+authenticated identity and PVC UID after each rollout. See
+[local runtime evidence](docs/evidence/kubernetes-local-20261126.md).
+
+Current local frontend: loopback port-forward 3001; original Compose demo remains on 3000.
+This is not the required public cloud deployment. Next implement shared rate limiting for
+replicas, bounded public synthetic sessions and network/TLS deployment policy, then prepare
+the reviewed cloud/CD path. No new cloud costs have been authorized or incurred.
+
+
+### Shared admission and public synthetic gateway
+
+Added migration `0006` and `PostgresRateLimiter`: one bounded timestamp array per user,
+row-level admission locking, database time read after the lock, and short transactions outside
+inference. Kubernetes selects this backend explicitly; existing single-process installations
+keep their memory limiter. Authentication still precedes admission, and storage failures return
+the existing sanitized 503. Four new tests use the isolated PostgreSQL database: concurrent
+replicas accept exactly the shared cap, restart cannot reset it, old events expire, users remain
+independent, and HTTP rejection/failure occurs before model work. Full API suite: 854 passed,
+94.81% line coverage.
+
+Public gateway mode uses one explicit HTTPS origin and a server-owned synthetic credential.
+The browser receives an intentionally public UI marker, never the upstream bearer token.
+Only allowlisted read/question operations are forwarded, with synthetic mode and expected
+account identity checked first. Local automatic connection remains loopback-only. Gateway
+suite: 44 passed, 99.31% line coverage. Fourteen browser journeys pass after installing the missing pinned Chromium runtime.
+
+Renderer adds optional default-deny network policies, frontend-to-API and API-to-database
+permissions, and one explicit RFC1918 /32 model egress destination. Public rendering requires
+this boundary. Seventeen renderer/bootstrap tests pass. NetworkPolicy packet enforcement
+remains unverified: kind's default CNI is not evidence of enforcement. Cloud TLS/public routing
+and a policy-capable CNI remain required before public use.
+
+
+### Release recovery and ML validation implementation
+
+`release.py` checks pinned cluster identity, synthetic mode and shared admission, migrates
+before changing images, waits for rollouts, and requires an actual Step 32 answer. A local
+nonexistent-image fault was observed and both previous images restored to 2/2 Ready; a
+subsequent release passed real model QA (45.841 s, two cards). Schema downgrades are never
+automatic. Nine release control-flow tests pass. Namespaced RBAC permits the intended rollout
+watch while denying Secret reads and changes outside the synthetic namespace.
+
+`cd.yml` only admits successful push CI runs for main in this repository, checks out that
+exact SHA, publishes digest-addressed API/frontend images with a scoped build identity, then
+releases with a separate scoped deploy identity. It is disabled until approved environment
+configuration exists. actionlint v1.7.12 passes for CI/CD; there has been no cloud release.
+CI now builds all eight application service images; the expanded matrix has not run remotely.
+
+Added versioned reconciliation promotion thresholds and an output contract compatible with
+`TransformerPredictor`. Validation-only ranking rejects smoke/unknown provenance, missing or
+non-finite evidence, calibration failures, baseline/cohort regressions and incompatible
+champion comparisons. Gate acceptance fixtures exercise byte integrity; actual tiny trained
+models are separately observed to be rejected as smoke. Vertex compilation includes a CPU
+promotion gate after comparison. Baseline validation scores are now emitted; full clean Git
+SHA provenance replaces abbreviated `git describe` output. Comparison discovers windows using
+structured arguments, without a generated shell command. Linux training suite: 162 passed,
+78.01% coverage; ML workflow: 16 passed, 99.15%. New cloud training and end-to-end promotion
+remain pending. The Step 32 Writer is not retrained by this reconciliation pipeline.
+
+Repository tests: 85 passed. Public-content scan and diff checks pass in the unsynced working
+clone. The Desktop/iCloud filesystem intermittently times out reading/materializing files;
+owned changes are synchronized using sibling temporary files and atomic replacement, while
+preserving the stash and ignored local artifacts. The original-tree scan must be retried
+before handoff; no original-tree success is claimed for the timed-out attempt.
+
+## 2026-11-26: approved cloud validation and artifact consumer
+
+- User approved CLOUD_PLAN.md: two hours, $5 allowance, isolated GKE/L4/HTTPS; clean up new compute/network resources, retain course registry/identities. No Vertex training authorization.
+- Latest ML workflow suite: 33 passed, 87.77% coverage; includes trigger decisions and artifact hash/provenance/tamper checks. Accepted artifact fixtures are illustrative and do not prove trained-model quality.
+- Cloud preflight in progress; original three GPU VMs confirmed TERMINATED. No billable resource created yet.
+
+## 2026-11-26: isolated GKE validation running
+
+- Created the approved one-node `healthops-ms5-gke-1126a` cluster, separate VPC/subnet,
+  10 GiB synthetic PVC, temporary HTTPS address and dedicated image registry. Original VMs
+  remain stopped; no real records or personal infrastructure changed.
+- Built and published AMD64 API/frontend images by content digest. This was a local validated
+  source publication, not a GitHub Actions deployment run.
+- Created course-only node/build/deploy/model identities and GitHub WIF restricted by numeric
+  repository/owner IDs, main ref, workflow_run event and exact cd.yml workflow reference.
+  Identity propagation initially rejected policy changes; verified permission and retry succeeded.
+  No repository CD/ML enable variable changed and no service-account key created.
+- L4 creation failed from stockout in central1 a/b/c (including retries); f lacks the machine
+  type. A same-budget east4 substitution is proposed and awaiting user approval.
+- Runtime DNS failure exposed a policy gap: GKE's node-local-dns Pod was not selected by the
+  original kube-dns-only egress. Added both DNS Pod labels in kube-system, TCP/UDP 53 only;
+  15 renderer tests pass. Initial migration failed, corrected policy applied, migration retried.
+- Latest training suite: 162 passed, 78.03% coverage. Blog's aggregate latency figure rendered
+  and visually checked; 712-word draft remains unpublished.
+
+## 2026-11-26: cloud cleanup verified; ML serving boundary in progress
+
+- Real GKE HTTPS browser: public synthetic connection, three metric cards, 403 cross-origin
+  rejection, 404 unlisted upload, no browser storage credentials or JavaScript errors.
+- Cloud question observed model_error because no L4 could be created. This is a verified
+  unavailable-model UI, not a successful Writer answer. Cross-region substitution was declined.
+- GKE API scaled 2 -> 3 -> 1 -> 2 with unchanged PVC/account identity. Scoped RBAC and a
+  deliberately failed frontend rollout restored old images, with no database downgrade.
+- Temporary cluster, all disks, load-balancer forwarding/proxy/map/backend resources, cert,
+  address, subnet and network are now verified absent. Original three VMs remain TERMINATED.
+  Course registry and keyless identities retained; no GitHub enable flag or production change.
+- Latest API suite: 856 passed, 94.81%. Training suite after champion re-evaluation: 163 passed,
+  78.18%. ML orchestration suite: 33 passed. Runtime fixture image built and loaded all three
+  metrics through the real serving architecture; fixture weights are not accuracy evidence.
+- Real non-smoke local CPU experiments on 120 and 1,000 synthetic users completed and were
+  rejected by the unchanged quality gate. Source provenance is explicitly dirty. Full 5,000-user
+  training is running in a bounded local container; kind was stopped temporarily to free memory
+  and MUST be restarted afterward. The original Compose web demo remains separate.
+- Implemented verified bundle consumer, incumbent re-evaluation, candidate image runtime check,
+  immutable model init-image retention across code updates, and model/template rollback controls.
+  The new release path has 13 control-flow tests; automatic workflow wiring and actual accepted
+  candidate deployment remain unfinished. No new commits or pushes; original stash retained.
+
+## 2026-11-26: full-data gate and automatic release wiring
+
+- Full local 5,000-user / 298,986-day, 14-day-window Transformer run completed: fit 624.7 s.
+  All numerical policy checks passed; the sole rejection was dirty Git provenance. No accepted
+  bundle was manufactured or deployed. Previous small-data numerical rejections remain recorded.
+- Restarted the temporary local kind cluster and loopback port-forward on 3001 after training.
+  The original Compose frontend remains on 3000. Cloud teardown audit remains complete.
+- Wired the disabled retrain workflow through incumbent snapshot, new-data re-evaluation,
+  verified four-file download, runtime-validated API image, stale-source/champion checks,
+  serialized release and post-rollout reconciliation plus Writer verification.
+- Added boundary tests for wrong-cluster/personal metadata, incomplete or mutable model identity,
+  bundle tampering/provenance, both model HTTP responses and compare-before-replace patching.
+  Repository scripts: 111 passed. Gateway: 45 passed, 99.31% coverage. Actionlint passes all
+  three workflows. Script/deployment lint and format checks pass after routine formatting fixes.
+- Separate ML WIF provider, Vertex roles/budget and cloud release are not enabled or authorized.
+  No new Git commits/pushes; final main CI/CD and accepted model deployment remain pending.
+
+- Actual local Kubernetes fixture Pod completed init-image copy and non-root read-only model
+  loading for all three metrics. No deployment or champion pointer changed; fixture evaluation
+  remains explicitly rejected, so this proves the file-serving boundary rather than promotion.
+
+## 2026-11-26: delivery draft and final build checks
+
+- Latest `make web-demo` rebuilt and initialized successfully, preserved synthetic identity,
+  and completed a real Step 32 answer with two cards in 47.983 s API time.
+- Added the MS5 request/isolation/release architecture; all 371 then-current local Markdown
+  links resolved. Updated the blog to 742 words including partial cloud results.
+- Exported a 360.02 s, 1280x720 H.264/AAC local demo draft with actual browser/model interaction.
+  Full decode and sampled-frame checks passed. Final human playback review, remote CI/cloud
+  acceptance footage, final URL/QR and publication remain pending.
+- Found a CI reporting failure: Writer-only coverage inherited the 70% gate but was 68.76%.
+  Added offline worker tests for verified staging, failed subprocesses, tampered downloads,
+  timeout termination and honest final receipts. Linux training suite now 167 passed, combined
+  79.68%, Writer-only 71.03%. No threshold was relaxed.
+- Seven service image builds passed. The eighth (ML workflow) and Compose integration rerun
+  encountered host disk exhaustion; Docker's metadata write failed. Preserved all data volumes,
+  removed only regenerable uv cache (2.8 GiB), and began Docker recovery before retrying.
+- Desktop/iCloud reads still stall; original full content scan is not claimed. Public source
+  is synchronized by atomic replacement. Original stash remains
+  6dee23e2f3979188749eaae005ccb3a574fbfbe4 and its staged diff was empty when last checked.
+
+## 2026-11-26: recovered runtime and Compose integration fix
+
+- Cleared regenerable build cache (8.308 GB) and dangling images (2.4 GB), retaining all data
+  volumes, models and named images. Docker recovered after restart; Compose and kind are healthy.
+- All eight service images built; the workflow image also compiled its pipeline with its default
+  no-cloud command. UV download caches are omitted from new API/workflow image layers.
+- Compose initially exposed ten repository-layout failures. Test-only APP_DIR now preserves
+  /workspace/src/api-service, with explicit read-only public-source/manifest mounts and the
+  reconciliation extra. Retest: 850 passed, six documented optional/platform skips. No tests
+  were removed or weakened. Swift package: 74 passed. Latest real demo rerun: complete Step 32
+  answer, two cards, 46.850 s API processing.
+- Fixed Make's container provenance: non-demo commands now pass a full Git SHA and flag both
+  modified and untracked source. The fixture test checks tags do not replace commit identity.
+- Final main-branch delivery and an accepted clean-source model release still need evidence;
+  the six-minute draft explicitly labels these as pending.
+
+## 2026-11-26: committed source and first green MS5 CI
+
+- Committed reviewed public changes as 4f77d1f9f63b532122b4ebeb702f38f9cbb266f8 on
+  codex/ms5-delivery and pushed that independent branch. GitHub Actions run 45902977466 passed
+  all 17 jobs, including eight service images, coverage gates, API and browser integration.
+  No cloud workflow was enabled. The original milestone4 branch/stash remain preserved.
+- Began a fresh complete 5,000-user local CPU run from an exact frozen copy of committed training
+  source. This supersedes neither the earlier dirty run nor its recorded rejection. A new gate
+  result is required before accepting any artifact. kind is temporarily stopped again to free
+  memory and MUST be restored after this run; the Compose demo on 3000 remains healthy.
+- Added explicit file-URI support only for local kind release validation. Cloud promotion still
+  requires immutable GCS bundle paths; local paths must identify the same verified ignored
+  directory. Twenty-seven targeted release/identity tests pass; these changes are not included
+  in the first green CI commit yet.
+
+- Draft PR #2 targets main. Its actual pull_request CI run 45903434690 also passed; this is
+  separate evidence from the push run. A concurrent-operator-change regression test confirms
+  rollback reports the conflict and preserves the operator's Pod template instead of clobbering it.
+
+
+## 2026-11-26: accepted local model, retention and rollback
+
+- A new full-data CPU run from committed 4f77d1f passed the unchanged gate: accepted w14,
+  22 epochs, 624.1 s fit, 5.1 s prediction. Its serving bundle and full incumbent re-evaluation
+  both passed. Earlier dirty and small-data rejection outputs remain intact.
+- Real immutable images were loaded into kind. Accepted candidate release verified reconciliation
+  SHA/version/q50 and Step 32 QA (48.096 s, two cards). A code-only image retained the model
+  (46.941 s). A bad Web image failed and restored both prior images; post-rollback QA passed
+  with the same artifact (46.853 s). No cloud training or remote promotion is claimed.
+- Fixed local verification after Pod replacement by opening a new ephemeral tunnel. Added a
+  bounded retry for the read-only session handshake's transient 503; auth/model failures remain
+  failures. First failed attempts are retained in local evidence. Repository tests: 119 passed.
+- kind and Compose are available again on 3001 and 3000. Updated local learning notes and
+  contribution evidence. Cloud GPU capacity, actual GitHub WIF/CD/Vertex execution, event URL/QR,
+  final media publication and personal course forms remain pending.
+
+
+## 2026-11-26: follow-up CI and delivery refresh
+
+- Follow-up release changes were committed as 5f12a00. Push run 45905462986 and PR run
+  45905469370 each passed all 17 jobs. Cloud CD/ML enable flags remain unset.
+- README now describes the clean accepted local model, current test evidence, physical-device
+  API configuration and the distinction between generated and fully verified explanations.
+- Refreshed the six-minute video draft with accepted-model and green branch-CI evidence.
+  Full decode, scene narration lengths and sampled visual inspection passed; MP4 SHA is
+  4d817c0a0b5227c2f235308535db1a448a72f402f8459f9139271fc259099be8.
+  The draft remains unpublished and explicitly labels missing cloud automation/event hosting.
+
+
+## 2026-11-26: CPU training profile without new cloud resources
+
+- The disabled retraining workflow now selects a fixed CPU or L4 profile before authentication.
+  CPU is the default: locked CPU Torch, n1-standard-4, zero accelerators. Explicit l4 retains
+  CUDA Torch and g2-standard-4. Image runtime and submitted hardware come from one profile.
+- Full-data windows and quality policy are unchanged. This only affects reconciliation training,
+  not the Step 32 Writer. No workflow variables, cloud resources or credentials were changed.
+- Four offline tests verify CPU/L4 worker parameters, full-data defaults, invalid-profile refusal
+  before output and safe append of GitHub step outputs. ML suite: 37 passed, 88.02% coverage.
+  Local CPU evidence motivates the option; remote CPU timing/acceptance remain unverified.

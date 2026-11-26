@@ -1,7 +1,7 @@
 {
   "displayName": "HealthOps Personal API: server errors (5xx)",
   "documentation": {
-    "content": "The Cloud Run service healthops-personal-api returned HTTP 5xx responses in the last 5 minutes. Open the service's logs (resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"healthops-personal-api\" AND severity>=ERROR) and the HealthOps API dashboard. A 503 from /v1/assistant/ask usually means the model VM is stopped.",
+    "content": "The Cloud Run service healthops-personal-api returned HTTP 5xx responses in the last 5 minutes. Open the service's logs (resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"healthops-personal-api\" AND severity>=ERROR) and the HealthOps API dashboard. A stopped model VM does not cause 5xx: /v1/assistant/ask then returns 200 with status model_error. A 503 from that route means no model endpoint is configured.",
     "mimeType": "text/markdown"
   },
   "combiner": "OR",

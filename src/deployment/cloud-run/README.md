@@ -225,8 +225,10 @@ readings for this account, and a date before its history returns null estimates 
 2026-11-11 ([screenshot](../../../docs/screenshots/cloud-run-curl.png)); the reconcile response
 names the served model (`model_version 20261107T231608Z/w14/transformer`, `data_version synthetic-v0.2`).
 
-`/v1/assistant/ask` answers only while the model VM `healthops-reconcile-v100-1107` is running; it
-returns 503 otherwise. The VM is kept stopped to save cost and stops itself after two hours. A
+`/v1/assistant/ask` answers only while the model VM `healthops-reconcile-v100-1107` is running.
+While it is stopped the route still returns HTTP 200, with `status: "model_error"` and the answer
+"The model service is temporarily unavailable. Please try again shortly."; 503 is reserved for a
+service with no model endpoint configured at all (`tests/test_integration_flow.py`). The VM is kept stopped to save cost and stops itself after two hours. A
 reviewer with Compute Engine access can start it with the `instances start` command below; starting
 can fail on GPU capacity in the zone (an L4 stockout blocked it on 2026-11-11), in which case the tool
 endpoints above still demonstrate the deployed model and the assistant is documented in

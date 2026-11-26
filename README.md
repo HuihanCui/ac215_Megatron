@@ -7,11 +7,104 @@ service; deterministic tools compute summaries and comparisons; a local open-wei
 (`qwen3:8b` through Ollama) may only call those tools and cite their results, and a reference
 library (RAG) supplies quoted public guidance. A data pipeline maps real Apple Watch and Fitbit
 datasets to one canonical schema and generates a versioned synthetic cohort calibrated on them.
-Milestone 2 runs locally with Docker Compose; all committed sample data is synthetic or public.
+Docker Compose provides the local baseline; all committed examples are synthetic or public.
 
 The optional [cross-device reconciliation tool](docs/reconciliation.md) connects the trained
 14-day Transformer to the assistant. It produces qualified daily estimates and intervals on CPU;
 Qwen selects the tool, and server-side checks enforce missing-data and short-history warnings.
+
+## Milestone 5: verified delivery progress
+
+The final acceptance plan is [PLAN.md](PLAN.md), with execution notes in
+[PROGRESS.md](PROGRESS.md). The [evidence index](docs/evidence/README.md) distinguishes
+local tests, actual model runs, cloud observations and work still awaiting verification.
+The [MS5 architecture](docs/ms5-architecture.md) traces request, isolation and release boundaries.
+
+- **Reproducible browser demo:** `make web-demo` initializes only synthetic records, prepares
+  the pinned models, starts the gateway/API/database and checks a real Step 32 Writer answer.
+  Model artifacts are distributed separately and never committed. The personal iOS environment
+  remains separate.
+- **Kubernetes:** [deployment instructions](src/deployment/kubernetes/README.md) cover local
+  initialization, shared PostgreSQL rate limiting, persistent storage, replica scaling and
+  release rollback. The approved temporary cloud session verified HTTPS, network isolation
+  and scaling, then cleaned up. Cloud model QA was blocked by L4 stockout.
+- **CI/CD:** all eight application service images are in the CI build matrix, with a 70%
+  Python coverage gate. [CD](.github/workflows/cd.yml) uses the successful main CI commit,
+  immutable images, scoped keyless identities and a real-model release check. It remains
+  disabled until its cloud acceptance checks and repository configuration are complete.
+- **ML workflow:** the [validation gate](src/model-training/training/PROMOTION.md) rejects
+  unsuitable candidates. [Retraining](.github/workflows/retrain.yml) is prepared for synthetic
+  data or training-code changes, including guarded serving promotion, but remains disabled.
+  A clean full-data CPU run passed the unchanged gate and was released into local kind.
+  Code-only model retention and failed-image rollback passed with real Writer questions;
+  automatic cloud retraining/deployment still requires runtime evidence.
+- **Serving decision:** the [same-L4 comparison](docs/evidence/serving-l4-comparison-20261126.md)
+  supports Ollama Q4 as the default for this deployment. vLLM is an optional shared backend
+  for both Web and iOS; the experiment did not establish a framework-only speed ranking.
+- **Final artifacts:** [submission checklist](docs/delivery/submission-checklist.md),
+  [blog draft](docs/delivery/blog-draft.md) and [demo storyboard](docs/delivery/demo-script.md).
+  A six-minute 720p local MP4 draft is available separately. Publication, final cloud footage,
+  event URL/QR and personal assessments remain pending.
+
+## Milestone 4: design, CI and automated testing
+
+Milestone 3 ended with the model trained, served and deployed. Milestone 4 makes the
+application deployment-ready and verifiable: a design document drawn from the code, a CI
+pipeline on every push, and an automated test suite at three levels with coverage reports.
+
+- **Application design document**: [docs/application-design.md](docs/application-design.md):
+  the user interface and its primary flow, solution and technical architecture, the data-flow
+  diagram, two sequence diagrams (a reconciliation question in the Ask tab; the HealthKit sync),
+  the API contract summary and the code organisation. Every step names the file and function it
+  comes from.
+- **Continuous integration**: [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every
+  push and pull request: ruff lint and format checks, locked `uv` installs, the API test suite
+  against a PostgreSQL service container with the pgvector image the application uses, the test
+  suites of the six other Python services, a coverage table per service in the run summary with
+  HTML and JUnit reports as artifacts, the Compose definition validated from both entry points,
+  and the API image built. No job touches Google Cloud.
+- **Automated tests**: unit, integration and system tests, described with run instructions in
+  [docs/testing.md](docs/testing.md). In the pre-browser CI baseline, the API service ran 803 tests at 95 %
+  coverage (the historical threshold was 50%; the MS5 threshold is now 70%); the other Python services report 93 to 99 %, and
+  model-training reports its served path (`training/`, 96 %) separately from the experimental
+  writer fine-tuning toolchain (`writer_dpo/`, 57 %).
+- **Integration tests added**: the app loading the checksum-pinned Transformer through its
+  configuration and serving it over HTTP; a configured but unreachable model server (what the
+  client sees while the model VM is stopped: `200` with `status: model_error`); one chained flow
+  upload → tools → reconcile → ask. **System test**: one user's journey from operator onboarding
+  through upload, Overview, two verified answers and token revocation
+  (`src/api-service/tests/test_system_user_journey.py`).
+- **Unit tests added** for the data-processor (BIDSleep mapping, versioning, the CLI, every
+  validation rule), the data-collector and the synthea-generator (both previously untested),
+  the data-synthesizer's LLM context module, and the pipeline submit path, all without network,
+  Java or cloud access.
+- **Browser frontend**: [src/web-frontend](src/web-frontend/README.md) adds an independent
+  FastAPI static UI and same-origin gateway. Run `make web-demo`, then open
+  <http://127.0.0.1:3000> for synthetic history, questions, clarification, and evidence cards.
+  Choose **Connect local demo**; no token copying is needed. Startup checks/imports the verified
+  local models and finishes with a real Step 32 question. See the service README for the
+  first-machine model artifact prerequisite and [MS4 closeout](docs/ms4-closeout.md) for acceptance evidence.
+  The profile uses a dedicated synthetic API/database and reuses the existing model endpoint.
+  Initialization freezes the dates; replay does not duplicate observations. GitHub Actions
+  adds gateway coverage, JavaScript tests, Chromium journeys, and a frontend image build.
+- **iOS frontend**: [docs/app-mockup](docs/app-mockup/README.md) and
+  [src/frontend-app](src/frontend-app/README.md). Its 71 Swift tests run on a Mac (`swift test`);
+  CI validates the committed Swift payload against the Python schema.
+- **Documentation fix**: a stopped model VM makes `/v1/assistant/ask` answer `200` with
+  `status: model_error`, not 503; the Cloud Run and monitoring READMEs, both alert policies and
+  the API contract now say so (verified by `tests/test_integration_flow.py`).
+
+## Milestone 4 deliverables, where to find each one
+
+| Objective / deliverable (course page) | Where it is in this repository |
+|---|---|
+| 1. Application design document | [docs/application-design.md](docs/application-design.md): UI wireframe and primary flow (section 1), solution architecture (2), technical architecture (3), data-flow diagram (4), sequence diagrams (5), API contract summary (6), code organisation (7), deployment readiness (8). Source records: [docs/architecture.md](docs/architecture.md), [docs/api-contract.md](docs/api-contract.md), [docs/app-mockup/](docs/app-mockup/README.md) |
+| 2. APIs and frontend implementation | API: [src/api-service/](src/api-service/README.md) (endpoints and example calls); frontends: the browser demo [src/web-frontend/](src/web-frontend/README.md) (`make web-demo`, port 3000) and the iOS app [src/frontend-app/](src/frontend-app/README.md) with Simulator screenshots in [docs/app-mockup/](docs/app-mockup/README.md); local URLs and the one-command start: "Quick start" below and [application-design.md § 8](docs/application-design.md#8-deployment-readiness-what-milestone-4-asks-for) |
+| 2. Containerisation | [docker-compose.yml](docker-compose.yml): api, db, migrate, test, rag-ingest, the four data containers, model-training; the `web-demo` profile adds the browser gateway and isolated synthetic API/database/initializer; `src/docker-compose.yml` is the template entry point. The iOS app is an Xcode build, not a container |
+| 3. Continuous integration | [`.github/workflows/ci.yml`](.github/workflows/ci.yml); results under GitHub → Actions → "CI"; job list in [docs/testing.md](docs/testing.md#what-ci-does) |
+| 4. Automated testing: unit, integration, system | [docs/testing.md](docs/testing.md): levels, locations, counts; integration tests `src/api-service/tests/test_integration_flow.py` and the database-backed files marked `integration`; system test `src/api-service/tests/test_system_user_journey.py` |
+| 4. Coverage reports, ≥ 50 % on API and backend | The historical MS4 minimum was 50%; `fail_under = 70` is now enforced in `src/api-service/pyproject.toml`; tables in every CI run summary, HTML and XML in the `<service>-coverage` artifacts; observed values in [docs/testing.md](docs/testing.md#results-on-milestone4-ci) |
+| 5. Test documentation | [docs/testing.md](docs/testing.md): tools, levels, how to run each suite locally, where to read results, limits (iOS tests on macOS only, scripted LLM, model-training read per package) |
 
 ## Milestone 3: what changed since Milestone 2
 
@@ -324,13 +417,13 @@ ollama pull qwen3:8b            # the assistant (needed to ask questions)
 ollama pull qwen3:4b            # only to build new data versions
 ```
 
-**3. Get the code and access to the data.** Clone the `milestone3` branch and log in to Google
+**3. Get the code and access to the data.** Clone the `milestone4` branch and log in to Google
 Cloud with an account that can read the team's data bucket (the data never goes into Git; see
 [data/README.md](data/README.md)). Without cloud access, put a copy of the offline store
 `healthops-dvc-store/` next to the repository folder and select it instead:
 
 ```bash
-git clone -b milestone3 https://github.com/HuihanCui/ac215_Megatron.git
+git clone -b milestone4 https://github.com/HuihanCui/ac215_Megatron.git
 cd ac215_Megatron
 gcloud auth application-default login   # bucket access; or, offline:
 # tar -xf ../healthops-dvc-store.tar -C .. && uvx --from "dvc[gs]==3.67.1" dvc remote default --local local
@@ -476,7 +569,8 @@ What runs when the system is used (`make app`), and what each block is responsib
 - **iOS app** (`src/frontend-app/`): three tabs. *Setup* stores the operator-issued token,
   starts the Google consent flow and syncs HealthKit samples; *Overview* draws one chart per
   metric; *Ask* sends one question and shows the data cards with the verified answer. The app
-  talks only to the API over HTTP on 127.0.0.1 with its bearer token; it never holds a Google token.
+  talks to its configured API with its bearer token (loopback for the simulator; an explicitly
+  configured reachable API for a physical device); it never holds a Google OAuth token.
 - **api-service** (`src/api-service/`, port 8000): one FastAPI process. Every route requires
   a bearer token and identity is taken from that token, never from the request body.
   *Ingestion* stores uploaded samples, deduplicates replays and rejects conflicting values.
@@ -486,7 +580,8 @@ What runs when the system is used (`make app`), and what each block is responsib
 - **Assistant** (inside api-service): one question becomes one answer in three steps. The model
   may only pick one of the deterministic tools or the reference lookup (1); the server runs it
   with the caller's identity and date range and builds the data cards (2); the server checks
-  every numeric claim against those cards before the answer is returned (3).
+  the generated explanation against those cards and returns its validation status (3).
+  A generated explanation is not necessarily marked fully verified; inspect that status.
 - **db** (port 5432): PostgreSQL 17 with pgvector holding health observations, users and
   tokens, Google connections and the `reference_chunks` table used by the RAG lookup.
   The one-shot **migrate** container applies the Alembic migrations before the API starts.
@@ -498,31 +593,36 @@ What runs when the system is used (`make app`), and what each block is responsib
 
 ## Tests
 
+Strategy, levels, locations, CI steps and limits: [docs/testing.md](docs/testing.md). The short
+version:
+
 ```bash
-# Unit tests, no database (from src/api-service/):
+# API service: unit tests with coverage (database-backed tests skip without a test database):
 cd src/api-service
-uv run pytest -q tests/test_schema.py tests/test_tools.py tests/test_period_comparison.py tests/test_assistant.py tests/test_assistant_model.py tests/test_assistant_toolbox.py tests/test_assistant_cards.py tests/test_assistant_limits.py tests/test_assistant_fixtures.py tests/test_knowledge.py tests/test_knowledge_manifest.py tests/test_debug_page_dom.py tests/test_eval_sets.py tests/test_ios_contract.py
+uv run pytest -q tests --cov
 uv run ruff check . && uv run ruff format --check .
 cd ../..
 
-# Data containers:
-(cd src/data-processor && uv run pytest -q)
-(cd src/data-synthesizer && uv run pytest -q)
-
-# Full application suite in Docker against an ephemeral PostgreSQL (no host port):
+# Everything for the API service, including integration tests and the system test, in
+# Docker against an ephemeral PostgreSQL (the same image and migrations as the application):
 docker compose --profile test build test
 docker compose --profile test run --rm test
 
-# iOS package and repository policy:
-(cd src/frontend-app/HealthOpsUploader && swift test)
+# Every other Python service, each with its coverage table:
+for s in data-processor data-synthesizer data-collector synthea-generator model-training ml-workflow; do
+  (cd src/$s && uv run pytest -q --cov)
+done
+
+# Repository policy, public-content check, and the iOS package (macOS with Xcode):
 uv run --directory src/api-service pytest -q ../../scripts/tests
 python3 scripts/check_public_content.py
+(cd src/frontend-app/HealthOpsUploader && swift test)
 ```
 
-Outside Compose, database tests skip unless `HEALTHOPS_TEST_DATABASE_URL` points to a dedicated
-`healthops_test` database. The latest observed counts: host 188 passed / 2 skipped, Docker suite
-238 passed / 5 skipped ([docs/evidence/docker-test-suite.log](docs/evidence/docker-test-suite.log)),
-Swift 52, repository policy 8.
+CI runs service tests, exposed-API/browser integration, coverage gates and all eight Python
+service image builds on every push and pull request ([workflow](.github/workflows/ci.yml)).
+Native `swift test` runs separately on macOS. See the dated [coverage inventory](docs/evidence/ms5-coverage-20261126.md)
+for current counts, uncovered modules, platform skips and linked GitHub results.
 
 ## Repository layout
 
@@ -534,19 +634,21 @@ src/
     eval/                 Synthetic assistant evaluation sets and observed results
     examples/             Synthetic request and response examples, RAG run log
     scripts/              Smoke test, evaluation, synthetic seeding, RAG fetch + ingest
+  web-frontend/         Browser demo: static UI, FastAPI gateway, unit and browser tests
   frontend-app/         iOS app: Swift package, SwiftUI app, XcodeGen project
   synthea-generator/    Synthetic patients (raw data version)
   data-collector/       Real dataset download and checksum verification (raw data version)
   data-processor/       Raw -> canonical parquet
   data-synthesizer/     Canonical -> hybrid synthetic cohort
   model-training/       Cross-device reconciliation models (LightGBM, Transformer, Diffusion), W&B, same image for Vertex AI
-  ml-workflow/          Vertex AI Pipeline: prepare -> train per window (GPU) -> compare; make pipeline (runs with uv; every step uses the model-training image)
-  deployment/           Cloud Run deployment, the single-GPU VM files, and monitoring (dashboard and alert as JSON)
+  ml-workflow/          Vertex AI Pipeline: prepare -> train -> validate/promote; reproducible synthetic artifacts
+  deployment/           Isolated Kubernetes delivery, earlier Cloud Run/GPU tooling, monitoring
 configs/                Synthetic generator configuration
 data/                   README, manifests and DVC pointers; dataset contents live in DVC
 knowledge/              RAG source manifest (licences, sha256) and the project's own notes
-docs/                   API contract, architecture, runtime diagram, evidence, screenshots, mock-up, RAG example
+docs/                   Application design document, testing guide, API contract, architecture, runtime diagram, evidence, screenshots, mock-up, RAG example
 scripts/                Publication check and DVC tracking helper
+.github/workflows/      CI on push/PR; separately gated main-only application delivery and retraining
 docker-compose.yml      Application, tests, RAG ingest (profile rag), data pipeline (profile data), training (profile train)
 src/docker-compose.yml  Template entry point: includes the root stack with the same project name, services and volumes
 Makefile                make all / run / rag / app / train-smoke / train / dvc-track / dvc-pull

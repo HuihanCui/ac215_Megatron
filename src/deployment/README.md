@@ -7,3 +7,5 @@ script and environment templates; `scripts/vm.sh` wraps gcloud (billable actions
 
 The separate synthetic Cloud Run / Cloud SQL deployment is documented in [cloud-run/README.md](cloud-run/README.md).
 It uses a dedicated model VM; the previous personal-history database is not part of this environment.
+
+Optional GPU inference: [vLLM adapter and private server recipe](vllm/README.md).

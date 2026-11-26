@@ -224,6 +224,123 @@ def test_all_returned_sources_must_be_reported():
     assert len(result.coverage[0].evidence_ids) == 2
 
 
+def test_repeated_valid_omission_is_completed_from_fetched_cards_before_writer():
+    from test_assistant_narrative import draft
+
+    incomplete = (
+        "window_summary e1.healthkit",
+        "window_summary e1.google_health",
+        "window_summary e2.google_health",
+    )
+    result, model, tools = run(
+        [
+            ModelTurn(tool_calls=[query(), query("sleep_duration")]),
+            findings(*incomplete),
+            findings(*incomplete),
+            draft(
+                "Both sources have recorded heart rate and sleep data.",
+                ids=[
+                    "e1.healthkit",
+                    "e1.google_health",
+                    "e2.healthkit",
+                    "e2.google_health",
+                ],
+            ),
+        ],
+        spec(("resting_heart_rate", "sleep_duration")),
+        {
+            "resting_heart_rate": data(paired=True),
+            "sleep_duration": data("sleep_duration", paired=True),
+        },
+        narrative_enabled=True,
+    )
+    assert result.verification_attempts[0].missing_targets == ["sleep_duration"]
+    assert len(result.verification_attempts) == 2
+    assert not result.verification_attempts[-1].missing_targets
+    assert all(item.reported for item in result.coverage)
+    assert result.narrative_status == "generated" and result.completion_status == "complete"
+    assert len(model.requests) == 4 and model.requests[-1][1] == []
+    assert len([c for c in tools.calls if c[0] == "daily_summary"]) == 2
+    record = result.tool_calls[-1]
+    assert record.arguments["server_added_findings"] == ["window_summary e2.healthkit"]
+    assert record.model_arguments["findings"] == list(incomplete)
+    assert "server_completed_daily_coverage" in record.warnings
+
+
+def test_daily_completion_never_substitutes_for_an_unqueried_metric():
+    result, _, _ = run(
+        [
+            ModelTurn(tool_calls=[query()]),
+            findings("window_summary e1.healthkit"),
+            findings("window_summary e1.healthkit"),
+        ],
+        spec(("resting_heart_rate", "sleep_duration")),
+    )
+    assert result.completion_status == "incomplete"
+    assert result.coverage[1].query_status == "not_queried"
+    assert not any("server_completed_daily_coverage" in r.warnings for r in result.tool_calls)
+
+
+def test_trend_with_omitted_missing_day_can_reach_writer_without_filling_the_gap():
+    from test_assistant_narrative import draft
+
+    series = data()
+    last = series["providers"][0]["days"][-1]
+    last.update(sample_count=0, sample_min=None, sample_max=None, sample_mean=None)
+    result, model, tools = run(
+        [
+            ModelTurn(tool_calls=[query()]),
+            findings(f"value_on_date e1.healthkit {START}"),
+            findings(f"value_on_date e1.healthkit {START}"),
+            draft("A missing day limits what can be said about the recorded pattern."),
+        ],
+        results={"resting_heart_rate": series},
+        narrative_enabled=True,
+    )
+    assert result.verification_attempts[0].missing_targets == ["resting_heart_rate"]
+    assert result.completion_status == "complete"
+    assert result.narrative_status == "generated"
+    assert result.cards[0].rows[-1].quality == "none"
+    assert result.cards[0].rows[-1].value is None
+    assert result.tool_calls[-1].arguments["server_added_findings"] == [
+        "window_summary e1.healthkit"
+    ]
+    assert len(model.requests) == 4
+    assert len([c for c in tools.calls if c[0] == "daily_summary"]) == 1
+
+
+@pytest.mark.parametrize("mismatch", ["date", "timezone", "provider", "metric", "invalid_claim"])
+def test_daily_completion_does_not_expand_scope_or_hide_invalid_claims(mismatch):
+    from healthops.assistant.cards import build_cards
+    from healthops.assistant.claims import FindingsParams, render_explanation
+    from healthops.assistant.guards import missing_daily_summaries
+
+    cards = build_cards([{"tool": "daily_summary", "result": data(paired=True)}])
+    _, claims, _ = render_explanation(
+        FindingsParams(findings=["window_summary e1.healthkit"]), cards
+    )
+    arguments = {
+        "metric": "resting_heart_rate",
+        "start_date": START,
+        "end_date": END,
+        "timezone": NY,
+        "provider": None,
+    }
+    provider = None
+    if mismatch == "date":
+        cards[1].start_date = "2020-01-01"
+    elif mismatch == "timezone":
+        cards[1].timezone = "UTC"
+    elif mismatch == "provider":
+        provider = arguments["provider"] = "healthkit"
+    elif mismatch == "metric":
+        cards[1].metric = "steps"
+    else:
+        claims[0].valid = False
+    records = [ToolCallRecord(name="daily_summary", arguments=arguments, status="ok")]
+    assert missing_daily_summaries(spec(), cards, records, claims, NY, provider) == []
+
+
 def test_query_failure_is_not_missing_data():
     result, _, _ = run([ModelTurn(tool_calls=[query()])], fail=True)
     assert result.status == "tool_error"
@@ -421,3 +538,46 @@ def test_five_sequential_metrics_can_finalize_and_reach_writer_with_default_budg
     assert len(model.requests) == 7  # Plus the final writer.
     assert {item.target for item in result.coverage} == set(metrics)
     assert all(item.query_status == "no_records" for item in result.coverage)
+
+
+def test_empty_records_cannot_be_misreported_as_unsupported_confirmed_dates():
+    result, _, toolbox = run(
+        [
+            ModelTurn(tool_calls=[query()]),
+            ModelTurn(
+                tool_calls=[
+                    call(
+                        "decline_request",
+                        category="unsupported_time_range",
+                        detail="No records found",
+                    )
+                ]
+            ),
+            findings("missing_data e1"),
+        ],
+        results={"resting_heart_rate": data(empty=True)},
+    )
+    assert result.status == "insufficient_data"
+    assert result.completion_status == "complete"
+    assert result.explanation_status == "verified"
+    assert result.tool_calls[1].status == "rejected"
+    assert "scope_guard_rejected" in result.tool_calls[1].warnings
+    assert all(item[0] != "decline_request" for item in toolbox.calls)
+    assert "not supported" not in result.answer
+    assert "no" in result.answer.lower()
+    assert scope_error("decline_request", '{"category":"medical_advice"}', spec(), NY, None) is None
+
+
+def test_time_refusal_guard_preserves_unconfirmed_and_out_of_bounds_windows():
+    arguments = '{"category":"unsupported_time_range"}'
+    assert (
+        scope_error(
+            "decline_request", arguments, spec().model_copy(update={"window": None}), NY, None
+        )
+        is None
+    )
+    too_long = spec().model_copy(deep=True)
+    too_long.window.start_date = too_long.window.start_date.replace(year=2025)
+    assert scope_error("decline_request", arguments, too_long, NY, None) is None
+    unresolved = spec().model_copy(update={"unresolved_fields": ["time_range"]})
+    assert scope_error("decline_request", arguments, unresolved, NY, None) is None

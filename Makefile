@@ -13,13 +13,36 @@
 #   make dvc-pull   fetch the datasets that the committed .dvc pointers describe
 
 # The commit (with -dirty when there are uncommitted changes) is written into every manifest.
-GIT_COMMIT := $(shell git describe --always --dirty 2>/dev/null || echo unknown)
+ifneq ($(filter web-demo web-demo-vllm,$(MAKECMDGOALS)),)
+# The demo does not produce dataset manifests. Avoid a full worktree scan on synced folders.
+GIT_COMMIT := $(shell git --git-dir=.git rev-parse --short HEAD 2>/dev/null || echo unknown)
+else
+GIT_COMMIT := $(shell python3 scripts/source_revision.py)
+endif
 HOST_UID := $(shell id -u)
 HOST_GID := $(shell id -g)
 export GIT_COMMIT HOST_UID HOST_GID
 DVC ?= uvx --from "dvc[gs]==3.67.1" dvc
 
 .PHONY: run data rag app all dvc-track dvc-pull synthetic-import train-smoke train train-vertex pipeline
+
+.PHONY: web-demo web-demo-stop
+web-demo:
+	@if [ "$${WEB_DEMO_MODEL_BACKEND:-ollama}" = "vllm" ]; then python3 scripts/check_vllm_demo.py; else python3 scripts/prepare_web_models.py; fi
+	mkdir -p src/api-service/.local/web-demo
+	docker compose --profile web-demo up -d --build demo-api
+	docker compose --profile web-demo run --rm --build demo-init
+	docker compose --profile web-demo up -d --build web-frontend
+	@for i in $$(seq 30); do \
+	  curl -fsS http://127.0.0.1:3000/health/ready >/dev/null 2>&1 && \
+	    { echo "Web demo ready: http://localhost:3000"; \
+	      echo "Open Account and choose Connect local demo. No token copying is needed."; exit 0; }; \
+	  sleep 2; \
+	done; echo "Web demo not ready; inspect docker compose logs web-frontend demo-init"; exit 1
+	@if [ "$${WEB_DEMO_SMOKE:-true}" = "true" ]; then python3 scripts/smoke_web_demo.py; fi
+
+web-demo-stop:
+	docker compose --profile web-demo stop web-frontend demo-api demo-db
 
 run: data
 
@@ -75,3 +98,12 @@ dvc-track:
 
 dvc-pull:
 	$(DVC) pull
+
+# Connect to an already running private vLLM endpoint; never provision a GPU here.
+.PHONY: web-demo-vllm
+web-demo-vllm: export WEB_DEMO_MODEL_BACKEND = vllm
+web-demo-vllm: export WEB_DEMO_MODEL_BASE_URL ?= http://host.docker.internal:8003
+web-demo-vllm: export WEB_DEMO_MODEL_NAME ?= Qwen/Qwen3-8B
+web-demo-vllm: export WEB_DEMO_WRITER_BASE_URL ?= http://host.docker.internal:11434
+web-demo-vllm: export WEB_DEMO_WRITER_BACKEND ?= ollama
+web-demo-vllm: web-demo
