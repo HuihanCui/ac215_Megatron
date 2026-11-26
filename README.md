@@ -13,6 +13,37 @@ The optional [cross-device reconciliation tool](docs/reconciliation.md) connects
 14-day Transformer to the assistant. It produces qualified daily estimates and intervals on CPU;
 Qwen selects the tool, and server-side checks enforce missing-data and short-history warnings.
 
+## Milestone 5: verified delivery progress
+
+The final acceptance plan is [PLAN.md](PLAN.md), with execution notes in
+[PROGRESS.md](PROGRESS.md). The [evidence index](docs/evidence/README.md) distinguishes
+local tests, actual model runs, cloud observations and work still awaiting verification.
+The [MS5 architecture](docs/ms5-architecture.md) traces request, isolation and release boundaries.
+
+- **Reproducible browser demo:** `make web-demo` initializes only synthetic records, prepares
+  the pinned models, starts the gateway/API/database and checks a real Step 32 Writer answer.
+  Model artifacts are distributed separately and never committed. The personal iOS environment
+  remains separate.
+- **Kubernetes:** [deployment instructions](src/deployment/kubernetes/README.md) cover local
+  initialization, shared PostgreSQL rate limiting, persistent storage, replica scaling and
+  release rollback. The approved temporary cloud session verified HTTPS, network isolation
+  and scaling, then cleaned up. Cloud model QA was blocked by L4 stockout.
+- **CI/CD:** all eight application service images are in the CI build matrix, with a 70%
+  Python coverage gate. [CD](.github/workflows/cd.yml) uses the successful main CI commit,
+  immutable images, scoped keyless identities and a real-model release check. It remains
+  disabled until its cloud acceptance checks and repository configuration are complete.
+- **ML workflow:** the [validation gate](src/model-training/training/PROMOTION.md) rejects
+  unsuitable candidates. [Retraining](.github/workflows/retrain.yml) is prepared for synthetic
+  data or training-code changes, including guarded serving promotion, but remains disabled.
+  Full local synthetic training passed numerical checks and failed dirty-source provenance;
+  no accepted automatic cloud model release is claimed.
+- **Serving decision:** the [same-L4 comparison](docs/evidence/serving-l4-comparison-20261126.md)
+  supports Ollama Q4 as the default for this deployment. vLLM is an optional shared backend
+  for both Web and iOS; the experiment did not establish a framework-only speed ranking.
+- **Final artifacts:** [submission checklist](docs/delivery/submission-checklist.md),
+  [blog draft](docs/delivery/blog-draft.md) and [demo storyboard](docs/delivery/demo-script.md).
+  Publication, the final MP4, event URL/QR and personal assessments remain pending.
+
 ## Milestone 4: design, CI and automated testing
 
 Milestone 3 ended with the model trained, served and deployed. Milestone 4 makes the
@@ -32,7 +63,7 @@ pipeline on every push, and an automated test suite at three levels with coverag
   and the API image built. No job touches Google Cloud.
 - **Automated tests**: unit, integration and system tests, described with run instructions in
   [docs/testing.md](docs/testing.md). In the pre-browser CI baseline, the API service ran 803 tests at 95 %
-  coverage (threshold 50 % enforced in CI); the other Python services report 93 to 99 %, and
+  coverage (the historical threshold was 50%; the MS5 threshold is now 70%); the other Python services report 93 to 99 %, and
   model-training reports its served path (`training/`, 96 %) separately from the experimental
   writer fine-tuning toolchain (`writer_dpo/`, 57 %).
 - **Integration tests added**: the app loading the checksum-pinned Transformer through its
@@ -70,7 +101,7 @@ pipeline on every push, and an automated test suite at three levels with coverag
 | 2. Containerisation | [docker-compose.yml](docker-compose.yml): api, db, migrate, test, rag-ingest, the four data containers, model-training; the `web-demo` profile adds the browser gateway and isolated synthetic API/database/initializer; `src/docker-compose.yml` is the template entry point. The iOS app is an Xcode build, not a container |
 | 3. Continuous integration | [`.github/workflows/ci.yml`](.github/workflows/ci.yml); results under GitHub → Actions → "CI"; job list in [docs/testing.md](docs/testing.md#what-ci-does) |
 | 4. Automated testing: unit, integration, system | [docs/testing.md](docs/testing.md): levels, locations, counts; integration tests `src/api-service/tests/test_integration_flow.py` and the database-backed files marked `integration`; system test `src/api-service/tests/test_system_user_journey.py` |
-| 4. Coverage reports, ≥ 50 % on API and backend | `fail_under = 50` in `src/api-service/pyproject.toml`, enforced by the CI job; tables in every CI run summary, HTML and XML in the `<service>-coverage` artifacts; observed values in [docs/testing.md](docs/testing.md#results-on-milestone4-ci) |
+| 4. Coverage reports, ≥ 50 % on API and backend | The historical MS4 minimum was 50%; `fail_under = 70` is now enforced in `src/api-service/pyproject.toml`; tables in every CI run summary, HTML and XML in the `<service>-coverage` artifacts; observed values in [docs/testing.md](docs/testing.md#results-on-milestone4-ci) |
 | 5. Test documentation | [docs/testing.md](docs/testing.md): tools, levels, how to run each suite locally, where to read results, limits (iOS tests on macOS only, scripted LLM, model-training read per package) |
 
 ## Milestone 3: what changed since Milestone 2

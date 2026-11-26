@@ -213,10 +213,14 @@ public struct TimingSpan: Decodable, Equatable, Sendable {
     public var loadMS: Double?
     public var promptEvalMS: Double?
     public var generationMS: Double?
+    public var timeToFirstTokenMS: Double?
+    public var queueMS: Double?
+    public var meanITLMS: Double?
     enum CodingKeys: String, CodingKey {
         case stage, durationMS = "duration_ms", outcome, model
         case promptTokens = "prompt_tokens", completionTokens = "completion_tokens"
         case loadMS = "load_ms", promptEvalMS = "prompt_eval_ms", generationMS = "generation_ms"
+        case timeToFirstTokenMS = "time_to_first_token_ms", queueMS = "queue_ms", meanITLMS = "mean_itl_ms"
     }
 }
 

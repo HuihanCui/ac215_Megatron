@@ -238,3 +238,161 @@ def test_timing_headers_survive_gateway_without_forwarding_sensitive_headers(con
         assert "Set-Cookie" not in response.headers
         for stage in ("api", "web_identity", "web_upstream", "web_total"):
             assert stage + ";dur=" in response.headers["Server-Timing"]
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://demo.example",
+        "https://localhost",
+        "https://user:pass@demo.example",
+        "https://demo.example/path",
+        "https://demo.example?token=x",
+    ],
+)
+def test_public_session_requires_explicit_https_origin(config, origin):
+    with pytest.raises(ValueError, match="HTTPS origin"):
+        create_app(config_path=config, public_origin=origin)
+
+
+def test_public_and_local_sessions_cannot_be_combined(config):
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        create_app(config_path=config, local_session=True, public_origin="https://demo.example")
+
+
+def test_public_session_never_discloses_backend_token_and_allows_only_demo_routes(config):
+    (config.parent / "credentials.json").write_text(
+        json.dumps({"token": "server-only-secret", "user_id": "demo"})
+    )
+    calls = []
+
+    def upstream(request):
+        calls.append(request.url.path)
+        assert request.headers["authorization"] == "Bearer server-only-secret"
+        if request.url.path == "/v1/me":
+            return httpx.Response(200, json={"id": "demo", "data_mode": "synthetic"})
+        return httpx.Response(200, json={"status": "answered"})
+
+    app = create_app(
+        config_path=config,
+        transport=httpx.MockTransport(upstream),
+        public_origin="https://demo.example",
+    )
+    with TestClient(app, base_url="https://demo.example") as web:
+        meta = web.get("/demo-config").json()
+        assert meta["public_session"] and not meta["local_session"]
+        session = web.post(
+            "/demo-session",
+            headers={"Origin": "https://demo.example", "X-HealthOps-Demo": "connect"},
+        )
+        assert session.status_code == 200
+        assert session.json() == {"token": "public-synthetic-demo"}
+        assert "server-only-secret" not in session.text
+        headers = {
+            "Authorization": "Bearer public-synthetic-demo",
+            "Origin": "https://demo.example",
+        }
+        assert web.get("/api/v1/me", headers=headers).status_code == 200
+        assert (
+            web.post(
+                "/api/v1/assistant/ask", headers=headers, json={"question": "steps?"}
+            ).status_code
+            == 200
+        )
+        calls.clear()
+        assert web.post("/api/v1/observations/batch", headers=headers, json={}).status_code == 404
+        assert (
+            web.get(
+                "/api/v1/me", headers={"Authorization": "Bearer arbitrary-user-token"}
+            ).status_code
+            == 401
+        )
+        assert calls == []
+        assert web.get("/credentials.json").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"Origin": "https://evil.example"},
+        {"Host": "evil.example"},
+        {"Sec-Fetch-Site": "cross-site"},
+        {"Origin": ""},
+    ],
+)
+def test_public_session_and_ask_reject_cross_site_before_upstream(config, change):
+    calls = []
+    app = create_app(
+        config_path=config,
+        transport=httpx.MockTransport(lambda r: calls.append(r)),
+        public_origin="https://demo.example",
+    )
+    with TestClient(app, base_url="https://demo.example") as web:
+        headers = {
+            "Origin": "https://demo.example",
+            "X-HealthOps-Demo": "connect",
+            "Authorization": "Bearer public-synthetic-demo",
+            **change,
+        }
+        assert web.post("/demo-session", headers=headers).status_code == 403
+        assert web.post("/api/v1/assistant/ask", headers=headers, json={}).status_code == 403
+        assert calls == []
+
+
+@pytest.mark.parametrize(
+    "identity", [{"id": "wrong", "data_mode": "synthetic"}, {"id": "demo", "data_mode": "personal"}]
+)
+def test_public_account_mismatch_fails_before_health_data_access(config, identity):
+    (config.parent / "credentials.json").write_text(
+        json.dumps({"token": "server-secret", "user_id": "demo"})
+    )
+    paths = []
+
+    def upstream(request):
+        paths.append(request.url.path)
+        return httpx.Response(200, json=identity)
+
+    app = create_app(
+        config_path=config,
+        transport=httpx.MockTransport(upstream),
+        public_origin="https://demo.example",
+    )
+    with TestClient(app, base_url="https://demo.example") as web:
+        assert (
+            web.get(
+                "/api/v1/tools/availability",
+                headers={"Authorization": "Bearer public-synthetic-demo"},
+            ).status_code
+            == 403
+        )
+        assert paths == ["/v1/me"]
+
+
+def test_public_reconciliation_check_remains_synthetic_and_server_authenticated(config):
+    (config.parent / "credentials.json").write_text(
+        json.dumps({"token": "server-secret", "user_id": "demo"})
+    )
+    paths = []
+
+    def upstream(request):
+        paths.append(request.url.path)
+        assert request.headers["authorization"] == "Bearer server-secret"
+        if request.url.path == "/v1/me":
+            return httpx.Response(200, json={"id": "demo", "data_mode": "synthetic"})
+        assert request.url.path == "/v1/tools/reconcile"
+        assert request.url.params["metric"] == "resting_heart_rate"
+        return httpx.Response(200, json={"artifact_sha256": "a" * 64, "q50": "65"})
+
+    app = create_app(
+        config_path=config,
+        transport=httpx.MockTransport(upstream),
+        public_origin="https://demo.example",
+    )
+    with TestClient(app, base_url="https://demo.example") as web:
+        result = web.get(
+            "/api/v1/tools/reconcile?metric=resting_heart_rate&date=2026-11-24&timezone=UTC",
+            headers={"Authorization": "Bearer public-synthetic-demo"},
+        )
+        assert result.status_code == 200 and result.json()["artifact_sha256"] == "a" * 64
+        assert paths == ["/v1/me", "/v1/tools/reconcile"]
+        assert "server-secret" not in result.text

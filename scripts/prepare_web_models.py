@@ -24,9 +24,7 @@ MANIFEST_PATH = Path(
 
 
 def request_json(base, path):
-    with build_opener(ProxyHandler({})).open(
-        Request(base + path), timeout=10
-    ) as response:
+    with build_opener(ProxyHandler({})).open(Request(base + path), timeout=10) as response:
         return json.load(response)
 
 
@@ -42,9 +40,7 @@ def install_writer(bundle, destination):
     """Validate the entire artifact before modifying the Ollama store; publish manifest last."""
     manifest = bundle / MANIFEST_PATH
     if not manifest.is_file() or digest(manifest) != MANIFEST_SHA:
-        raise ValueError(
-            "Writer bundle manifest does not match the verified Step 32 release."
-        )
+        raise ValueError("Writer bundle manifest does not match the verified Step 32 release.")
     data = json.loads(manifest.read_text())
     blobs = []
     for item in [data["config"], *data["layers"]]:
@@ -105,7 +101,8 @@ def prepare():
     except (OSError, URLError):
         if not local or not binary:
             raise ValueError(
-                "Ollama is unavailable. Install Ollama for the local demo or start the configured endpoint."
+                "Ollama is unavailable. Install Ollama for the local demo "
+                "or start the configured endpoint."
             ) from None
         logs = ROOT / ".local" / "web-demo"
         logs.mkdir(parents=True, exist_ok=True)
@@ -126,14 +123,10 @@ def prepare():
             except (OSError, URLError):
                 time.sleep(1)
         else:
-            raise ValueError(
-                "Ollama did not become ready; inspect .local/web-demo/ollama.log."
-            )
+            raise ValueError("Ollama did not become ready; inspect .local/web-demo/ollama.log.")
     installed = {m["name"]: m["digest"] for m in tags["models"]}
     writer = environment["HEALTHOPS_ASSISTANT_WRITER_MODEL_NAME"]
-    enabled = (
-        str(environment["HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED"]).lower() == "true"
-    )
+    enabled = str(environment["HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED"]).lower() == "true"
     if enabled:
         if writer != WRITER:
             raise ValueError("The MS4 demo requires the verified Step 32 Writer name.")
@@ -143,9 +136,7 @@ def prepare():
                     "Installed Writer has the wrong digest; refusing to label it Step 32."
                 )
             bundle = Path(
-                os.getenv(
-                    "WEB_DEMO_WRITER_BUNDLE", str(ROOT / ".local/models/writer-step32")
-                )
+                os.getenv("WEB_DEMO_WRITER_BUNDLE", str(ROOT / ".local/models/writer-step32"))
             )
             if not local or not binary:
                 raise ValueError(
@@ -159,10 +150,9 @@ def prepare():
                 bundle,
                 Path(os.getenv("OLLAMA_MODELS", str(Path.home() / ".ollama/models"))),
             )
-            if {
-                m["name"]: m["digest"]
-                for m in request_json(base, "/api/tags")["models"]
-            }.get(writer) != MANIFEST_SHA:
+            if {m["name"]: m["digest"] for m in request_json(base, "/api/tags")["models"]}.get(
+                writer
+            ) != MANIFEST_SHA:
                 raise ValueError(
                     "Writer import not visible. Check the server's OLLAMA_MODELS directory."
                 )
@@ -177,11 +167,7 @@ def prepare():
         )
     print(
         "Models ready: qwen3:8b"
-        + (
-            " + verified Step 32 Writer."
-            if enabled
-            else " (Writer explicitly disabled)."
-        )
+        + (" + verified Step 32 Writer." if enabled else " (Writer explicitly disabled).")
     )
 
 
@@ -195,6 +181,7 @@ if __name__ == "__main__":
     except (OSError, KeyError, subprocess.CalledProcessError):
         # Avoid printing endpoint credentials or arbitrary subprocess exception payloads.
         print(
-            "Model preparation failed. Check Docker/Ollama and the verified Writer bundle. See src/web-frontend/README.md."
+            "Model preparation failed. Check Docker/Ollama and the verified Writer bundle. "
+            "See src/web-frontend/README.md."
         )
         raise SystemExit(1) from None

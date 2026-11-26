@@ -1,0 +1,13 @@
+.venv
+.local
+.env
+.env.*
+__pycache__
+.pytest_cache
+.ruff_cache
+.coverage
+coverage*
+htmlcov
+gha-creds-*.json
+gha-kubeconfig-*
+tests

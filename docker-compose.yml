@@ -63,6 +63,10 @@ services:
     environment:
       <<: *demo-environment
       HEALTHOPS_ASSISTANT_MODEL_BASE_URL: ${WEB_DEMO_MODEL_BASE_URL:-http://host.docker.internal:11434}
+      HEALTHOPS_ASSISTANT_MODEL_BACKEND: ${WEB_DEMO_MODEL_BACKEND:-ollama}
+      HEALTHOPS_ASSISTANT_MODEL_NAME: ${WEB_DEMO_MODEL_NAME:-qwen3:8b}
+      HEALTHOPS_ASSISTANT_WRITER_MODEL_BASE_URL: ${WEB_DEMO_WRITER_BASE_URL:-${WEB_DEMO_MODEL_BASE_URL:-http://host.docker.internal:11434}}
+      HEALTHOPS_ASSISTANT_WRITER_MODEL_BACKEND: ${WEB_DEMO_WRITER_BACKEND:-${WEB_DEMO_MODEL_BACKEND:-ollama}}
       HEALTHOPS_ASSISTANT_THINKING: "false"
       HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED: ${WEB_DEMO_NARRATIVE_ENABLED:-true}
       HEALTHOPS_ASSISTANT_WRITER_MODEL_NAME: ${WEB_DEMO_WRITER_MODEL_NAME:-healthops-writer-focused16-step32:q4_K_M}
@@ -181,15 +185,20 @@ services:
       context: ./src/api-service
       args:
         INSTALL_SYNTHETIC: "true"
+        INSTALL_RECONCILE: "true"
+        APP_DIR: /workspace/src/api-service
     profiles: ["test"]
     environment:
       HEALTHOPS_TEST_DATABASE_URL: postgresql+psycopg://healthops:test-only-password@test-db:5432/healthops_test
       HEALTHOPS_KNOWLEDGE_DIR: /knowledge
     command: ["pytest", "-q", "-p", "no:cacheprovider", "tests"]
-    # Contract tests compare against the iOS fixtures of the frontend-app service; knowledge
-    # tests read the corpus manifest and the project's own notes from the repository root.
+    # Preserve repository-relative contract paths without mounting credentials, local artifacts,
+    # raw datasets or model weights. The API source comes from its freshly built image.
     volumes:
-      - ./src/frontend-app:/frontend-app:ro
+      - ./src/frontend-app:/workspace/src/frontend-app:ro
+      - ./src/model-training/writer_dpo:/workspace/src/model-training/writer_dpo:ro
+      - ./src/model-training/training:/workspace/src/model-training/training:ro
+      - ./data/manifests:/workspace/data/manifests:ro
       - ./knowledge:/knowledge:ro
     depends_on:
       test-db:

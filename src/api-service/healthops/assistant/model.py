@@ -1,6 +1,6 @@
 """Chat-model interface. The orchestrator depends only on ``ChatModel``.
 
-Any OpenAI-compatible server (local Ollama now, vLLM later) can back
+Any OpenAI-compatible server can back
 ``OpenAICompatibleChatModel``, but a compatible HTTP shape does not guarantee identical
 behaviour: tool-call parsing, chat templates and context settings differ per server. Changing
 the server requires rerunning the protocol tests and the model evaluation.
@@ -8,6 +8,7 @@ the server requires rerunning the protocol tests and the model evaluation.
 
 import copy
 import json
+import math
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import urlparse
@@ -78,7 +79,7 @@ class OpenAICompatibleChatModel:
     ):
         if thinking is not None:
             # Backends control reasoning differently (Ollama `think`, vLLM chat_template_kwargs)
-            # and none is implemented or verified here. Refuse rather than record a setting
+            # require a specific adapter. Refuse rather than record a setting
             # that has no effect on the request.
             raise ValueError(
                 "thinking control is not implemented for the OpenAI-compatible adapter; "
@@ -126,7 +127,42 @@ class OpenAICompatibleChatModel:
             payload = response.json()
         except ValueError as exc:
             raise ModelError("model server returned a non-JSON body") from exc
+        return self.parse_response(payload)
+
+    def parse_response(self, payload: Any) -> ModelTurn:
         return parse_chat_completion(payload)
+
+
+class VLLMChatModel(OpenAICompatibleChatModel):
+    """Qwen3 vLLM adapter; metrics require --enable-per-request-metrics."""
+
+    def __init__(self, *args, thinking: bool | None = None, **kwargs):
+        extra = copy.deepcopy(kwargs.pop("extra_body", None) or {})
+        if thinking is not None:
+            extra.setdefault("chat_template_kwargs", {})["enable_thinking"] = thinking
+        super().__init__(*args, thinking=None, extra_body=extra, **kwargs)
+        self.info.thinking = thinking
+
+    def parse_response(self, payload: Any) -> ModelTurn:
+        turn = parse_chat_completion(payload)
+        metrics = payload.get("metrics")
+        if isinstance(metrics, dict):
+            # vLLM reports milliseconds. TTFT is not pure prefill duration.
+            for source, target in {
+                "time_to_first_token_ms": "time_to_first_token_ms",
+                "queue_time_ms": "queue_ms",
+                "generation_time_ms": "generation_ms",
+                "mean_itl_ms": "mean_itl_ms",
+            }.items():
+                value = metrics.get(source)
+                if (
+                    isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and math.isfinite(value)
+                    and 0 <= value <= 86_400_000
+                ):
+                    turn.server_timings[target] = float(value)
+        return turn
 
 
 def parse_chat_completion(payload: Any) -> ModelTurn:
@@ -199,7 +235,7 @@ class ScriptedChatModel:
 
 
 class OllamaChatModel:
-    """Ollama's native ``/api/chat``: the only backend here with verified reasoning control.
+    """Ollama's native ``/api/chat`` with locally verified reasoning control.
 
     ``think`` is honoured by this endpoint (verified: with ``think=False`` the response carries
     no ``thinking`` field and far fewer generated tokens), whereas Ollama's OpenAI-compatible

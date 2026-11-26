@@ -154,9 +154,106 @@ smoke run (step 2 above) is for.
 
 - The W&B key is passed to the jobs as an environment variable, visible to project editors in
   the job specs (same as `vertex/submit.sh`). Reading it inside the container would be stricter.
-  The key is required: Vertex rejects an empty environment value, so the pipeline has no offline
-  mode and no entity override; runs go to the key's default W&B entity.
+  Online tracking requires a non-empty key and uses its default W&B entity.
+  `--tracking disabled` omits the secret entirely for keyless automated runs.
 - Steps exchange data through GCS paths, not KFP artifacts, so the Vertex lineage view shows
   the custom jobs but not typed datasets/models.
 - The pipeline trains one model family per run (`--model`); LightGBM and Diffusion remain
   available through `make train-vertex`.
+
+## Milestone 5 validation gate
+
+The graph now ends with `validate promotion` after `compare windows`. Comparison uses
+structured `--run-root` arguments rather than a generated shell command. The gate runs the
+training image's `healthops-promote` entry point on a CPU worker and writes
+`runs/<run_id>/promotion/`. The step fails with exit code 2 when every candidate is rejected;
+a smoke pipeline therefore intentionally cannot produce an approved serving release.
+See [the versioned promotion contract](../model-training/training/PROMOTION.md).
+
+A clean full Git SHA, synthetic manifest/split hashes and validation-only thresholds are
+required. `--champion-bundle` supplies immutable incumbent weights that the gate re-evaluates on the new validation
+split. Step 32 Writer weights remain independently pinned and are not retrained by this graph.
+
+Compilation, trigger decisions, champion re-evaluation and bundle/release controls have local
+tests. The automatic workflow is implemented but disabled; no new cloud training or automatic
+model deployment is claimed. See the [local full-data evaluation](../../docs/evidence/reconciliation-local-20261126.md).
+
+## Container and keyless tracking mode
+
+The workflow package now has its own runnable image. Its default command only compiles the
+pipeline and cannot start a billable job:
+
+```sh
+docker build -t healthops-ml-workflow:local src/ml-workflow
+docker run --rm healthops-ml-workflow:local
+```
+
+Use `--tracking disabled` to compile/submit without reading a W&B secret. This leaves metrics,
+model artifacts and Cloud Logging intact while omitting the W&B key from all worker environments.
+The existing `online` default preserves opt-in W&B behavior for established training runs.
+Runtime cloud identity is supplied externally; credentials and local datasets are never copied
+into the image. A container compilation run is not cloud execution evidence.
+
+
+## Automated candidate trigger (disabled until approved)
+
+`.github/workflows/retrain.yml` listens for successful CI push runs on main from this repository.
+Repository variable `MS5_ML_ENABLED=true` is a separate opt-in from application delivery and
+requires its own training budget/identity approval. The two-hour application validation plan
+does not authorize Vertex training jobs. The workflow has not been enabled or run remotely.
+
+The change detector compares the tested SHA to the previous successful main CI SHA, covering
+multiple commits in one push. Stale completions are skipped. A truncated GitHub diff triggers
+conservatively. Reconciliation Python/policy/build changes or newly registered synthetic DVC
+pointers/manifests select the newest numeric synthetic version (0.10 follows 0.2). Unrelated
+frontend/docs and Writer-DPO code changes do not launch reconciliation training. Dataset
+registration requires both the DVC pointer and matching versioned manifest in Git; underlying
+objects must already exist under the synthetic data prefix in the configured bucket.
+
+The training job builds the tested CUDA image, submits the existing four-stage Vertex graph
+with disabled W&B tracking and sequential windows 14/30, then waits for its validation gate.
+Each custom job is bounded to 3600 seconds, with 600 seconds maximum scheduling wait; those
+limits bound individual jobs, not the whole pipeline's bill. The workflow's 180-minute timeout
+does not replace the cloud job limits. GPU image build and cloud execution still need validation.
+
+Configure the `ms5-training` environment with `MS5_ML_REGION`, `MS5_ML_BUCKET`,
+`MS5_ML_SUBMIT_SERVICE_ACCOUNT` and `MS5_ML_WORKER_SERVICE_ACCOUNT`, plus the approved project,
+registry and federation variables. The submit identity needs only pipeline/custom-job execution
+and permission to use the dedicated worker identity. The worker reads synthetic dataset objects
+and writes new `pipelines/runs/ms5-*` outputs, with no personal-data or Secret Manager access.
+
+## Controlled model rollout (implemented, not enabled)
+
+`MS5_ML_DEPLOY_ENABLED=true` separately enables the `promote` job after a successful gate.
+Before training, `champion_snapshot.py` reads only the synthetic namespace and API deployment
+metadata, verifies the approved cluster UID, and records the active artifact SHA and immutable
+GCS bundle URI. The gate re-evaluates that incumbent on the new validation split. It never
+reuses old-data accuracy as the comparison for new data.
+
+The promotion job rechecks that the tested commit is still main, downloads exactly four bundle
+files, and runs `pipeline/artifacts.py` to verify policy, provenance, selection and checksums.
+The API image build loads those weights through the serving implementation. Both API and
+frontend images use immutable digests. `release.py` checks that the incumbent still matches
+the snapshot, applies migrations, replaces the API Pod template atomically, and verifies a
+synthetic HTTP reconciliation response plus a complete Step 32 Writer answer. Failure restores
+the old images and model template; database migrations are never downgraded.
+
+The accepted API image also serves as a pinned init container. It copies model files into a
+per-Pod volume which the API mounts read-only. A later code-only release changes the API image
+while retaining that init image, so it cannot accidentally erase the accepted model. Application
+and model deliveries share the `ms5-synthetic-release` concurrency group.
+
+The workflow requires a separate `MS5_ML_WIF_PROVIDER` restricted to this repository's main
+`workflow_run` events and exact `retrain.yml` workflow reference. The existing course CD provider
+trusts only `cd.yml` and cannot authorize retraining. The build identity needs registry write
+and read access only to the approved candidate-output prefix. The submit identity needs the
+approved Vertex permissions and permission to use the worker; the worker needs synthetic-input
+read and isolated pipeline-output read/write, including the active champion bundle. The deploy
+identity retains namespace-scoped Kubernetes rights and pinned-cluster access. No credentials
+are embedded in artifacts or images. These new grants and paid training are **not configured or
+approved** by the earlier application-only validation.
+
+All enable flags remain unset. Controlled fixtures verify acceptance, stale-champion rejection,
+tampering and rollback; a real 5,000-user local training run passed numerical criteria but was
+rejected for dirty-source provenance. Neither is a clean, accepted, automatically deployed cloud
+model. That observed end-to-end run remains an acceptance criterion.

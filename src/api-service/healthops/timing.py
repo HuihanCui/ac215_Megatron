@@ -22,6 +22,9 @@ class TimingSpan(BaseModel):
     load_ms: float | None = None
     prompt_eval_ms: float | None = None
     generation_ms: float | None = None
+    time_to_first_token_ms: float | None = None
+    queue_ms: float | None = None
+    mean_itl_ms: float | None = None
 
 
 class TimingReport(BaseModel):

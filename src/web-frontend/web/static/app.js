@@ -75,7 +75,7 @@ async function connect(event, local = false) {
   try {
     if (local) {
       const session = await fetch('/demo-session', { method: 'POST', headers: { 'X-HealthOps-Demo': 'connect' } });
-      if (!session.ok) throw new Error('Local demo connection failed. Run make web-demo and try again.');
+      if (!session.ok) throw new Error('Demo connection failed. Please try again shortly.');
       token = (await session.json()).token;
     }
     const user = await api('/v1/me', { token });
@@ -261,7 +261,7 @@ function renderTiming(response, target) {
     ])));
     for (const s of response.timing.spans.filter(s => s.model)) {
       details.append(el('p', `${s.stage}: ${s.model} · input ${s.prompt_tokens ?? 'unknown'} / output ${s.completion_tokens ?? 'unknown'} tokens`, 'muted'));
-      const parts = [['load', s.load_ms], ['prompt evaluation', s.prompt_eval_ms], ['generation', s.generation_ms]]
+      const parts = [['load', s.load_ms], ['prompt evaluation', s.prompt_eval_ms], ['generation', s.generation_ms], ['queue', s.queue_ms], ['time to first token', s.time_to_first_token_ms], ['mean inter-token latency', s.mean_itl_ms]]
         .filter(([, ms]) => ms != null).map(([label, ms]) => `${label}: ${seconds(ms)}`);
       if (parts.length) details.append(el('p', parts.join(' · '), 'muted'));
     }
@@ -329,7 +329,14 @@ async function ask(event) {
 $('connect-form').addEventListener('submit', connect);
 $('connect-local').addEventListener('click', event => connect(event, true));
 fetch('/demo-config').then(response => response.ok ? response.json() : null).then(config => {
-  $('connect-local').hidden = !config?.local_session;
+  $('connect-local').hidden = !(config?.local_session || config?.public_session);
+  if (config?.public_session) {
+    $('connect-local').textContent = 'Explore synthetic demo';
+    $('token').hidden = true; $('token').required = false;
+    document.querySelector('label[for="token"]').hidden = true;
+    $('connect').hidden = true;
+    $('connection-help').textContent = 'Explore a shared synthetic account. No personal records or login are required.';
+  }
 }).catch(() => { /* Manual connection remains available when initialization is incomplete. */ });
 $('disconnect').addEventListener('click', () => { clearIdentity(); $('connect-message').textContent = 'Disconnected. This tab’s account and history were cleared.'; });
 $('refresh').addEventListener('click', loadOverview);

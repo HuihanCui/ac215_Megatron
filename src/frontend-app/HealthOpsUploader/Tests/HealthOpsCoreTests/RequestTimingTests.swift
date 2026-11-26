@@ -29,6 +29,16 @@ final class RequestTimingTests: XCTestCase {
         XCTAssertEqual(result.status, .needsClarification)
     }
 
+    func testVLLMMetricsDecodeWithoutOllamaDurations() throws {
+        let data = Data(#"{"stage":"writer","duration_ms":150,"outcome":"ok","time_to_first_token_ms":40,"queue_ms":2,"generation_ms":90,"mean_itl_ms":10}"#.utf8)
+        let span = try JSONDecoder().decode(TimingSpan.self, from: data)
+        XCTAssertEqual(span.timeToFirstTokenMS, 40)
+        XCTAssertEqual(span.queueMS, 2)
+        XCTAssertEqual(span.meanITLMS, 10)
+        XCTAssertNil(span.loadMS)
+        XCTAssertNil(span.promptEvalMS)
+    }
+
     func testOldServerWithoutTimingStillDecodes() throws {
         let data = Data(#"{"status":"answered","explanation_status":"verified","answer":"Synthetic answer"}"#.utf8)
         let result = try JSONDecoder().decode(AskResponse.self, from: data)

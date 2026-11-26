@@ -308,3 +308,78 @@ def test_answer_details_distinguish_writer_from_router(page, status, label):
         page.get_by_text(f"{label}: healthops-writer-focused16-step32:q4_K_M", exact=True)
     ).to_be_visible()
     expect(page.get_by_text(f"Writer status: {status}", exact=True)).to_be_visible()
+
+
+def test_vllm_timings_display_without_ollama_prefill(page):
+    from playwright.sync_api import expect
+
+    connect(page)
+    page.route(
+        "**/api/v1/assistant/ask",
+        lambda route: route.fulfill(
+            json={
+                "status": "answered",
+                "answer": "Synthetic answer",
+                "cards": [],
+                "explanation_status": "not_applicable",
+                "timing": {
+                    "request_id": "synthetic-vllm",
+                    "total_ms": 150,
+                    "spans": [
+                        {
+                            "stage": "writer",
+                            "duration_ms": 140,
+                            "outcome": "ok",
+                            "model": "synthetic-vllm",
+                            "queue_ms": 2,
+                            "time_to_first_token_ms": 40,
+                            "generation_ms": 90,
+                            "mean_itl_ms": 10,
+                        }
+                    ],
+                },
+            }
+        ),
+    )
+    page.get_by_role("link", name="Ask your assistant", exact=True).first.click()
+    page.get_by_label("Ask a question or add a detail").fill("Show my steps yesterday.")
+    page.get_by_role("button", name="Send question", exact=True).click()
+    page.get_by_text("Request timing", exact=True).last.click()
+    timing = page.locator(".request-timing").last
+    for label in ["queue:", "time to first token:", "generation:", "mean inter-token latency:"]:
+        expect(timing).to_contain_text(label)
+    expect(timing).not_to_contain_text("prompt evaluation:")
+
+
+def test_public_demo_connection_has_no_token_form(page):
+    """UI mode contract; gateway identity and origin enforcement have separate HTTP tests."""
+    from playwright.sync_api import expect
+
+    credential = json.loads((STATE / "credentials.json").read_text())
+    config = json.loads((STATE / "demo.json").read_text())
+    page.route(
+        "**/demo-config",
+        lambda route: route.fulfill(
+            json={**config, "local_session": False, "public_session": True}
+        ),
+    )
+    page.route(
+        "**/demo-session", lambda route: route.fulfill(json={"token": "public-synthetic-demo"})
+    )
+
+    def synthetic_api(route):
+        assert route.request.headers["authorization"] == "Bearer public-synthetic-demo"
+        route.continue_(
+            headers={**route.request.headers, "authorization": f"Bearer {credential['token']}"}
+        )
+
+    page.route("**/api/**", synthetic_api)
+    page.goto(BASE)
+    expect(page.get_by_label("Demo account token")).to_be_hidden()
+    expect(page.get_by_role("button", name="Connect account", exact=True)).to_be_hidden()
+    page.get_by_role("button", name="Explore synthetic demo", exact=True).click()
+    expect(page.get_by_role("heading", name="Your days, at a glance.")).to_be_visible()
+    expect(page.locator(".metric-card")).to_have_count(3)
+    assert (
+        page.evaluate("Object.keys(localStorage).length + Object.keys(sessionStorage).length") == 0
+    )

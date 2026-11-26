@@ -22,9 +22,7 @@ def bundle(tmp_path, monkeypatch):
     blob = blob.rename(blob.with_name("sha256-" + sha))
     manifest = source / models.MANIFEST_PATH
     manifest.parent.mkdir(parents=True)
-    manifest.write_text(
-        json.dumps({"config": {"digest": "sha256:" + sha}, "layers": []})
-    )
+    manifest.write_text(json.dumps({"config": {"digest": "sha256:" + sha}, "layers": []}))
     monkeypatch.setattr(models, "MANIFEST_SHA", models.digest(manifest))
     return source, blob
 
@@ -43,18 +41,14 @@ def test_verified_bundle_import_is_idempotent(tmp_path, monkeypatch):
 @pytest.mark.parametrize("corrupt", ["manifest", "blob"])
 def test_corrupt_bundle_does_not_publish_model(tmp_path, monkeypatch, corrupt):
     source, blob = bundle(tmp_path, monkeypatch)
-    (blob if corrupt == "blob" else source / models.MANIFEST_PATH).write_bytes(
-        b"corrupted"
-    )
+    (blob if corrupt == "blob" else source / models.MANIFEST_PATH).write_bytes(b"corrupted")
     target = tmp_path / "store"
     with pytest.raises(ValueError):
         models.install_writer(source, target)
     assert not target.exists()
 
 
-@pytest.mark.parametrize(
-    "scenario", ["ready", "pull_base", "start_daemon", "wrong_writer"]
-)
+@pytest.mark.parametrize("scenario", ["ready", "pull_base", "start_daemon", "wrong_writer"])
 def test_prepare_reuses_models_or_prepares_only_missing_local_components(
     tmp_path, monkeypatch, scenario
 ):
@@ -66,9 +60,7 @@ def test_prepare_reuses_models_or_prepares_only_missing_local_components(
     }
     monkeypatch.setattr(models, "ROOT", tmp_path)
     monkeypatch.setattr(models.shutil, "which", lambda name: "/usr/bin/ollama")
-    monkeypatch.setattr(
-        models.subprocess, "run", lambda command, **kw: calls.append(command)
-    )
+    monkeypatch.setattr(models.subprocess, "run", lambda command, **kw: calls.append(command))
     monkeypatch.setattr(
         models.subprocess,
         "check_output",
@@ -85,9 +77,7 @@ def test_prepare_reuses_models_or_prepares_only_missing_local_components(
         result = [
             {
                 "name": models.WRITER,
-                "digest": "wrong"
-                if scenario == "wrong_writer"
-                else models.MANIFEST_SHA,
+                "digest": "wrong" if scenario == "wrong_writer" else models.MANIFEST_SHA,
             }
         ]
         if scenario != "pull_base":
@@ -107,7 +97,5 @@ def test_prepare_reuses_models_or_prepares_only_missing_local_components(
             models.prepare()
     else:
         models.prepare()
-    assert (["/usr/bin/ollama", "pull", "qwen3:8b"] in calls) == (
-        scenario == "pull_base"
-    )
+    assert (["/usr/bin/ollama", "pull", "qwen3:8b"] in calls) == (scenario == "pull_base")
     assert (["/usr/bin/ollama", "serve"] in calls) == (scenario == "start_daemon")

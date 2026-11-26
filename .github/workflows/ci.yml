@@ -70,8 +70,11 @@ jobs:
           --cov-report=html:coverage-html --junitxml=test-results.xml
       - name: Serving and training parity (model-training source, needs pandas)
         run: uv run --with pandas pytest -q tests/test_reconcile_model.py
-      - name: Repository policy tests
-        run: uv run pytest -q ../../scripts/tests
+      - name: Repository policy and release tooling checks
+        run: |
+          uv run ruff check ../../scripts ../../src/deployment/kubernetes
+          uv run ruff format --check ../../scripts ../../src/deployment/kubernetes
+          uv run pytest -q ../../scripts/tests
       - name: Coverage summary
         if: always()
         run: |
@@ -119,7 +122,7 @@ jobs:
         run: |
           uv run ruff check .
           uv run ruff format --check .
-      - name: Tests with coverage (reported, no threshold)
+      - name: Tests with coverage (70% minimum)
         run: >-
           uv run pytest -q --junitxml=test-results.xml
           --cov --cov-report=term-missing --cov-report=xml:coverage.xml
@@ -148,21 +151,29 @@ jobs:
           retention-days: 14
 
   build:
-    name: Container build (API image, Compose definition)
+    name: Container build (${{ matrix.service }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api-service, web-frontend, data-collector, data-processor, data-synthesizer, synthea-generator, model-training, ml-workflow]
     steps:
       - uses: actions/checkout@v5
       - name: Validate the Compose stack from both entry points
+        if: matrix.service == 'api-service'
         run: |
           cp .env.example .env
           docker compose config -q
           (cd src && docker compose config -q)
           docker compose --profile web-demo config -q
+          # Placeholder revision validates configuration only; CI does not download weights.
+          VLLM_MODEL_REVISION=0000000000000000000000000000000000000000 docker compose -f src/deployment/vllm/compose.yml config -q
+          VLLM_MODEL_REVISION=0000000000000000000000000000000000000000 VLLM_BASE_DIR=/tmp/base VLLM_WRITER_DIR=/tmp/adapter docker compose -f src/deployment/vllm/compose.yml -f src/deployment/vllm/compose.lora.yml config -q
           docker compose -f docker-compose.yml -f compose.browser-test.yml --profile test config -q
-      - name: Build the API image as the test profile builds it
-        run: docker build --build-arg INSTALL_SYNTHETIC=true -t healthops-api:ci src/api-service
-      - name: Build the web frontend image
-        run: docker build -t healthops-web:ci src/web-frontend
+      - name: Build service image from the locked dependencies
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: docker build --build-arg INSTALL_SYNTHETIC=true -t "healthops-${SERVICE}:ci" "src/${SERVICE}"
 
   web-frontend:
     name: Web frontend (unit, gateway and browser journey)

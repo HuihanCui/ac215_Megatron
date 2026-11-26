@@ -1,6 +1,7 @@
 """Run one synthetic question through the browser gateway and the real model server."""
 
 import json
+import os
 from datetime import date, timedelta
 from pathlib import Path
 from urllib.request import ProxyHandler, Request, build_opener
@@ -33,9 +34,7 @@ def main():
     if identity.get("data_mode") != "synthetic":
         raise ValueError("Synthetic identity required")
     end = date.fromisoformat(config["end_date"])
-    question = (
-        f"How did my resting heart rate change from {end - timedelta(days=6)} to {end}?"
-    )
+    question = f"How did my resting heart rate change from {end - timedelta(days=6)} to {end}?"
     print(
         "Checking one real-model question through the web gateway (may take up to 150 seconds).",
         flush=True,
@@ -62,15 +61,13 @@ def main():
     if not (
         summary["status"] == "answered"
         and summary["completion_status"] == "complete"
-        and summary["model"] == "qwen3:8b"
-        and summary["writer"] == WRITER
+        and summary["model"] == os.environ.get("WEB_DEMO_MODEL_NAME", "qwen3:8b")
+        and summary["writer"] == os.environ.get("WEB_DEMO_WRITER_MODEL_NAME", WRITER)
         and summary["narrative_status"] == "generated"
         and summary["cards"] >= 1
     ):
         raise ValueError("Real model smoke did not meet the expected contract")
-    print(
-        "Real-model smoke passed. Open http://localhost:3000 and select Connect local demo."
-    )
+    print("Real-model smoke passed. Open http://localhost:3000 and select Connect local demo.")
 
 
 if __name__ == "__main__":
@@ -78,6 +75,7 @@ if __name__ == "__main__":
         main()
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         print(
-            f"Demo smoke failed ({type(exc).__name__}). Inspect local model readiness and .local/web-demo/smoke.json; the demo remains running."
+            f"Demo smoke failed ({type(exc).__name__}). Inspect local model readiness "
+            "and .local/web-demo/smoke.json; the demo remains running."
         )
         raise SystemExit(1) from None

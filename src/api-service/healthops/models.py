@@ -31,6 +31,17 @@ class ApiToken(Base):
     revoked: Mapped[bool] = mapped_column(server_default=sa.false())
 
 
+class AssistantRateWindow(Base):
+    __tablename__ = "assistant_rate_windows"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    admitted_at: Mapped[list[datetime]] = mapped_column(
+        sa.ARRAY(sa.DateTime(timezone=True)), nullable=False
+    )
+
+
 class Observation(Base):
     __tablename__ = "health_observations"
     __table_args__ = (

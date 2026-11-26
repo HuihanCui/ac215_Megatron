@@ -94,3 +94,16 @@ def test_windows_must_be_integers_before_anything_is_submitted(tmp_path, monkeyp
     monkeypatch.setattr(aiplatform, "init", lambda **kwargs: pytest.fail("must not init"))
     with pytest.raises(SystemExit, match="--windows expects integers"):
         submit.main(["--image", "img", "--windows", "14,x", "--out", str(tmp_path / "p.json")])
+
+
+@pytest.mark.parametrize("dirty", [False, True])
+def test_full_commit_provenance_keeps_dirty_work_unpromotable(monkeypatch, dirty):
+    from types import SimpleNamespace
+
+    def run(command, **kwargs):
+        return SimpleNamespace(
+            stdout=("c" * 40 if command[1] == "rev-parse" else " M pipeline.py" if dirty else "")
+        )
+
+    monkeypatch.setattr(submit.subprocess, "run", run)
+    assert submit.git_commit() == "c" * 40 + ("-dirty" if dirty else "")

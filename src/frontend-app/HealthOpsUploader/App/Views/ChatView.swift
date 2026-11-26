@@ -180,8 +180,23 @@ struct AnswerView: View {
                             ForEach(Array(timing.spans.enumerated()), id: \.offset) { _, span in
                                 Text("\(span.stage): \(span.durationMS / 1000, specifier: "%.3f") s · \(span.outcome)")
                                 if let model = span.model { Text(model) }
-                                if let load = span.loadMS, let prompt = span.promptEvalMS, let generation = span.generationMS {
-                                    Text("Included model time — load \(load / 1000, specifier: "%.3f") s, prompt \(prompt / 1000, specifier: "%.3f") s, generation \(generation / 1000, specifier: "%.3f") s")
+                                if let value = span.loadMS {
+                                    Text("Model load: \(value / 1000, specifier: "%.3f") s")
+                                }
+                                if let value = span.promptEvalMS {
+                                    Text("Prompt evaluation: \(value / 1000, specifier: "%.3f") s")
+                                }
+                                if let value = span.generationMS {
+                                    Text("Generation: \(value / 1000, specifier: "%.3f") s")
+                                }
+                                if let value = span.queueMS {
+                                    Text("Queue: \(value / 1000, specifier: "%.3f") s")
+                                }
+                                if let value = span.timeToFirstTokenMS {
+                                    Text("Time to first token: \(value / 1000, specifier: "%.3f") s")
+                                }
+                                if let value = span.meanITLMS {
+                                    Text("Mean inter-token latency: \(value / 1000, specifier: "%.3f") s")
                                 }
                             }
                         } else {

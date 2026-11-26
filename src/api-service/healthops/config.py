@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     # Per-user cap on assistant questions (sliding minute). GPU inference is never anonymous
     # and never unlimited: authentication happens before the limiter and the model.
     assistant_rate_limit_per_minute: int = 10
+    assistant_rate_limit_backend: Literal["memory", "postgres"] = "memory"
 
     # Assistant (single-turn question answering). Disabled unless a model endpoint is set.
     # Any OpenAI-compatible chat endpoint; local Ollama now, vLLM later. Switching servers
@@ -41,6 +42,8 @@ class Settings(BaseSettings):
     assistant_narrative_enabled: bool = False
     # Optional Writer-only model on the same private backend. Routing/tool calls keep
     # assistant_model_name; unset preserves the original single-model behavior.
+    assistant_writer_model_base_url: str | None = None
+    assistant_writer_model_backend: str | None = None
     assistant_writer_model_name: str | None = Field(default=None, min_length=1)
     assistant_narrative_timeout_seconds: float = Field(default=30.0, gt=0, le=60)
     # Evaluation only: lets a request pin "today" so relative dates are reproducible.

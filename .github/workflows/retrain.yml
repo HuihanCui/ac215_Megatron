@@ -1,0 +1,284 @@
+# Separate approval/configuration from the application-only two-hour cloud validation budget.
+name: Retrain and promote reconciliation
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ms5-reconciliation-training
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    if: >-
+      vars.MS5_ML_ENABLED == 'true' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      retrain: ${{ steps.decision.outputs.retrain }}
+      data_version: ${{ steps.decision.outputs.data_version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const fs = require('fs');
+            const run = context.payload.workflow_run;
+            const identity = {owner: context.repo.owner, repo: context.repo.repo};
+            const branch = await github.rest.repos.getBranch({...identity, branch: 'main'});
+            let summary = {files: [], stale: branch.data.commit.sha !== run.head_sha};
+            if (!summary.stale) {
+              const history = await github.rest.actions.listWorkflowRuns({
+                ...identity, workflow_id: run.workflow_id, branch: 'main',
+                event: 'push', status: 'success', per_page: 100
+              });
+              const previous = history.data.workflow_runs.find(r => r.run_number < run.run_number);
+              if (!previous) summary.initial = true;
+              else {
+                const diff = await github.rest.repos.compareCommitsWithBasehead({
+                  ...identity, basehead: `${previous.head_sha}...${run.head_sha}`
+                });
+                summary.files = (diff.data.files || []).map(f => f.filename);
+                summary.incomplete_diff = summary.files.length >= 300;
+                summary.stale = ['behind', 'diverged'].includes(diff.data.status);
+              }
+            }
+            fs.mkdirSync('.local/retrain', {recursive: true});
+            fs.writeFileSync('.local/retrain/changes.json', JSON.stringify(summary));
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: '3.12'
+      - name: Select registered synthetic data and relevant model changes
+        id: decision
+        run: >-
+          uv run --locked --directory src/ml-workflow python -m pipeline.trigger
+          --changes "$GITHUB_WORKSPACE/.local/retrain/changes.json"
+          --repository "$GITHUB_WORKSPACE" --github-output "$GITHUB_OUTPUT"
+
+  train:
+    needs: changes
+    if: needs.changes.outputs.retrain == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    environment: ms5-training
+    outputs:
+      champion_sha: ${{ steps.champion.outputs.sha256 }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: google-github-actions/auth@v3
+        id: build-auth
+        with:
+          project_id: ${{ vars.MS5_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.MS5_ML_WIF_PROVIDER }}
+          service_account: ${{ vars.MS5_BUILD_SERVICE_ACCOUNT }}
+          token_format: access_token
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ vars.MS5_REGISTRY_HOST }}
+          username: oauth2accesstoken
+          password: ${{ steps.build-auth.outputs.access_token }}
+      - uses: docker/setup-buildx-action@v4
+      - name: Publish the tested GPU training code as an immutable image
+        uses: docker/build-push-action@v7
+        id: training-image
+        with:
+          context: src/model-training
+          push: true
+          tags: ${{ vars.MS5_IMAGE_PREFIX }}/model-training:${{ github.event.workflow_run.head_sha }}-cu132
+          build-args: TORCH_VARIANT=cu132
+          provenance: true
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.MS5_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.MS5_ML_WIF_PROVIDER }}
+          service_account: ${{ vars.MS5_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/get-gke-credentials@v3
+        with:
+          project_id: ${{ vars.MS5_PROJECT_ID }}
+          cluster_name: ${{ vars.MS5_CLUSTER_NAME }}
+          location: ${{ vars.MS5_CLUSTER_LOCATION }}
+      - name: Snapshot the active champion for validation and compare-before-deploy
+        id: champion
+        env:
+          CLUSTER_CONTEXT: gke_${{ vars.MS5_PROJECT_ID }}_${{ vars.MS5_CLUSTER_LOCATION }}_${{ vars.MS5_CLUSTER_NAME }}
+          CLUSTER_UID: ${{ vars.MS5_CLUSTER_UID }}
+        run: |
+          python3 src/deployment/kubernetes/champion_snapshot.py \
+            --kubeconfig "$KUBECONFIG" --context "$CLUSTER_CONTEXT" \
+            --expected-cluster-uid "$CLUSTER_UID" \
+            --output .local/retrain/champion.json --github-output "$GITHUB_OUTPUT"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.MS5_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.MS5_ML_WIF_PROVIDER }}
+          service_account: ${{ vars.MS5_ML_SUBMIT_SERVICE_ACCOUNT }}
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: '3.12'
+      - name: Run preprocessing, training, comparison and the validation gate
+        env:
+          PROJECT: ${{ vars.MS5_PROJECT_ID }}
+          REGION: ${{ vars.MS5_ML_REGION }}
+          BUCKET: ${{ vars.MS5_ML_BUCKET }}
+          SERVICE_ACCOUNT: ${{ vars.MS5_ML_WORKER_SERVICE_ACCOUNT }}
+          DATA_VERSION: ${{ needs.changes.outputs.data_version }}
+          IMAGE: ${{ vars.MS5_IMAGE_PREFIX }}/model-training@${{ steps.training-image.outputs.digest }}
+          ML_RUN_ID: ms5-${{ github.run_id }}-${{ github.run_attempt }}
+          CHAMPION_BUNDLE: ${{ steps.champion.outputs.gcs_path }}
+        run: |
+          uv run --locked --directory src/ml-workflow healthops-pipeline \
+            --image "$IMAGE" --project "$PROJECT" --region "$REGION" --bucket "$BUCKET" \
+            --service-account "$SERVICE_ACCOUNT" --data-version "$DATA_VERSION" \
+            --run-id "$ML_RUN_ID" --windows 14,30 --parallelism 1 \
+            --tracking disabled --job-timeout-seconds 3600 --wait \
+            --champion-bundle "$CHAMPION_BUNDLE" \
+            --out "$GITHUB_WORKSPACE/.local/retrain/pipeline.json"
+
+  promote:
+    needs: [changes, train]
+    if: vars.MS5_ML_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ms5
+    concurrency:
+      group: ms5-synthetic-release
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Refuse an obsolete training revision
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const branch = await github.rest.repos.getBranch({
+              owner: context.repo.owner, repo: context.repo.repo, branch: 'main'
+            });
+            if (branch.data.commit.sha !== context.payload.workflow_run.head_sha) {
+              core.setFailed('Main advanced during training; this candidate cannot deploy.');
+            }
+      - uses: google-github-actions/auth@v3
+        id: artifact-auth
+        with:
+          project_id: ${{ vars.MS5_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.MS5_ML_WIF_PROVIDER }}
+          service_account: ${{ vars.MS5_BUILD_SERVICE_ACCOUNT }}
+          token_format: access_token
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Fetch and verify exactly the accepted bundle
+        env:
+          BUCKET: ${{ vars.MS5_ML_BUCKET }}
+          ML_RUN_ID: ms5-${{ github.run_id }}-${{ github.run_attempt }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          DATA_VERSION: ${{ needs.changes.outputs.data_version }}
+        run: |
+          mkdir -p .local/retrain/candidate
+          for file in evaluation.json serving.json meta.json transformer.pt; do
+            gcloud storage cp "gs://${BUCKET}/pipelines/runs/${ML_RUN_ID}/promotion/${file}" \
+              ".local/retrain/candidate/${file}"
+          done
+          python3 src/ml-workflow/pipeline/artifacts.py \
+            --input .local/retrain/candidate --output src/api-service/models/reconcile \
+            --policy src/model-training/training/promotion-policy-v1.json \
+            --expected-commit "$RELEASE_SHA" --expected-data-version "$DATA_VERSION"
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ vars.MS5_REGISTRY_HOST }}
+          username: oauth2accesstoken
+          password: ${{ steps.artifact-auth.outputs.access_token }}
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the candidate API and verify its serving architecture
+        uses: docker/build-push-action@v7
+        id: api
+        with:
+          context: src/api-service
+          push: true
+          tags: ${{ vars.MS5_IMAGE_PREFIX }}/api:${{ github.event.workflow_run.head_sha }}-ml-${{ github.run_id }}-${{ github.run_attempt }}
+          build-args: |
+            INSTALL_RECONCILE=true
+            RECONCILE_MODEL_DIR=/app/models/reconcile
+          provenance: true
+      - name: Build the matching browser gateway
+        uses: docker/build-push-action@v7
+        id: web
+        with:
+          context: src/web-frontend
+          push: true
+          tags: ${{ vars.MS5_IMAGE_PREFIX }}/web:${{ github.event.workflow_run.head_sha }}-ml-${{ github.run_id }}-${{ github.run_attempt }}
+          provenance: true
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.MS5_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.MS5_ML_WIF_PROVIDER }}
+          service_account: ${{ vars.MS5_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/get-gke-credentials@v3
+        with:
+          project_id: ${{ vars.MS5_PROJECT_ID }}
+          cluster_name: ${{ vars.MS5_CLUSTER_NAME }}
+          location: ${{ vars.MS5_CLUSTER_LOCATION }}
+      - name: Recheck main immediately before mutation
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const branch = await github.rest.repos.getBranch({
+              owner: context.repo.owner, repo: context.repo.repo, branch: 'main'
+            });
+            if (branch.data.commit.sha !== context.payload.workflow_run.head_sha) {
+              core.setFailed('Main advanced during the build; this release is superseded.');
+            }
+      - name: Promote only if the champion still matches and both models serve correctly
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          DATA_VERSION: ${{ needs.changes.outputs.data_version }}
+          ML_RUN_ID: ms5-${{ github.run_id }}-${{ github.run_attempt }}
+          BUCKET: ${{ vars.MS5_ML_BUCKET }}
+          EXPECTED_CHAMPION: ${{ needs.train.outputs.champion_sha }}
+          API_IMAGE: ${{ vars.MS5_IMAGE_PREFIX }}/api@${{ steps.api.outputs.digest }}
+          WEB_IMAGE: ${{ vars.MS5_IMAGE_PREFIX }}/web@${{ steps.web.outputs.digest }}
+          CLUSTER_CONTEXT: gke_${{ vars.MS5_PROJECT_ID }}_${{ vars.MS5_CLUSTER_LOCATION }}_${{ vars.MS5_CLUSTER_NAME }}
+          CLUSTER_UID: ${{ vars.MS5_CLUSTER_UID }}
+          SHOWCASE_URL: ${{ vars.MS5_PUBLIC_ORIGIN }}
+          WRITER_MODEL: ${{ vars.MS5_WRITER_MODEL }}
+        run: |
+          python3 src/deployment/kubernetes/release.py \
+            --kubeconfig "$KUBECONFIG" --context "$CLUSTER_CONTEXT" \
+            --expected-cluster-uid "$CLUSTER_UID" --revision "$ML_RUN_ID" \
+            --api-image "$API_IMAGE" --web-image "$WEB_IMAGE" \
+            --verify-url "$SHOWCASE_URL" --writer-model "$WRITER_MODEL" \
+            --candidate-bundle .local/retrain/candidate --candidate-commit "$RELEASE_SHA" \
+            --candidate-data-version "$DATA_VERSION" \
+            --candidate-uri "gs://${BUCKET}/pipelines/runs/${ML_RUN_ID}/promotion" \
+            --expected-champion "$EXPECTED_CHAMPION" --report .local/retrain/release.json
+      - name: Retain sanitized release outcome
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ms5-model-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .local/retrain/release.json
+          if-no-files-found: ignore
+          retention-days: 14

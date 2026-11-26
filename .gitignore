@@ -29,3 +29,7 @@ src/frontend-app/**/*.xcworkspace/xcshareddata/swiftpm/
 
 # Model build staging: checksum-pinned weights are fetched from GCS, never committed.
 /src/api-service/models/
+
+# Ephemeral Google GitHub Actions credentials, never release artifacts.
+gha-creds-*.json
+gha-kubeconfig-*

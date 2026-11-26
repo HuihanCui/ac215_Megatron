@@ -9,7 +9,7 @@ the original service counts and percentages below are from CI run `45061958046` 
 
 | Tool | Used for |
 |---|---|
-| pytest 8, pytest-cov 7 (coverage.py) | All Python tests and coverage; `fail_under = 50` on the API service |
+| pytest 8, pytest-cov 7 (coverage.py) | All Python tests and coverage; `fail_under = 70` on API and backend services |
 | FastAPI `TestClient` | HTTP tests against the real app in-process |
 | PostgreSQL 17 + pgvector (`pgvector/pgvector:pg17`) | Integration and system tests: Compose `test-db` locally, a service container in CI |
 | `ScriptedChatModel` (`healthops/assistant/model.py`) | A stand-in for the LLM with scripted turns; the router, tools, verification and cards run unchanged |
@@ -53,7 +53,7 @@ Prerequisites: `uv`; Docker for the database suites. Run `uv` inside the service
 ```bash
 # API service, unit tests only (database tests skip without a test database):
 cd src/api-service
-uv run pytest -q tests --cov                 # coverage table in the terminal, threshold 50 %
+uv run pytest -q tests --cov                 # coverage table in the terminal, threshold 70 %
 uv run pytest -q tests --cov --cov-report=html:.local/coverage/html   # then open .local/coverage/html/index.html
 uv run ruff check . && uv run ruff format --check .
 
@@ -91,7 +91,7 @@ done
 - **CI**: GitHub → Actions → workflow "CI" → a run. The run's Summary page shows one coverage
   table per service (file, statements, missed, coverage, missing lines); model-training shows
   the combined table and then `training/` and `writer_dpo/` separately. Each job's log ends
-  with the pytest line (`N passed, M skipped`) and, for the API, "Required test coverage of 50.0%
+  with the pytest line (`N passed, M skipped`) and, for the API, "Required test coverage of 70.0%
   reached". The Artifacts section holds `<service>-coverage` with `coverage.xml`, the HTML report
   (`coverage-html/index.html`) and `test-results.xml` (JUnit, one entry per test).
 - **Locally**: the terminal table from `--cov`, or the HTML report written by
@@ -103,8 +103,8 @@ done
 | Job | Steps |
 |---|---|
 | Repository content policy | `scripts/check_public_content.py --tracked` |
-| API service | pgvector/pg17 service container; `uv sync` with the `synthetic` and `reconcile` extras (CPU torch); ruff check and format; the full suite with coverage (threshold 50 %), XML + HTML + JUnit reports; the parity test with pandas; `scripts/tests`; coverage table to the job summary; artifacts |
-| One job per service (model-training, data-processor, data-synthesizer, ml-workflow, data-collector, synthea-generator) | `uv sync`; ruff check and format; pytest with coverage (reported, no threshold); summary and artifacts |
+| API service | pgvector/pg17 service container; `uv sync` with the `synthetic` and `reconcile` extras (CPU torch); ruff check and format; the full suite with coverage (threshold 70 %), XML + HTML + JUnit reports; the parity test with pandas; `scripts/tests`; coverage table to the job summary; artifacts |
+| One job per service (model-training, data-processor, data-synthesizer, ml-workflow, data-collector, synthea-generator) | `uv sync`; ruff check and format; pytest with coverage (70 % minimum); summary and artifacts |
 | Container build | `docker compose config` from the repository root and from `src/`; `docker build` of the API image as the test profile builds it |
 
 No job contacts Google Cloud; the W&B tracker is disabled in tests, Vertex and Secret Manager
@@ -257,3 +257,31 @@ change. Cloud and physical-device validation were not performed.
 Docker ignore rules now exclude nested `.local`, credentials, environments and coverage artifacts.
 The original workspace contained an accidental nested local evaluation directory; its contents
 were neither inspected nor used as fixtures.
+
+## Milestone 5 coverage gate
+
+All API/backend service configurations now enforce 70% line coverage, including both
+`training/` and `writer_dpo/`; no module is excluded to reach the threshold. Historical
+Milestone 4 counts above are retained as dated evidence. Current passing results and uncovered
+functions are recorded in the [Milestone 5 coverage inventory](evidence/ms5-coverage-20261126.md).
+
+On macOS, the training suite can abort when PyTorch and LightGBM load separate OpenMP
+runtimes. Use the Linux test environment; do not suppress the duplicate-runtime error.
+Tests that compare mirrored API/training source files need the repository layout preserved
+inside the container (`/workspace/src/model-training` and `/workspace/src/api-service`).
+
+
+### MS5 Compose test layout
+
+The test image uses `APP_DIR=/workspace/src/api-service` while normal API images retain `/app`.
+This preserves repository-relative paths used by frozen synthetic holdout manifests and
+training/serving byte-parity tests. Compose mounts only the required public training source,
+versioned data manifests, iOS source and knowledge corpus read-only. It does not mount `.env`,
+local datasets, model weights or the private learning directory. Both synthetic and reconciliation
+extras are installed in this test image.
+
+Observed after the layout fix: 850 passed and six skipped in the Linux Compose suite. Skips
+cover three Node-dependent debug-page tests, two macOS Swift regeneration tests and the optional
+pandas training-parity test. Host/API and dedicated CI commands exercise those other paths;
+the native Swift package separately passed 74 tests. Earlier Docker disk exhaustion and the
+initial ten missing-layout failures are recorded as failures, not hidden by test exclusions.

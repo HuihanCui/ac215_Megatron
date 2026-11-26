@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Vertex AI Pipeline for the reconciliation models: prepare -> train (GPU, in parallel) -> compare"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+  "pyyaml>=6,<7",
   "kfp>=2.9,<3",
   "google-cloud-pipeline-components>=2.16,<3",
   "google-cloud-aiplatform>=1.70,<2",
@@ -34,12 +35,13 @@ line-length = 100
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
 
-# Coverage is reported in CI for information; the Milestone 4 threshold applies to the API.
+# Milestone 5 enforces 70% combined coverage, including the writer toolchain.
 # Run: uv run pytest -q --cov --cov-report=term-missing
 [tool.coverage.run]
 source = ["pipeline"]
 
 [tool.coverage.report]
+fail_under = 70
 show_missing = true
 skip_covered = true
 

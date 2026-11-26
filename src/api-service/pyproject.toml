@@ -48,13 +48,13 @@ markers = [
     "system: end-to-end user journey over HTTP on the test database (select with -m system)",
 ]
 
-# Coverage of the application package; the course threshold (Milestone 4) is 50 %.
+# Milestone 5 requires at least 70% line coverage of API and backend code.
 # Run: uv run pytest -q tests --cov=healthops --cov-report=term-missing
 [tool.coverage.run]
 source = ["healthops"]
 
 [tool.coverage.report]
-fail_under = 50
+fail_under = 70
 show_missing = true
 skip_covered = true
 

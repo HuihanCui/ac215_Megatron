@@ -16,8 +16,13 @@ from sqlalchemy.orm import sessionmaker
 from healthops.assistant.contracts import AskRequest, AskResponse
 from healthops.assistant.conversations import ConversationConflict, ConversationStore
 from healthops.assistant.debug_page import DEBUG_PAGE_HTML
-from healthops.assistant.limits import RateLimiter
-from healthops.assistant.model import ChatModel, OllamaChatModel, OpenAICompatibleChatModel
+from healthops.assistant.limits import PostgresRateLimiter, RateLimiter
+from healthops.assistant.model import (
+    ChatModel,
+    OllamaChatModel,
+    OpenAICompatibleChatModel,
+    VLLMChatModel,
+)
 from healthops.assistant.orchestrator import Assistant, AssistantSettings, TodayOverrideNotAllowed
 from healthops.assistant.prompts import PROMPT_VERSION
 from healthops.assistant.routed import RoutedAssistant
@@ -70,7 +75,11 @@ def build_assistant(
     if chat_model is None:
         if not settings.assistant_model_base_url:
             return None
-        adapters = {"ollama": OllamaChatModel, "openai_compatible": OpenAICompatibleChatModel}
+        adapters = {
+            "ollama": OllamaChatModel,
+            "openai_compatible": OpenAICompatibleChatModel,
+            "vllm": VLLMChatModel,
+        }
         adapter = adapters.get(settings.assistant_model_backend)
         if adapter is None:
             raise ValueError(
@@ -89,8 +98,14 @@ def build_assistant(
         if settings.assistant_writer_model_name:
             from healthops.assistant.narrative import PROMPT_VERSION as WRITER_PROMPT_VERSION
 
-            writer_model = adapter(
-                settings.assistant_model_base_url,
+            writer_backend = (
+                settings.assistant_writer_model_backend or settings.assistant_model_backend
+            )
+            writer_adapter = adapters.get(writer_backend)
+            if writer_adapter is None:
+                raise ValueError(f"unknown assistant_writer_model_backend {writer_backend!r}")
+            writer_model = writer_adapter(
+                settings.assistant_writer_model_base_url or settings.assistant_model_base_url,
                 settings.assistant_writer_model_name,
                 prompt_version=WRITER_PROMPT_VERSION,
                 timeout_seconds=settings.assistant_model_timeout_seconds,
@@ -151,7 +166,11 @@ def create_app(
     app.state.assistant = build_assistant(
         settings, app.state.session_factory, chat_model, app.state.reconcile_predictor
     )
-    app.state.assistant_limiter = RateLimiter(settings.assistant_rate_limit_per_minute)
+    app.state.assistant_limiter = (
+        PostgresRateLimiter(settings.assistant_rate_limit_per_minute, app.state.session_factory)
+        if settings.assistant_rate_limit_backend == "postgres"
+        else RateLimiter(settings.assistant_rate_limit_per_minute)
+    )
     app.state.settings = settings
     # Google Health connector: present only when the OAuth client and the token key are set.
     app.state.google_health = None
@@ -396,12 +415,18 @@ def create_app(
 
         with span("authentication"):
             user_id = await asyncio.to_thread(authenticate)
-        limiter: RateLimiter = request.app.state.assistant_limiter
-        if not limiter.allow(user_id):
+        limiter = request.app.state.assistant_limiter
+        # Shared-store operations are blocking I/O; keep them off the async event loop.
+        with span("rate_limit"):
+            allowed = await asyncio.to_thread(limiter.allow, user_id)
+            retry_after = (
+                0 if allowed else await asyncio.to_thread(limiter.retry_after_seconds, user_id)
+            )
+        if not allowed:
             raise HTTPException(
                 429,
                 "Too many questions; wait and retry.",
-                headers={"Retry-After": str(limiter.retry_after_seconds(user_id))},
+                headers={"Retry-After": str(retry_after)},
             )
         try:
             result = await RoutedAssistant(
