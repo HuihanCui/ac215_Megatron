@@ -17,7 +17,7 @@ Training ran in Linux because the local macOS Torch/LightGBM combination conflic
 | model-training | 167 | 79.68% | 640 / 3149 |
 | web-frontend | 45 | 99.31% | 1 / 145 |
 
-Additional checks: 111 repository-policy/release tests, five JavaScript domain tests, and an
+Additional checks: 119 repository-policy/release tests, five JavaScript domain tests, and an
 earlier 14-test Chromium suite. Web coverage above measures gateway unit tests, not browser
 coverage. API tests include database-backed synthetic integration; tests do not use personal
 records. The one-command local real Step 32 check also passed after the latest image rebuild,
@@ -144,3 +144,9 @@ concurrent capacity, GPU training, clinical accuracy or a successful deployed re
 | Module | Missing lines | Functions with uncovered lines |
 | --- | ---: | --- |
 | `web/main.py` | 1 | `create_app.read_credential`, `create_app` |
+
+
+Follow-up release commit `5f12a00` passed all 17 jobs in both
+[push CI 45905462986](https://github.com/HuihanCui/ac215_Megatron/actions/runs/45905462986) and
+[PR CI 45905469370](https://github.com/HuihanCui/ac215_Megatron/actions/runs/45905469370).
+These branch checks do not establish a main-branch cloud deployment.

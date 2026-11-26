@@ -91,7 +91,8 @@ Milestone 4 remains the reproducible local baseline; the final submission is `ma
 
 ## 6. Final delivery materials
 
-- [ ] Update the README, architecture, setup, deployment, usage, limits and testing guide.
+- [x] Update the README, architecture, setup, deployment, usage, limits and testing guide.
+  Runtime/automation limitations and the separate iOS entry point are explicit.
 - [x] Maintain an evidence index distinguishing mocks, local execution and cloud execution.
   `docs/evidence/README.md`; pending cloud observations remain explicit.
 - [ ] Prepare a six-minute demo script/storyboard and an MP4 of at least 720p.

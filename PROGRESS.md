@@ -283,3 +283,15 @@ before handoff; no original-tree success is claimed for the timed-out attempt.
 - kind and Compose are available again on 3001 and 3000. Updated local learning notes and
   contribution evidence. Cloud GPU capacity, actual GitHub WIF/CD/Vertex execution, event URL/QR,
   final media publication and personal course forms remain pending.
+
+
+## 2026-11-26: follow-up CI and delivery refresh
+
+- Follow-up release changes were committed as 5f12a00. Push run 45905462986 and PR run
+  45905469370 each passed all 17 jobs. Cloud CD/ML enable flags remain unset.
+- README now describes the clean accepted local model, current test evidence, physical-device
+  API configuration and the distinction between generated and fully verified explanations.
+- Refreshed the six-minute video draft with accepted-model and green branch-CI evidence.
+  Full decode, scene narration lengths and sampled visual inspection passed; MP4 SHA is
+  4d817c0a0b5227c2f235308535db1a448a72f402f8459f9139271fc259099be8.
+  The draft remains unpublished and explicitly labels missing cloud automation/event hosting.

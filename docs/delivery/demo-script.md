@@ -47,6 +47,13 @@ frames were inspected, and narration durations fit all scenes. A complete human 
 final main CI/CD footage, accepted cloud model delivery, event URL/QR and publication are still
 pending. This draft does not complete those requirements.
 
-Draft SHA-256: `395a70a7f6741b2b5b4c850b9153e9827a7e01193ac8331ad8d635fedf72af91`.
+Draft SHA-256: `4d817c0a0b5227c2f235308535db1a448a72f402f8459f9139271fc259099be8`.
 Video bytes and private capture logs remain in ignored local storage, not Git. No final public
 video link exists yet.
+
+
+The updated draft includes green branch CI and the clean-source accepted local model release,
+code-only retention and recovery. The 119 repository tests and model acceptance are separate
+from still-pending cloud automation. A first revision exceeded one narration segment; the text
+was shortened and re-exported. All final narration fits, full decoding passed again, and the
+updated contact sheet and full-resolution model-results frame were inspected.
