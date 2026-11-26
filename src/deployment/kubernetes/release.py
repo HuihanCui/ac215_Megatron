@@ -12,9 +12,11 @@ import subprocess
 import time
 from datetime import date, timedelta
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from deploy_local import Cluster as LocalCluster
 from model_release import (
     MODEL_SHA,
     MODEL_VERSION,
@@ -120,7 +122,17 @@ def verify_question(origin, writer_model, *, local=False, reconciliation=None):
             return json.load(response)
 
     config = call("/demo-config")
-    token = call("/demo-session", {}, {"X-HealthOps-Demo": "connect"})["token"]
+    # A ready replacement API can briefly race a gateway's old pooled connection.
+    # Retry only this read-only identity handshake, never a model request or an auth denial.
+    for attempt in range(4):
+        try:
+            token = call("/demo-session", {}, {"X-HealthOps-Demo": "connect"})["token"]
+            break
+        except HTTPError as exc:
+            exc.close()
+            if exc.code != 503 or attempt == 3:
+                raise
+            time.sleep(attempt + 1)
     headers = {"Authorization": f"Bearer {token}"}
     identity = call("/api/v1/me", headers=headers)
     if identity.get("data_mode") != "synthetic":
@@ -171,6 +183,21 @@ def verify_question(origin, writer_model, *, local=False, reconciliation=None):
         "cards": len(answer["cards"]),
         "writer_model": writer_model,
     }
+
+
+def verify_application(
+    cluster, origin, writer_model, *, local=False, forward=False, reconciliation=None
+):
+    """Open a fresh kind tunnel after rollout; existing port-forwards are tied to old Pods."""
+    if forward:
+        if not local:
+            raise ValueError("Ephemeral verification tunnels are restricted to local releases")
+        tunnel = LocalCluster(cluster.command[0], cluster.command[2], cluster.command[4])
+        with tunnel.forward("web-frontend", 3000) as port:
+            return verify_question(
+                f"http://127.0.0.1:{port}", writer_model, local=True, reconciliation=reconciliation
+            )
+    return verify_question(origin, writer_model, local=local, reconciliation=reconciliation)
 
 
 def release(
@@ -303,6 +330,7 @@ def main(argv=None):
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--local", action="store_true")
+    parser.add_argument("--local-forward", action="store_true")
     for name in (
         "candidate-bundle",
         "candidate-commit",
@@ -312,6 +340,8 @@ def main(argv=None):
     ):
         parser.add_argument("--" + name)
     args = parser.parse_args(argv)
+    if args.local_forward and not args.local:
+        raise ValueError("Local verification tunnels require --local")
     candidate_fields = (
         args.candidate_bundle,
         args.candidate_commit,
@@ -329,6 +359,7 @@ def main(argv=None):
             commit=args.candidate_commit,
             data_version=args.candidate_data_version,
             uri=args.candidate_uri,
+            local=args.local,
         )
         if args.candidate_bundle
         else None
@@ -350,8 +381,13 @@ def main(argv=None):
             )
             if MODEL_SHA in annotations:
                 expected = {"sha256": annotations[MODEL_SHA], "version": annotations[MODEL_VERSION]}
-        return verify_question(
-            args.verify_url, args.writer_model, local=args.local, reconciliation=expected
+        return verify_application(
+            cluster,
+            args.verify_url,
+            args.writer_model,
+            local=args.local,
+            forward=args.local_forward,
+            reconciliation=expected,
         )
 
     result = release(

@@ -1,9 +1,9 @@
 # Local reconciliation evaluation and release boundaries
 
 Observed on 2026-11-26. Synthetic data only; raw tables, predictions and weights remain ignored.
-This is a local Linux CPU experiment, not a Vertex job or a deployed model.
+These are local Linux CPU experiments and kind deployments, not Vertex or cloud model releases.
 
-## Full-data experiment
+## Initial full-data experiment (rejected)
 
 Registered dataset `synthetic-v0.2`: 5,000 users and 298,986 user-days, split by user into
 3,494 training, 750 validation and 756 test users. The five input files were downloaded from
@@ -74,3 +74,54 @@ real runtime validator. The Pod reached Succeeded, and the validator returned al
 No Deployment, account, database or accepted-model pointer was changed. The fixture's evaluation
 file explicitly says `accepted: false`; this test exercises mounting/loading, not the promotion
 gate or quality acceptance. The terminal Pod was removed after recording its result.
+
+
+## Clean-source full-data experiment (accepted)
+
+A new run used training source frozen directly from committed
+`4f77d1f9f63b532122b4ebeb702f38f9cbb266f8`. It repeated the complete registered dataset, split,
+seed and unchanged 14-day configuration above. Fitting took 624.1 seconds and prediction
+5.1 seconds; early stopping again selected 22 epochs. The gate returned `accepted: true`,
+selected `w14` and no rejection reasons. All four serving-bundle files were produced.
+The earlier rejected run was preserved without editing its provenance.
+
+Validation measurements and weight SHA were identical to the earlier run in this fixed CPU
+configuration; this observation does not establish reproducibility on different hardware.
+The accepted model version is `reconciliation-promotion-v1-aa0ade6eaac5c5c8`; metadata SHA is
+`cfda1d3df118e8d545a2f61f13cf1a24c5481b5ae406f82c15595ab1a18b79df`.
+A separate incumbent re-evaluation loaded the accepted bundle and recomputed its full validation
+predictions without fitting. Its gate also accepted the candidate. This reused the same dataset;
+it does not establish successful retraining on newly arrived data.
+
+## Real accepted-model release and recovery
+
+The local artifact consumer verified the accepted bundle, and the API image build loaded it
+through the actual serving validator. kind used real containerd manifest digests:
+
+- Accepted API: `docker.io/library/healthops-ms5-api@sha256:6e4f6c6cafb25c57423d62f411809fbb02a940181ed0ec754c4a017c933f7dc0`.
+- Subsequent code-only API: `docker.io/library/healthops-ms5-api@sha256:032309bca056ecd393531d37d419cb8a255b458e90d551956fe686843bb5e5d6`.
+- Web: `docker.io/library/healthops-ms5-web@sha256:f6dde4832d7cb0163dd3d1deddc7fc72434ab9621f1147c5499c39712e629352`.
+
+| Observed operation | Result |
+| --- | --- |
+| Accepted candidate rollout | Served expected weight SHA/version and non-null reconciliation q50; complete Step 32 Writer answer, two cards, 48.096 s question time |
+| Code-only update without baked-in model | Retained the accepted init image and model; same verification, 46.941 s |
+| Deliberately nonexistent Web image | Release failed; both prior images restored; schema not downgraded |
+| Post-rollback question | Expected reconciliation SHA retained; complete Step 32 answer, two cards, 46.853 s |
+
+These are three single requests, not a latency benchmark. Raw reports remain ignored under
+`.local/model-release-real`. The bundle URI is an explicit local file URI; no GCS upload or
+Vertex execution is implied. The reconciliation Transformer is separate from the fixed Step 32
+Qwen Writer used to generate the natural-language answer.
+
+The first rollout attempt correctly rolled back after its old port-forward died with the
+replaced Web Pod. Local verification now opens a fresh ephemeral tunnel after rollout and
+closes it even on failure. The first post-rollback identity handshake returned 503; a later
+attempt passed without changing data or credentials. A stale upstream connection during Pod
+replacement is a possible cause, not a proven trace. Verification now retries only that
+read-only handshake on 503, at most four attempts with 1/2/3-second backoffs. Persistent 503,
+auth denials and model errors still fail; inference requests are never automatically repeated.
+
+Repository regression tests now cover exact local URI binding, tunnel cleanup, bounded session
+retry, wrong model identity, stale champions and concurrent-operator rollback conflicts.
+Cloud trigger-to-training-to-release acceptance remains pending.

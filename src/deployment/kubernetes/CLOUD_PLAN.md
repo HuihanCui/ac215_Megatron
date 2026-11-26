@@ -1,5 +1,9 @@
 # Proposed isolated GCP validation session
 
+Status: the approved November 26 session is complete and its temporary compute/network
+resources were verified deleted. The declined cross-region alternative below is historical
+and must not be executed. This document is not authorization for another paid session.
+
 **Status: approved validation executed and temporary compute/network resources removed on 2026-11-26.**
 See [observed results](../../../docs/evidence/kubernetes-gcp-20261126.md). L4 capacity was
 unavailable; the user declined a region change. Registry images and course identities remain. This plan is a two-hour validation session,

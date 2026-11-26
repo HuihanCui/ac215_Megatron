@@ -235,3 +235,24 @@ def test_code_release_cannot_silently_drop_reconciliation_verification():
     assert not result["released"]
     assert cluster.images["demo-api"] == IMAGE
     assert cluster.templates["demo-api"]["spec"]["initContainers"][0]["image"] == IMAGE
+
+
+def test_model_rollback_does_not_overwrite_a_concurrent_operator_template_change():
+    cluster = ModelCluster()
+
+    def changed_during_verification():
+        cluster.templates["demo-api"]["metadata"]["annotations"]["operator-change"] = "preserve"
+        raise RuntimeError("Verification failed after an independent operator change")
+
+    result = execute(
+        cluster,
+        changed_during_verification,
+        api_image=IMAGE,
+        candidate=MODEL,
+        expected_champion="none",
+    )
+    assert not result["released"]
+    assert result["rollback"]["failed"] == ["demo-api"]
+    assert result["rollback"]["restored"] == ["web-frontend"]
+    assert cluster.templates["demo-api"]["metadata"]["annotations"]["operator-change"] == "preserve"
+    assert cluster.images["web-frontend"] == "web:old"

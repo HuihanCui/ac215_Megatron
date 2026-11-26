@@ -17,4 +17,4 @@ and submission confirmations are still pending. Do not replace those observation
 
 - [Isolated GKE validation](kubernetes-gcp-20261126.md): real HTTPS, synthetic browser, network policy, replica scaling and failed-release rollback; cloud Writer QA blocked by L4 stockout.
 
-- [Local reconciliation evaluation](reconciliation-local-20261126.md): full synthetic training, numerical gate results, dirty-provenance rejection and release-test boundaries.
+- [Local reconciliation evaluation](reconciliation-local-20261126.md): full synthetic training, dirty-source rejection, clean-source acceptance and real local model release/retention/rollback.

@@ -17,9 +17,24 @@ MOUNT = "/models/reconcile"
 INIT = "install-reconciliation"
 
 
-def verified_candidate(folder, *, commit, data_version, uri):
-    """Repeat the producer's policy/provenance/hash checks at the deployment boundary."""
+def bundle_uri(uri, *, local=False, folder=None):
+    """Cloud releases require immutable GCS paths; kind may reference its local verified bundle."""
     parsed = urlsplit(uri)
+    if local and parsed.scheme == "file":
+        from urllib.parse import unquote
+
+        path = Path(unquote(parsed.path))
+        if (
+            parsed.netloc
+            or parsed.query
+            or parsed.fragment
+            or not path.is_absolute()
+            or ".local" not in path.parts
+            or path.resolve().as_uri() != uri
+            or (folder is not None and path.resolve() != Path(folder).resolve())
+        ):
+            raise ValueError("Local bundle URI must identify the verified ignored directory")
+        return {"uri": uri, "gcs_path": ""}
     if (
         parsed.scheme != "gs"
         or not re.fullmatch(r"[a-z0-9][a-z0-9._-]+", parsed.netloc)
@@ -28,6 +43,12 @@ def verified_candidate(folder, *, commit, data_version, uri):
         or parsed.fragment
     ):
         raise ValueError("Expected an immutable MS5 candidate bundle URI")
+    return {"uri": uri.rstrip("/"), "gcs_path": "/gcs/" + parsed.netloc + parsed.path.rstrip("/")}
+
+
+def verified_candidate(folder, *, commit, data_version, uri, local=False):
+    """Repeat the producer's policy/provenance/hash checks at the deployment boundary."""
+    location = bundle_uri(uri, local=local, folder=folder)
     spec = importlib.util.spec_from_file_location(
         "healthops_release_artifacts", ROOT / "src/ml-workflow/pipeline/artifacts.py"
     )
@@ -43,7 +64,7 @@ def verified_candidate(folder, *, commit, data_version, uri):
         "version": manifest["model_version"],
         "sha256": manifest["sha256"]["transformer.pt"],
         "data_version": manifest["data_version"],
-        "uri": uri.rstrip("/"),
+        "uri": location["uri"],
     }
 
 

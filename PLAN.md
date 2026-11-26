@@ -31,9 +31,11 @@ Milestone 4 remains the reproducible local baseline; the final submission is `ma
 - [x] Inventory all containers, current test coverage, deployment and ML workflow gaps.
   Current coverage/function gaps are in `docs/evidence/ms5-coverage-20261126.md`.
 - [x] Enforce at least 70% line coverage for API and backend code; document uncovered modules.
-  Evidence: `docs/evidence/ms5-coverage-20261126.md` (local suites; remote CI pending).
-- [ ] Keep unit tests for every application container and exposed-HTTP integration tests on PRs.
-- [ ] Validate all build, lint, policy, contract and synthetic browser journeys locally and in CI.
+  Evidence: `docs/evidence/ms5-coverage-20261126.md`; CI run 45902977466 passed the gates.
+- [x] Keep unit tests for every application container and exposed-HTTP integration tests on PRs.
+  CI defines push/PR jobs for all services, API HTTP integration and the real browser journey.
+- [x] Validate all build, lint, policy, contract and synthetic browser journeys locally and in CI.
+  Commit 4f77d1f: GitHub CI run 45902977466, all 17 jobs passed. Later changes require new CI.
 - [x] Preserve a one-command local demo with real-model and authenticated synthetic data checks.
   Latest `make web-demo` completed with Step 32 generated answer, two cards and 47.983 s API time.
 
@@ -71,17 +73,19 @@ Milestone 4 remains the reproducible local baseline; the final submission is `ma
 ## 5. Automated ML workflow and promotion
 
 - [x] Reuse the existing preprocessing, training and evaluation pipeline; inspect real outputs.
-  Full 5,000-user local CPU run passed numerical criteria but failed clean-source provenance;
+  Clean committed-source 5,000-user CPU run passed the unchanged gate and local kind release;
   see `docs/evidence/reconciliation-local-20261126.md`.
 - [x] Define versioned validation thresholds and machine-readable candidate evaluation.
   `training/promotion-policy-v1.json`, `promotion.py` and `PROMOTION.md`.
 - [x] Reject missing, non-finite, failed or regressing candidates before model promotion.
   Controlled acceptance/rejection tests and real tiny smoke-model rejection pass;
-  full non-smoke numerical checks passed, but source-provenance rejection prevented promotion.
+  dirty-source rejection and a subsequent clean-source acceptance were both observed.
 - [ ] Connect new synthetic data/code changes to retraining with reproducible provenance.
   Trigger, champion snapshot/re-evaluation and guarded release are implemented and tested
-  locally; workflow remains disabled pending clean revision, approval and remote evidence.
-- [ ] Promote only accepted artifacts and deploy them through the controlled serving path.
+  locally; workflow remains disabled pending new cloud approval and remote evidence.
+- [x] Promote only accepted artifacts and deploy them through the controlled serving path.
+  Real accepted model, code-only retention and failed-image rollback verified in local kind;
+  cloud automation remains a separate unchecked acceptance item.
 - [ ] Test orchestration and both accept/reject paths locally; run approved cloud validation.
 - [ ] Record one observed end-to-end trigger-to-validation-to-deployment run.
 
@@ -96,7 +100,8 @@ Milestone 4 remains the reproducible local baseline; the final submission is `ma
   Draft and rendered aggregate latency figure are prepared; partial cloud results are included.
   Publication remains pending.
 - [ ] Obtain publication approval and record the final blog/video/public application links.
-- [ ] Prepare contribution evidence for self/peer forms; the user supplies personal assessments.
+- [x] Prepare contribution evidence for self/peer forms; the user supplies personal assessments.
+  `docs/delivery/contribution-evidence.md`; personal forms and submission remain pending.
 - [ ] Verify final `main` commit, CI/CD status and submission checklist before the deadline.
 
 ## Completion rule

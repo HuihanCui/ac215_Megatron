@@ -168,3 +168,99 @@ def test_atomic_template_patch_tests_previous_state_before_replacing(monkeypatch
         {"op": "test", "path": "/spec/template", "value": before},
         {"op": "replace", "path": "/spec/template", "value": after},
     ]
+
+
+def test_local_bundle_uri_is_explicit_and_cannot_enter_cloud_release(tmp_path):
+    folder = tmp_path / ".local" / "accepted-run"
+    folder.mkdir(parents=True)
+    uri = folder.resolve().as_uri()
+    assert model_release.bundle_uri(uri, local=True, folder=folder) == {"uri": uri, "gcs_path": ""}
+    with pytest.raises(ValueError):
+        model_release.bundle_uri(uri, folder=folder)
+    with pytest.raises(ValueError):
+        model_release.bundle_uri(uri, local=True, folder=folder.parent / "different")
+    with pytest.raises(ValueError):
+        model_release.bundle_uri(tmp_path.as_uri(), local=True)
+    cluster = MetadataCluster({model_release.MODEL_SHA: "a" * 64, model_release.MODEL_URI: uri})
+    with pytest.raises(ValueError):
+        snapshot.snapshot(cluster, "approved")
+    assert snapshot.snapshot(cluster, "approved", local=True)["uri"] == uri
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_fresh_local_verification_tunnel_closes_even_when_model_check_fails(monkeypatch, failure):
+    from contextlib import contextmanager
+
+    events = []
+
+    class Tunnel:
+        def __init__(self, executable, config, context):
+            assert (executable, config, context) == ("kubectl", "fixture", "kind-healthops-ms5")
+
+        @contextmanager
+        def forward(self, service, port):
+            assert (service, port) == ("web-frontend", 3000)
+            events.append("opened")
+            try:
+                yield 43123
+            finally:
+                events.append("closed")
+
+    def verify(origin, model, **kwargs):
+        assert origin == "http://127.0.0.1:43123" and kwargs["local"] is True
+        if failure:
+            raise RuntimeError("Observed model failure")
+        return {"real_model_verified": True}
+
+    monkeypatch.setattr(release, "LocalCluster", Tunnel)
+    monkeypatch.setattr(release, "verify_question", verify)
+    cluster = release.Cluster("kubectl", "fixture", "kind-healthops-ms5")
+    if failure:
+        with pytest.raises(RuntimeError):
+            release.verify_application(
+                cluster, "http://127.0.0.1:3001", "writer", local=True, forward=True
+            )
+    else:
+        assert release.verify_application(
+            cluster, "http://127.0.0.1:3001", "writer", local=True, forward=True
+        )["real_model_verified"]
+    assert events == ["opened", "closed"]
+    with pytest.raises(ValueError):
+        release.verify_application(cluster, "https://demo.example", "writer", forward=True)
+
+
+@pytest.mark.parametrize("failures,status", [(1, 503), (4, 503), (1, 403)])
+def test_session_readiness_retry_is_bounded_and_never_retries_auth_denials(
+    monkeypatch, failures, status
+):
+    from urllib.error import HTTPError
+
+    sessions = []
+    sleeps = []
+    questions = []
+
+    class Opener:
+        def open(self, request, timeout):
+            path = request.full_url
+            if path.endswith("/demo-config"):
+                body = {"end_date": "2026-11-26", "timezone": "UTC"}
+            elif path.endswith("/demo-session"):
+                sessions.append(path)
+                if len(sessions) <= failures:
+                    raise HTTPError(path, status, "synthetic failure", {}, None)
+                body = {"token": "synthetic-test-token"}
+            elif path.endswith("/me"):
+                body = {"data_mode": "synthetic"}
+            else:
+                questions.append(path)
+                # Even a transient model failure must not be silently repeated.
+                raise HTTPError(path, 503, "synthetic model failure", {}, None)
+            return io.StringIO(json.dumps(body))
+
+    monkeypatch.setattr(release, "build_opener", lambda *args: Opener())
+    monkeypatch.setattr(release.time, "sleep", sleeps.append)
+    with pytest.raises(HTTPError):
+        release.verify_question("http://127.0.0.1:3001", "writer", local=True)
+    assert len(sessions) == (4 if failures == 4 else (2 if status == 503 else 1))
+    assert sleeps == ([1, 2, 3] if failures == 4 else ([1] if status == 503 else []))
+    assert len(questions) == (1 if failures == 1 and status == 503 else 0)

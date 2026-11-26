@@ -247,3 +247,39 @@ before handoff; no original-tree success is claimed for the timed-out attempt.
   modified and untracked source. The fixture test checks tags do not replace commit identity.
 - Final main-branch delivery and an accepted clean-source model release still need evidence;
   the six-minute draft explicitly labels these as pending.
+
+## 2026-11-26: committed source and first green MS5 CI
+
+- Committed reviewed public changes as 4f77d1f9f63b532122b4ebeb702f38f9cbb266f8 on
+  codex/ms5-delivery and pushed that independent branch. GitHub Actions run 45902977466 passed
+  all 17 jobs, including eight service images, coverage gates, API and browser integration.
+  No cloud workflow was enabled. The original milestone4 branch/stash remain preserved.
+- Began a fresh complete 5,000-user local CPU run from an exact frozen copy of committed training
+  source. This supersedes neither the earlier dirty run nor its recorded rejection. A new gate
+  result is required before accepting any artifact. kind is temporarily stopped again to free
+  memory and MUST be restored after this run; the Compose demo on 3000 remains healthy.
+- Added explicit file-URI support only for local kind release validation. Cloud promotion still
+  requires immutable GCS bundle paths; local paths must identify the same verified ignored
+  directory. Twenty-seven targeted release/identity tests pass; these changes are not included
+  in the first green CI commit yet.
+
+- Draft PR #2 targets main. Its actual pull_request CI run 45903434690 also passed; this is
+  separate evidence from the push run. A concurrent-operator-change regression test confirms
+  rollback reports the conflict and preserves the operator's Pod template instead of clobbering it.
+
+
+## 2026-11-26: accepted local model, retention and rollback
+
+- A new full-data CPU run from committed 4f77d1f passed the unchanged gate: accepted w14,
+  22 epochs, 624.1 s fit, 5.1 s prediction. Its serving bundle and full incumbent re-evaluation
+  both passed. Earlier dirty and small-data rejection outputs remain intact.
+- Real immutable images were loaded into kind. Accepted candidate release verified reconciliation
+  SHA/version/q50 and Step 32 QA (48.096 s, two cards). A code-only image retained the model
+  (46.941 s). A bad Web image failed and restored both prior images; post-rollback QA passed
+  with the same artifact (46.853 s). No cloud training or remote promotion is claimed.
+- Fixed local verification after Pod replacement by opening a new ephemeral tunnel. Added a
+  bounded retry for the read-only session handshake's transient 503; auth/model failures remain
+  failures. First failed attempts are retained in local evidence. Repository tests: 119 passed.
+- kind and Compose are available again on 3001 and 3000. Updated local learning notes and
+  contribution evidence. Cloud GPU capacity, actual GitHub WIF/CD/Vertex execution, event URL/QR,
+  final media publication and personal course forms remain pending.

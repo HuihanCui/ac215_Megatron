@@ -92,3 +92,18 @@ as the Writer answer. The accepted model's pinned init image is retained across 
 updates. A model promotion additionally compares the incumbent SHA and atomically replaces its
 Pod template; rollback restores that template. See the [ML workflow operations](../../ml-workflow/README.md)
 and [local release evidence](../../../docs/evidence/reconciliation-local-20261126.md).
+
+
+For isolated local acceptance, `--local` on `kind-healthops-ms5` additionally permits a canonical
+`file:` URI for the verified bundle in an ignored `.local` directory. It must identify the exact
+input folder. Cloud commands reject this scheme. The model image still requires a real immutable
+content digest, and all quality/provenance checks still run. This permits local CPU validation
+without inventing a GCS upload or provisioning another cloud resource.
+
+
+Use `--local-forward` with `--local` to verify through a fresh ephemeral port-forward after
+rollout. A pre-existing service port-forward is attached to a Pod and may disappear when that
+Pod is replaced. Cloud releases use the configured HTTPS origin directly. The read-only
+session handshake retries HTTP 503 at most four times, with 1/2/3-second backoffs. It does not
+retry authentication denials or inference calls, and persistent initialization failures still
+fail the release. See the local model evidence for the observed failures and successful retry.

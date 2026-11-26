@@ -4,13 +4,12 @@ import argparse
 import json
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
 
-from model_release import MODEL_SHA, MODEL_URI
+from model_release import MODEL_SHA, MODEL_URI, bundle_uri
 from release import Cluster
 
 
-def snapshot(cluster, expected_uid):
+def snapshot(cluster, expected_uid, *, local=False):
     if cluster.get("namespace", "kube-system", False)["metadata"]["uid"] != expected_uid:
         raise ValueError("Cluster identity differs from the approved target")
     namespace = cluster.get("namespace", "healthops-demo", False)
@@ -21,17 +20,10 @@ def snapshot(cluster, expected_uid):
     sha, uri = annotations.get(MODEL_SHA), annotations.get(MODEL_URI)
     if sha is None and uri is None:
         return {"sha256": "none", "uri": "", "gcs_path": ""}
-    parsed = urlsplit(uri or "")
-    if (
-        not re.fullmatch(r"[a-f0-9]{64}", sha or "")
-        or parsed.scheme != "gs"
-        or not re.fullmatch(r"[a-z0-9][a-z0-9._-]+", parsed.netloc)
-        or not re.fullmatch(r"/pipelines/runs/ms5-[a-zA-Z0-9_-]+/promotion", parsed.path)
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise ValueError("Active model metadata is incomplete or not an immutable course bundle")
-    return {"sha256": sha, "uri": uri, "gcs_path": "/gcs/" + parsed.netloc + parsed.path}
+    if not re.fullmatch(r"[a-f0-9]{64}", sha or "") or not uri:
+        raise ValueError("Active model metadata is incomplete")
+    location = bundle_uri(uri, local=local)
+    return {"sha256": sha, **location}
 
 
 def main(argv=None):
@@ -40,11 +32,16 @@ def main(argv=None):
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--kubectl", default="kubectl")
     parser.add_argument("--github-output")
+    parser.add_argument("--local", action="store_true")
     args = parser.parse_args(argv)
     if not args.expected_cluster_uid:
         raise ValueError("Expected a pinned cluster identity")
+    if args.local and args.context != "kind-healthops-ms5":
+        raise ValueError("Local snapshots require the dedicated kind context")
     result = snapshot(
-        Cluster(args.kubectl, args.kubeconfig, args.context), args.expected_cluster_uid
+        Cluster(args.kubectl, args.kubeconfig, args.context),
+        args.expected_cluster_uid,
+        local=args.local,
     )
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -1,7 +1,8 @@
 # Milestone 5 coverage inventory — 2026-11-26
 
 Latest locally observed service snapshots, replacing the initial MS5 inventory. These are
-uncommitted working-tree measurements, not a successful remote GitHub Actions run. Every
+local suite measurements. Commit `4f77d1f` subsequently passed all 17 jobs in
+[CI run 45902977466](https://github.com/HuihanCui/ac215_Megatron/actions/runs/45902977466). Every
 service enforces at least 70% line coverage; no modules were excluded to reach the threshold.
 Training ran in Linux because the local macOS Torch/LightGBM combination conflicts in OpenMP.
 
