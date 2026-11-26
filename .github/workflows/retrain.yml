@@ -162,7 +162,7 @@ jobs:
             --image "$IMAGE" --project "$PROJECT" --region "$REGION" --bucket "$BUCKET" \
             --service-account "$SERVICE_ACCOUNT" --data-version "$DATA_VERSION" \
             --run-id "$ML_RUN_ID" --windows 14,30 --parallelism 1 \
-            --tracking disabled --job-timeout-seconds 3600 --wait \
+            --tracking disabled --job-timeout-seconds 3600 --wait --wait-timeout-seconds 5400 \
             --champion-bundle "$CHAMPION_BUNDLE" \
             --out "$GITHUB_WORKSPACE/.local/retrain/pipeline.json"
 

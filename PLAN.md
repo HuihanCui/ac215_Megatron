@@ -84,7 +84,8 @@ Milestone 4 remains the reproducible local baseline; the final submission is `ma
 - [ ] Connect new synthetic data/code changes to retraining with reproducible provenance.
   Trigger, champion snapshot/re-evaluation and guarded release are implemented and tested
   locally; fixed CPU/L4 profiles keep image and worker hardware consistent. The workflow
-  remains disabled pending new cloud approval and remote evidence.
+  remains disabled pending new cloud approval and remote evidence. Submission-side waiting
+  now requests cancellation at 90 minutes; terminal cloud-job cleanup still needs verification.
 - [x] Promote only accepted artifacts and deploy them through the controlled serving path.
   Real accepted model, code-only retention and failed-image rollback verified in local kind;
   cloud automation remains a separate unchecked acceptance item.

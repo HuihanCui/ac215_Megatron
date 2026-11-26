@@ -13,7 +13,7 @@ Training ran in Linux because the local macOS Torch/LightGBM combination conflic
 | data-processor | 27 | 99.62% | 1 / 266 |
 | data-synthesizer | 24 | 97.81% | 18 / 822 |
 | synthea-generator | 6 | 98.37% | 2 / 123 |
-| ml-workflow | 37 | 88.02% | 29 / 242 |
+| ml-workflow | 50 | 89.38% | 29 / 273 |
 | model-training | 167 | 79.68% | 640 / 3149 |
 | web-frontend | 45 | 99.31% | 1 / 145 |
 

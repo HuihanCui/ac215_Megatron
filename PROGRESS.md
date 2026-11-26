@@ -322,3 +322,20 @@ before handoff; no original-tree success is claimed for the timed-out attempt.
   local, and a permission question is pending. No region substitution is planned.
 - Main CI is verified, but the goal is not complete: real cloud Writer/CD/automatic ML evidence,
   event-period URL/QR, final media publication and owner-provided forms are outstanding.
+
+
+## 2026-11-26: corrected scheduling guarantee and bounded pipeline waiting
+
+- Inspection of the locked Google component launcher showed STANDARD scheduling removes
+  max_wait_duration. Removed the ineffective 600-second settings and corrected the queue-bound
+  claim. A test executes the installed launcher with a fake client to verify this boundary.
+- Added optional bounded submission-side polling, enabled at 5400 seconds in the still-disabled
+  workflow. RPCs are bounded with retries disabled; transient observation failures re-poll the
+  same job. Expiry requests cancellation of the exact submitted PipelineJob and fails the run.
+- Cancellation is asynchronous/best-effort. Neither accepted cancellation nor runner timeout
+  proves children are terminal or billing stopped; the cloud-session operator must verify both.
+- ML suite: 50 passed, 89.38% coverage. Tests cover success after transient failures, terminal
+  failures, deadline cancellation, cancellation denial, permanent observation errors, invalid
+  deadlines and CLI wiring. All tests use fakes and a deterministic clock; no cloud calls ran.
+- The pending new cloud budget request remains unanswered. No resource or identity changes were
+  made, and the region restriction remains us-central1.
