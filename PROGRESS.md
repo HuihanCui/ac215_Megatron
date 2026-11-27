@@ -339,3 +339,19 @@ before handoff; no original-tree success is claimed for the timed-out attempt.
   deadlines and CLI wiring. All tests use fakes and a deterministic clock; no cloud calls ran.
 - The pending new cloud budget request remains unanswered. No resource or identity changes were
   made, and the region restriction remains us-central1.
+
+
+## 2026-11-26: approved follow-up stopped on regional GPU stockout
+
+- The owner approved a second $5, two-hour session with a strict GPU-first prerequisite.
+  Sequential g2-standard-4/L4 requests in us-central1-a, b and c all returned Compute
+  ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS. No VM or boot disk survived a failed attempt.
+- Followed the approved stop condition: no GKE, HTTPS, Vertex CPU training, synthetic bucket,
+  ML identity changes or workflow enable flags. No cross-region substitution was attempted.
+- Removed the new IAP firewall, subnet and VPC; verified each resource absent. Cleanup finished
+  at 00:11:13 UTC November 27 (19:11:13 Eastern November 26), and the deadline watcher exited.
+  All three original GPU VMs remain TERMINATED. Retained course storage/identity configuration
+  and the personal environment are unchanged. Private operation evidence is archived locally.
+- Rechecked baseline main 6ea3f06: CI 45908174517 succeeded; repository cloud variables remain
+  unset. Updated PLAN, evidence index and submission checklist without marking blocked runtime
+  acceptance complete. See docs/evidence/cloud-capacity-20261126.md.

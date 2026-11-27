@@ -13,7 +13,9 @@ Milestone 4 remains the reproducible local baseline; the final submission is `ma
 - Retain the existing Git stash. Never publish local notes, credentials, datasets or weights.
 - The temporary L4 comparison is complete and cleaned up. The user approved the isolated
   two-hour GKE/L4/HTTPS validation in CLOUD_PLAN.md with a $5 allowance on 2026-11-26.
-  New Vertex training, longer showcase availability and additional resources require approval.
+  A second $5, two-hour session was approved with a GPU-first condition and CPU Vertex training.
+  All three approved us-central1 zones returned L4 stockout; GKE/training were not started.
+  See `docs/evidence/cloud-capacity-20261126.md`. Longer hosting or another session needs approval.
 - vLLM is a shared API backend for Web and iOS. Select the final serving configuration
   using observed compatibility, quality, latency and cost; do not assume it is faster.
 
@@ -84,7 +86,8 @@ Milestone 4 remains the reproducible local baseline; the final submission is `ma
 - [ ] Connect new synthetic data/code changes to retraining with reproducible provenance.
   Trigger, champion snapshot/re-evaluation and guarded release are implemented and tested
   locally; fixed CPU/L4 profiles keep image and worker hardware consistent. The workflow
-  remains disabled pending new cloud approval and remote evidence. Submission-side waiting
+  remains disabled: the newly approved session failed its GPU-capacity prerequisite before
+  any GKE or Vertex work. Remote execution is still unverified. Submission-side waiting
   now requests cancellation at 90 minutes; terminal cloud-job cleanup still needs verification.
 - [x] Promote only accepted artifacts and deploy them through the controlled serving path.
   Real accepted model, code-only retention and failed-image rollback verified in local kind;
