@@ -14,7 +14,6 @@ from healthops.assistant.contracts import (
 )
 from healthops.assistant.model import ChatModel, ModelError
 from healthops.schemas import Metric
-from healthops.timing import model_call
 from healthops.tools.local_days import LocalDayWindow, ToolInputError
 
 
@@ -153,7 +152,7 @@ class RequestSpec(BaseModel):
     baseline: DateWindow | None
     language: Literal["en", "zh"]
     unresolved_fields: list[str]
-    router_version: str = "2026-11-25.1"
+    router_version: str = "2026-11-12.2"
 
 
 ALIASES = {
@@ -305,16 +304,6 @@ Broad wellbeing is a summary with unspecified metrics. Do not choose metrics on 
 Sleep duration and resting heart rate are distinct; include both only if both are requested.
 Availability and reference tasks use metrics []. Reference does not need personal-data dates.
 
-A trend or change WITHIN ONE date window is task summary, not comparison. "How did X change
-from DATE to DATE?", "over this week", "daily pattern", "trend", and their Chinese equivalents
-ask for daily values within that single window. The two endpoints delimit ONE window; they
-are not separate baseline/current periods. Use baseline_phrase="" and do not ask for an
-earlier window. Do not invent a previous week or split the supplied range into two periods.
-Comparison means the user requests one period AGAINST ANOTHER period (versus, compared with,
-relative to usual, or an explicitly requested baseline). Only that task requires a baseline.
-If an actual between-period comparison omits its baseline, keep task comparison and clarify.
-Missing metrics or ambiguous dates still require clarification even for a within-window trend.
-
 Quote time phrases exactly from USER messages. Python resolves dates. Do not calculate dates.
 For missing time, recently, lately, usual, or other ambiguous phrases, use an EMPTY time phrase.
 For comparison, time_phrase is current and baseline_phrase is earlier. Never swap them.
@@ -368,12 +357,6 @@ route_request({"decision":"ready","task":"summary","metrics":["active_energy"],
 User: Compare exercise duration this week against last week.
 route_request({"decision":"ready","task":"comparison","metrics":["exercise_duration"],
 "time_phrase":"this week","baseline_phrase":"last week","language":"en","reason":"none"})
-User: How did my resting heart rate change from 2026-09-02 to 2026-09-08?
-route_request({"decision":"ready","task":"summary","metrics":["resting_heart_rate"],
-"time_phrase":"2026-09-02 to 2026-09-08","baseline_phrase":"","language":"en","reason":"none"})
-User: Compare my resting heart rate this week with an earlier period.
-route_request({"decision":"needs_clarification","task":"comparison","metrics":["resting_heart_rate"],
-"time_phrase":"this week","baseline_phrase":"","language":"en","reason":"none"})
 User: Which measurements exist this week?
 route_request({"decision":"ready","task":"availability","metrics":[],
 "time_phrase":"this week","baseline_phrase":"","language":"en","reason":"none"})
@@ -391,9 +374,7 @@ route_request({"decision":"unsupported","task":"unknown","metrics":[],
 
 async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics):
     schema = router_tool_schema()
-    turn = await model_call(
-        model, [{"role": "system", "content": ROUTER_PROMPT}, *messages], [schema], "router"
-    )
+    turn = await model.complete([{"role": "system", "content": ROUTER_PROMPT}, *messages], [schema])
     if len(turn.tool_calls) != 1 or turn.tool_calls[0].name != "route_request":
         raise ModelError("Router did not return one structured decision.")
     try:

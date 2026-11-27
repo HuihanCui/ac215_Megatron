@@ -15,12 +15,7 @@ account is a synthetic test user. No personal health data appears.
 
 `wireframe.svg`: the three tabs and the one path through them. Setup comes first (server and
 token, HealthKit read access, upload consent, sync, optional Google Health); Overview and Ask
-then read the same server data. The Ask tab is drawn twice, redrawn on 2026-11-22 from a
-recording of the app: the clarification form ("Let's make it specific": metric chips, time
-range, free text, Confirm scope / Cancel) that the server returns when the question leaves
-metrics or dates open, and the answered state (the user's confirmed scope as bubbles, the
-answer, "AI answer · review the evidence", and the expandable evidence cards with one row per
-day and "no data" never shown as zero). Placeholder values only.
+then read the same server data. Placeholder values only.
 
 ## The working skeleton: UI and back-end interaction
 

@@ -132,18 +132,3 @@ class TransformerModel:
         (folder / "meta.json").write_text(
             json.dumps({"scaler": self.scaler.stats, "cfg": self.cfg}, indent=2)
         )
-
-    @classmethod
-    def load(cls, folder: Path, *, device="cpu"):
-        """Reload verified operator-owned bytes for evaluation without fitting again."""
-        folder = Path(folder)
-        meta = json.loads((folder / "meta.json").read_text())
-        model = cls(meta["cfg"], device=device)
-        model.scaler = Scaler(stats=meta["scaler"])
-        model.net = Net(model.cfg).to(device)
-        model.net.load_state_dict(
-            torch.load(folder / "transformer.pt", map_location=device, weights_only=True),
-            strict=True,
-        )
-        model.net.eval()
-        return model

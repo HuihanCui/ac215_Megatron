@@ -171,7 +171,6 @@
   "model_text": null,
   "narrative_check_reason": null,
   "narrative_edit_attempted": false,
-  "narrative_model": null,
   "narrative_prompt_version": null,
   "narrative_reason": null,
   "narrative_status": "disabled",
@@ -189,7 +188,6 @@
       "explicit_dates": "Dates written in the question are used as written. Any other relative phrase is unsupported and must be declined rather than guessed.",
       "last_night": "For sleep: the local day before today, because sleep intervals are assigned to the day they start (the evening before counts as that day's sleep).",
       "last_week": "The previous calendar week, Monday through Sunday, inclusive.",
-      "past_15_days": "The fifteen local days ending today, inclusive of today.",
       "past_30_days": "The thirty local days ending today, inclusive of today.",
       "past_7_days": "The seven local days ending today, inclusive of today.",
       "previous_30_days": "The thirty local days immediately before the past 30 days.",
@@ -218,7 +216,6 @@
     "week_before_last_start": "2026-09-14",
     "yesterday": "2026-10-01"
   },
-  "timing": null,
   "tool_calls": [
     {
       "arguments": {

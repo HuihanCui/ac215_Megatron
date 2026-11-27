@@ -13,8 +13,6 @@ __pycache__/
 htmlcov/
 dist/
 *.egg-info/
-node_modules/
-src/web-frontend/test-results/
 .DS_Store
 # Xcode and SwiftPM build products for the iOS adapter
 src/frontend-app/**/.build/
@@ -29,7 +27,3 @@ src/frontend-app/**/*.xcworkspace/xcshareddata/swiftpm/
 
 # Model build staging: checksum-pinned weights are fetched from GCS, never committed.
 /src/api-service/models/
-
-# Ephemeral Google GitHub Actions credentials, never release artifacts.
-gha-creds-*.json
-gha-kubeconfig-*

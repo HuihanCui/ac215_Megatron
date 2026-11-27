@@ -6,15 +6,3 @@ __pycache__
 .pytest_cache
 .ruff_cache
 tmp
-
-# Exclude local-only artifacts at every depth, including accidentally nested workdirs.
-**/.local
-**/.env
-**/.env.*
-**/.venv
-**/__pycache__
-.coverage
-coverage.xml
-coverage-html
-htmlcov
-.DS_Store

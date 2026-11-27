@@ -18,7 +18,6 @@ from healthops.assistant.orchestrator import REFUSAL_TEXT, TodayOverrideNotAllow
 from healthops.assistant.routing import RequestSpec, clarification, clarification_form, route
 from healthops.assistant.security import intake_issue, record_block, refusal
 from healthops.assistant.time_semantics import resolve
-from healthops.timing import measured, span
 
 
 class IntakeState(TypedDict, total=False):
@@ -40,10 +39,9 @@ class RoutedAssistant:
         rounds = 0
         expires_at = datetime.now(UTC) + timedelta(hours=1)
         if request.conversation_id:
-            with span("conversation_load"):
-                saved = await asyncio.to_thread(
-                    self.store.load, request.conversation_id, user_id, request.conversation_version
-                )
+            saved = await asyncio.to_thread(
+                self.store.load, request.conversation_id, user_id, request.conversation_version
+            )
             if (
                 saved["timezone"] != request.timezone
                 or saved["provider"] != request.provider
@@ -69,7 +67,6 @@ class RoutedAssistant:
             response.request_spec = spec
             return response
 
-        @measured("conversation_save")
         async def save(pending, spec=None):
             payload = {
                 "messages": messages,
@@ -104,12 +101,8 @@ class RoutedAssistant:
 
         async def intake(_):
             nonlocal response
-            with span("router_queue"):
-                await core._gate.acquire()
-            try:
+            async with core._gate:
                 decision, spec, reason = await route(core.model, messages, semantics)
-            finally:
-                core._gate.release()
             spec_json = spec.model_dump(mode="json")
             if decision == "needs_clarification":
                 if rounds >= 3:

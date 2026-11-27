@@ -1,20 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1660 780" width="1660" height="780" font-family="Helvetica, Arial, sans-serif">
-  <title>HealthOps iOS app wireframe: Overview, Ask (clarification and answer), Setup</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 780" width="1240" height="780" font-family="Helvetica, Arial, sans-serif">
+  <title>HealthOps iOS app wireframe: Overview, Ask, Setup</title>
   <style>
     .frame { fill: #ffffff; stroke: #333; stroke-width: 2; }
     .box { fill: #f3f4f6; stroke: #666; stroke-width: 1.2; }
     .chip { fill: #e8f0fe; stroke: #4a6cf7; stroke-width: 1; }
-    .sel { fill: #4a6cf7; stroke: #4a6cf7; stroke-width: 1; }
-    .user { fill: #d6efd9; stroke: #2b8a3e; stroke-width: 1; }
     .warn { fill: #fff4e5; stroke: #d08700; stroke-width: 1; }
-    .card { fill: #ffffff; stroke: #333; stroke-width: 1.2; }
+    .ref { fill: #f1ecfa; stroke: #7b4bbd; stroke-width: 1; }
     .t { font-size: 12px; fill: #222; }
-    .p { font-size: 11px; fill: #222; }
     .s { font-size: 10px; fill: #555; }
-    .w { font-size: 10px; fill: #fff; }
     .h { font-size: 14px; font-weight: bold; fill: #111; }
-    .b { font-size: 11px; font-weight: bold; fill: #111; }
-    .mono { font-family: Menlo, Consolas, monospace; font-size: 9.5px; fill: #222; }
     .title { font-size: 18px; font-weight: bold; fill: #111; }
     .line { stroke: #4a6cf7; stroke-width: 2; fill: none; }
     .line2 { stroke: #2b8a3e; stroke-width: 2; fill: none; stroke-dasharray: 4 3; }
@@ -22,15 +16,15 @@
     .arrow { stroke: #888; stroke-width: 1.5; fill: none; marker-end: url(#m); }
   </style>
   <defs><marker id="m" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#888"/></marker></defs>
-  <text x="20" y="30" class="title">HealthOps app wireframe (three tabs; the Ask flow as implemented; placeholder data)</text>
-  <text x="20" y="50" class="s">Overview = charts from GET /v1/tools/daily-summary · Ask = POST /v1/assistant/ask: question → clarification form → confirmed scope → answer with evidence cards · Setup = token, HealthKit consent, sync, Google Health</text>
+  <text x="20" y="30" class="title">HealthOps app wireframe (three tabs; placeholder data)</text>
+  <text x="20" y="50" class="s">Overview = charts from GET /v1/tools/daily-summary · Ask = POST /v1/assistant/ask (cards + verified/unverified) · Setup = token, HealthKit consent, sync, Google Health</text>
 
   <!-- Overview -->
   <g transform="translate(40,80)">
     <rect class="frame" x="0" y="0" width="340" height="640" rx="28"/>
     <text x="20" y="40" class="h">Overview</text>
     <rect class="chip" x="200" y="24" width="56" height="22" rx="11"/><text x="212" y="39" class="t">7 d</text>
-    <rect class="sel" x="262" y="24" width="56" height="22" rx="11"/><text x="272" y="39" class="t" style="fill:#fff">30 d</text>
+    <rect class="chip" x="262" y="24" width="56" height="22" rx="11" style="fill:#4a6cf7"/><text x="272" y="39" class="t" style="fill:#fff">30 d</text>
     <rect class="box" x="20" y="60" width="300" height="140" rx="8"/>
     <text x="30" y="80" class="t">Steps · latest 8,412 (Apple Health)</text>
     <polyline class="line" points="30,170 70,150 110,160 150,120 190,130 230,110 270,125 310,105"/>
@@ -41,94 +35,49 @@
     <polyline class="line" points="30,320 70,300 110,310 150,290 190,305 230,285 270,295 310,280"/>
     <rect class="warn" x="218" y="222" width="96" height="18" rx="4"/><text x="224" y="235" class="s">1 day no records</text>
     <rect class="box" x="20" y="364" width="300" height="140" rx="8"/>
-    <text x="30" y="384" class="t">HRV · SDNN (Apple Health)</text>
-    <text x="30" y="400" class="s">RMSSD (Google Health) is a separate chart</text>
+    <text x="30" y="384" class="t">HRV SDNN (Apple) · RMSSD (Google) on its own chart</text>
     <polyline class="line" points="30,470 70,455 110,468 150,440 190,450 230,432 270,445 310,425"/>
     <rect class="box" x="20" y="516" width="300" height="60" rx="8"/>
     <text x="30" y="540" class="t">Sleep · 7.4 h</text><text x="30" y="560" class="s">… one card per metric (8 metrics)</text>
-    <rect class="tab" x="0" y="590" width="340" height="50"/>
+    <rect class="tab" x="0" y="590" width="340" height="50" rx="0"/>
     <text x="40" y="620" class="t" style="font-weight:bold">Overview</text><text x="150" y="620" class="t">Ask</text><text x="250" y="620" class="t">Setup</text>
   </g>
 
-  <!-- Ask: question and the clarification form -->
+  <!-- Ask -->
   <g transform="translate(450,80)">
     <rect class="frame" x="0" y="0" width="340" height="640" rx="28"/>
-    <text x="150" y="40" class="h">Ask</text>
-    <text x="20" y="62" class="s">Account not verified yet</text><text x="306" y="62" class="s">›</text>
-    <rect class="user" x="150" y="74" width="170" height="26" rx="13"/><text x="162" y="91" class="t">How did I do recently?</text>
-    <text x="268" y="112" class="s">All channels</text>
-    <text x="20" y="132" class="p">Which metrics should I include: steps, sleep</text>
-    <text x="20" y="146" class="p">duration, or resting heart rate? Which time</text>
-    <text x="20" y="160" class="p">range do you mean: past 7, 15 or 30 days, or</text>
-    <text x="20" y="174" class="p">explicit ISO dates?</text>
-    <text x="20" y="292" class="s">A clarification: nothing was queried yet. The server keeps</text>
-    <text x="20" y="304" class="s">the pending scope for one hour.</text>
-    <rect class="box" x="20" y="316" width="300" height="24" rx="12"/>
-    <text x="34" y="332" class="s">Apple Health</text><text x="124" y="332" class="s">Google Health</text>
-    <rect class="sel" x="224" y="318" width="92" height="20" rx="10"/><text x="238" y="332" class="w">All channels</text>
-    <rect class="card" x="20" y="350" width="300" height="196" rx="10"/>
-    <text x="30" y="370" class="b">☰ Let's make it specific</text>
-    <text x="30" y="386" class="s">Which metrics should I include: steps, sleep duration,</text>
-    <text x="30" y="398" class="s">or resting heart rate?</text>
-    <rect class="card" x="30" y="406" width="86" height="24" rx="6"/><text x="36" y="422" class="b">Sleep Duration</text>
-    <rect class="sel" x="122" y="406" width="100" height="24" rx="6"/><text x="128" y="422" class="w" style="font-weight:bold">✓ Active Energy</text>
-    <rect class="card" x="228" y="406" width="82" height="24" rx="6"/><text x="234" y="422" class="b">Exercise Du…</text>
-    <text x="30" y="448" class="s">Which time range do you mean: past 7, 15 or 30 days, or …</text>
-    <rect class="box" x="30" y="456" width="280" height="22" rx="5" style="fill:#fff"/><text x="36" y="471" class="s">Or type your own dates, metric, or corrections</text>
-    <rect class="sel" x="30" y="490" width="100" height="26" rx="6"/><text x="40" y="507" class="w" style="font-weight:bold">Confirm scope</text>
-    <text x="142" y="507" class="t">Cancel</text>
-    <text x="30" y="536" class="s">Only the user's own words count as confirmation</text>
-    <rect class="box" x="20" y="556" width="180" height="24" rx="6"/><text x="28" y="572" class="s">Question about your recorded data</text>
-    <text x="210" y="572" class="s">New question</text>
-    <rect class="chip" x="282" y="556" width="38" height="24" rx="6" style="fill:#e5e7eb;stroke:#999"/><text x="289" y="572" class="s">Send</text>
-    <rect class="tab" x="0" y="590" width="340" height="50"/>
-    <text x="40" y="620" class="t">Overview</text><text x="150" y="620" class="t" style="font-weight:bold">Ask</text><text x="250" y="620" class="t">Setup</text>
-  </g>
-
-  <!-- Ask: confirmed scope, answer, evidence -->
-  <g transform="translate(860,80)">
-    <rect class="frame" x="0" y="0" width="340" height="640" rx="28"/>
-    <text x="150" y="40" class="h">Ask</text>
-    <text x="20" y="62" class="s">Account not verified yet</text><text x="306" y="62" class="s">›</text>
-    <rect class="user" x="130" y="74" width="190" height="26" rx="13"/><text x="142" y="91" class="t">sleep_duration, active_energy</text>
-    <text x="268" y="112" class="s">All channels</text>
-    <text x="20" y="130" class="p">Which time range do you mean: past 7, 15 or 30</text>
-    <text x="20" y="144" class="p">days, or explicit ISO dates?</text>
-    <rect class="user" x="232" y="156" width="88" height="26" rx="13"/><text x="244" y="173" class="t">past 7 days</text>
-    <text x="268" y="194" class="s">All channels</text>
-    <text x="20" y="214" class="p">Your sleep duration fluctuated between 3 hours 39</text>
-    <text x="20" y="228" class="p">minutes and 10 hours 23 minutes over the past 7 days,</text>
-    <text x="20" y="242" class="p">with a decrease of 3 hours 48 minutes from the first</text>
-    <text x="20" y="256" class="p">to last recorded day. Active energy increased from</text>
-    <text x="20" y="270" class="p">1.722 kcal on November 6 to 58.645 kcal on November</text>
-    <text x="20" y="284" class="p">12 … Today's recording may still be incomplete; it is</text>
-    <text x="20" y="298" class="p">not directly comparable to a complete day.</text>
-    <text x="20" y="314" class="s">AI answer · review the evidence</text>
-    <text x="20" y="334" class="b">Evidence and sources</text><text x="306" y="334" class="s">›</text>
-    <text x="20" y="350" class="s">Answer details</text><text x="306" y="350" class="s">›</text>
-    <rect class="card" x="20" y="360" width="300" height="140" rx="10"/>
-    <text x="30" y="378" class="b">sleep_duration per day (Apple Health)</text>
-    <text x="30" y="391" class="s">2026-11-06 to 2026-11-12 · America/New_York · Apple Health</text>
-    <text x="30" y="408" class="mono">2026-11-06</text><text x="310" y="408" class="mono" text-anchor="end">no data</text>
-    <text x="30" y="421" class="mono">2026-11-07</text><text x="310" y="421" class="mono" text-anchor="end">no data</text>
-    <text x="30" y="434" class="mono">2026-11-08</text><text x="310" y="434" class="mono" text-anchor="end">no data</text>
-    <text x="30" y="447" class="mono">2026-11-09</text><text x="310" y="447" class="mono" text-anchor="end">3 h 8 min (11280 s)</text>
-    <text x="30" y="460" class="mono">2026-11-10</text><text x="310" y="460" class="mono" text-anchor="end">no data</text>
-    <text x="30" y="473" class="mono">2026-11-11 … 2026-11-12</text><text x="310" y="473" class="mono" text-anchor="end">no data</text>
-    <text x="30" y="491" class="s">sum of recorded intervals (not full-day coverage)</text>
-    <text x="20" y="516" class="s">… one card per metric and channel; "no data" is never shown as zero</text>
-    <rect class="box" x="20" y="526" width="300" height="22" rx="11"/>
-    <text x="34" y="541" class="s">Apple Health</text><text x="124" y="541" class="s">Google Health</text>
-    <rect class="sel" x="224" y="528" width="92" height="18" rx="9"/><text x="238" y="541" class="w">All channels</text>
-    <rect class="box" x="20" y="556" width="180" height="24" rx="6"/><text x="28" y="572" class="s">Question about your recorded data</text>
-    <text x="210" y="572" class="s">New question</text>
-    <rect class="chip" x="282" y="556" width="38" height="24" rx="6" style="fill:#e5e7eb;stroke:#999"/><text x="289" y="572" class="s">Send</text>
+    <text x="20" y="40" class="h">Ask</text>
+    <rect class="chip" x="150" y="24" width="170" height="22" rx="11"/><text x="160" y="39" class="s">Channel: All ▾ (Apple / Google)</text>
+    <rect class="box" x="60" y="60" width="260" height="40" rx="12"/>
+    <text x="70" y="84" class="t">How did my resting HR change last week?</text>
+    <rect class="box" x="20" y="112" width="280" height="150" rx="12"/>
+    <rect class="chip" x="30" y="120" width="70" height="18" rx="9"/><text x="38" y="133" class="s">answered</text>
+    <rect class="chip" x="106" y="120" width="64" height="18" rx="9" style="fill:#e6f6ea;stroke:#2b8a3e"/><text x="114" y="133" class="s">verified</text>
+    <text x="30" y="158" class="t">Resting heart rate, 2026-10-13 to 10-19 (Apple Health):</text>
+    <text x="30" y="174" class="t">57 bpm on 10-19 vs 60 bpm on 10-13; mean 58.1 bpm.</text>
+    <text x="30" y="196" class="s">Card e1.healthkit · daily values · 7 rows · 0 warnings</text>
+    <text x="30" y="214" class="s">Numbers come from Python tools; the model only cites cards.</text>
+    <text x="30" y="246" class="s">Not medical advice.</text>
+    <rect class="box" x="60" y="276" width="260" height="40" rx="12"/>
+    <text x="70" y="300" class="t">How much sleep do guidelines recommend?</text>
+    <rect class="ref" x="20" y="328" width="280" height="170" rx="12"/>
+    <rect class="chip" x="30" y="336" width="70" height="18" rx="9"/><text x="38" y="349" class="s">answered</text>
+    <rect class="chip" x="106" y="336" width="64" height="18" rx="9" style="fill:#e6f6ea;stroke:#2b8a3e"/><text x="114" y="349" class="s">verified</text>
+    <text x="30" y="374" class="t" style="font-weight:bold">Reference · MedlinePlus (NIH)</text>
+    <text x="30" y="390" class="s">How much sleep do I need?</text>
+    <text x="30" y="410" class="t">"Adults (18 years and older): 7-9 hours a day …"</text>
+    <text x="30" y="430" class="s">Public domain · similarity 0.69 · link to source</text>
+    <text x="30" y="452" class="s">General reference material, not an assessment of</text>
+    <text x="30" y="466" class="s">your own values.</text>
+    <text x="30" y="488" class="s">(pgvector retrieval, verbatim quote within the licence limit)</text>
+    <rect class="box" x="20" y="530" width="240" height="36" rx="18"/><text x="34" y="553" class="s">Ask about your data…</text>
+    <rect class="chip" x="268" y="530" width="52" height="36" rx="18" style="fill:#4a6cf7"/><text x="282" y="553" class="t" style="fill:#fff">Send</text>
     <rect class="tab" x="0" y="590" width="340" height="50"/>
     <text x="40" y="620" class="t">Overview</text><text x="150" y="620" class="t" style="font-weight:bold">Ask</text><text x="250" y="620" class="t">Setup</text>
   </g>
 
   <!-- Setup -->
-  <g transform="translate(1270,80)">
+  <g transform="translate(860,80)">
     <rect class="frame" x="0" y="0" width="340" height="640" rx="28"/>
     <text x="20" y="40" class="h">Setup</text>
     <rect class="box" x="20" y="56" width="300" height="86" rx="8"/>
@@ -159,6 +108,6 @@
     <text x="40" y="620" class="t">Overview</text><text x="150" y="620" class="t">Ask</text><text x="250" y="620" class="t" style="font-weight:bold">Setup</text>
   </g>
 
-  <path class="arrow" d="M1440,735 C1200,768 620,768 390,735"/>
-  <text x="600" y="775" class="s">Setup first (token, consent, sync) → Overview and Ask read the same server data. In Ask, the form confirms metrics and dates before any tool runs.</text>
+  <path class="arrow" d="M1030,735 C900,760 600,760 390,735"/>
+  <text x="560" y="752" class="s">Setup first (token, consent, sync) → Overview and Ask read the same server data</text>
 </svg>

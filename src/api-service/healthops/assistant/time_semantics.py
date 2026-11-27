@@ -16,7 +16,6 @@ DEFINITIONS = {
     "three_weeks_ago": "The calendar week three weeks before the current week, Monday to Sunday.",
     "past_7_days": "The seven local days ending today, inclusive of today.",
     "previous_7_days": "The seven local days immediately before the past 7 days.",
-    "past_15_days": "The fifteen local days ending today, inclusive of today.",
     "past_30_days": "The thirty local days ending today, inclusive of today.",
     "previous_30_days": "The thirty local days immediately before the past 30 days.",
     "timezone": "All dates use the request timezone; the server injects it into every tool call.",
@@ -69,7 +68,6 @@ def describe(semantics: TimeSemantics) -> str:
         f"Past 7 days: {s.past_7_days_start.isoformat()} to {s.today.isoformat()}. "
         f"Previous 7 days (the 7 days before that): {s.previous_7_days_start.isoformat()} to "
         f"{s.previous_7_days_end.isoformat()}. "
-        f"Past 15 days: {(s.today - timedelta(days=14)).isoformat()} to {s.today.isoformat()}. "
         f"Past 30 days: {s.past_30_days_start.isoformat()} to {s.today.isoformat()}. "
         f"Previous 30 days: {s.previous_30_days_start.isoformat()} to "
         f"{s.previous_30_days_end.isoformat()}. "

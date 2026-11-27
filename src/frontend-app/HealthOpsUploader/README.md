@@ -203,12 +203,3 @@ Before sending, the stored checkpoint is removed: if the response is lost, the o
 already have been consumed. Failures preserve editable input but clear continuation; there is no
 automatic replay. Cancel stops waiting and discards late responses; it does not promise to stop
 remote work. New question clears local state; unconsumed server state expires within one hour.
-
-### Shared request timing
-
-The answer's **Request timing** disclosure shows client request/decoding time and the API's
-request ID, stages and available model load/prompt/generation times. Older servers still
-work and show only client duration. Build/install this client and update the configured API
-to obtain server stages on a physical phone; a local Web rebuild does not update the cloud.
-See [timing diagnostics](../../../docs/request-timing.md). The native app remains the
-HealthKit/consented personal-data development entry; the browser demo stays synthetic-only.

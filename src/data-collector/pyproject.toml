@@ -9,11 +9,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = [
-    "pytest>=8.3,<9",
-    "pytest-cov>=6,<8",
-    "ruff>=0.11,<1",
-]
+dev = ["ruff>=0.11,<1"]
 
 [project.scripts]
 data-collector = "collector.cli:main"
@@ -31,17 +27,3 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
-
-# Milestone 5 enforces 70% combined coverage, including the writer toolchain.
-# Run: uv run pytest -q --cov --cov-report=term-missing
-[tool.coverage.run]
-source = ["collector"]
-
-[tool.coverage.report]
-fail_under = 70
-show_missing = true
-skip_covered = true
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["."]

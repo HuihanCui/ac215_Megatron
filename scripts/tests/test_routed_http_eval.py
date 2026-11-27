@@ -9,7 +9,6 @@ from uuid import uuid4
 
 import httpx
 import pytest
-
 from healthops.assistant.contracts import AskRequest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,8 +71,12 @@ def test_timeout_is_not_replayed():
     async def scenario():
         uid = uuid4()
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
-            assistant = module.HTTPAssistant(client, "https://fixture.run.app", {uid: {}})
-            await assistant.ask(AskRequest(question="Steps yesterday", timezone="UTC"), uid)
+            assistant = module.HTTPAssistant(
+                client, "https://fixture.run.app", {uid: {}}
+            )
+            await assistant.ask(
+                AskRequest(question="Steps yesterday", timezone="UTC"), uid
+            )
 
     with pytest.raises(httpx.ReadTimeout):
         asyncio.run(scenario())

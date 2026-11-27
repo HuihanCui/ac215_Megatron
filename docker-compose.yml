@@ -29,94 +29,6 @@ x-data-env: &data-env
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
 
 services:
-  # Explicit web-demo profile: separate API instance, database and volume. No personal data.
-  demo-db:
-    image: pgvector/pgvector:pg17
-    profiles: ["web-demo"]
-    environment:
-      POSTGRES_USER: healthops
-      POSTGRES_PASSWORD: demo-only-password
-      POSTGRES_DB: healthops_web_demo
-    volumes:
-      - web_demo_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U healthops -d healthops_web_demo"]
-      interval: 2s
-      timeout: 3s
-      retries: 30
-
-  demo-migrate:
-    build: ./src/api-service
-    profiles: ["web-demo"]
-    environment: &demo-environment
-      HEALTHOPS_DATABASE_URL: postgresql+psycopg://healthops:demo-only-password@demo-db:5432/healthops_web_demo
-      HEALTHOPS_ENVIRONMENT: local
-      HEALTHOPS_DATA_MODE: synthetic
-    command: ["alembic", "upgrade", "head"]
-    depends_on:
-      demo-db:
-        condition: service_healthy
-
-  demo-api:
-    build: ./src/api-service
-    profiles: ["web-demo"]
-    environment:
-      <<: *demo-environment
-      HEALTHOPS_ASSISTANT_MODEL_BASE_URL: ${WEB_DEMO_MODEL_BASE_URL:-http://host.docker.internal:11434}
-      HEALTHOPS_ASSISTANT_MODEL_BACKEND: ${WEB_DEMO_MODEL_BACKEND:-ollama}
-      HEALTHOPS_ASSISTANT_MODEL_NAME: ${WEB_DEMO_MODEL_NAME:-qwen3:8b}
-      HEALTHOPS_ASSISTANT_WRITER_MODEL_BASE_URL: ${WEB_DEMO_WRITER_BASE_URL:-${WEB_DEMO_MODEL_BASE_URL:-http://host.docker.internal:11434}}
-      HEALTHOPS_ASSISTANT_WRITER_MODEL_BACKEND: ${WEB_DEMO_WRITER_BACKEND:-${WEB_DEMO_MODEL_BACKEND:-ollama}}
-      HEALTHOPS_ASSISTANT_THINKING: "false"
-      HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED: ${WEB_DEMO_NARRATIVE_ENABLED:-true}
-      HEALTHOPS_ASSISTANT_WRITER_MODEL_NAME: ${WEB_DEMO_WRITER_MODEL_NAME:-healthops-writer-focused16-step32:q4_K_M}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    ports:
-      - "127.0.0.1:8001:8000"
-    depends_on:
-      demo-migrate:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"]
-      interval: 3s
-      timeout: 3s
-      retries: 30
-
-  demo-init:
-    build: ./src/api-service
-    profiles: ["web-demo"]
-    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
-    environment: *demo-environment
-    volumes:
-      - ./src/api-service/.local/web-demo:/demo-state
-    command: ["python", "-m", "healthops.web_demo"]
-    depends_on:
-      demo-api:
-        condition: service_healthy
-
-  web-frontend:
-    build: ./src/web-frontend
-    profiles: ["web-demo"]
-    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
-    environment:
-      HEALTHOPS_WEB_API_URL: http://demo-api:8000
-      HEALTHOPS_WEB_DEMO_CONFIG: /demo-state/demo.json
-      HEALTHOPS_WEB_LOCAL_SESSION: "true"
-    # Local synthetic demo only. Credentials are read server-side, never served as static files.
-    volumes:
-      - ./src/api-service/.local/web-demo:/demo-state:ro
-    ports:
-      - "127.0.0.1:3000:3000"
-    depends_on:
-      demo-init:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3000/health/ready')"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-
   db:
     image: pgvector/pgvector:pg17  # PostgreSQL 17 with the pgvector extension (vector database)
     environment:
@@ -185,20 +97,15 @@ services:
       context: ./src/api-service
       args:
         INSTALL_SYNTHETIC: "true"
-        INSTALL_RECONCILE: "true"
-        APP_DIR: /workspace/src/api-service
     profiles: ["test"]
     environment:
       HEALTHOPS_TEST_DATABASE_URL: postgresql+psycopg://healthops:test-only-password@test-db:5432/healthops_test
       HEALTHOPS_KNOWLEDGE_DIR: /knowledge
     command: ["pytest", "-q", "-p", "no:cacheprovider", "tests"]
-    # Preserve repository-relative contract paths without mounting credentials, local artifacts,
-    # raw datasets or model weights. The API source comes from its freshly built image.
+    # Contract tests compare against the iOS fixtures of the frontend-app service; knowledge
+    # tests read the corpus manifest and the project's own notes from the repository root.
     volumes:
-      - ./src/frontend-app:/workspace/src/frontend-app:ro
-      - ./src/model-training/writer_dpo:/workspace/src/model-training/writer_dpo:ro
-      - ./src/model-training/training:/workspace/src/model-training/training:ro
-      - ./data/manifests:/workspace/data/manifests:ro
+      - ./src/frontend-app:/frontend-app:ro
       - ./knowledge:/knowledge:ro
     depends_on:
       test-db:
@@ -330,5 +237,4 @@ services:
       - ./src/model-training/.local:/app/.local   # runs, models, offline W&B files
 
 volumes:
-  web_demo_data:
   postgres_data:

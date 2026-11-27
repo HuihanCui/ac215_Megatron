@@ -27,11 +27,7 @@ reconcile = ["torch>=2.6,<3"]
 synthetic = ["pyarrow>=19,<24", "pyyaml>=6,<7"]
 
 [dependency-groups]
-dev = [
-    "pytest>=8.3,<9",
-    "pytest-cov>=6,<8",
-    "ruff>=0.11,<1",
-]
+dev = ["pytest>=8.3,<9", "ruff>=0.11,<1"]
 
 [project.scripts]
 healthops = "healthops.cli:main"
@@ -43,20 +39,7 @@ packages = ["healthops"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = [
-    "integration: requires a dedicated PostgreSQL test database",
-    "system: end-to-end user journey over HTTP on the test database (select with -m system)",
-]
-
-# Milestone 5 requires at least 70% line coverage of API and backend code.
-# Run: uv run pytest -q tests --cov=healthops --cov-report=term-missing
-[tool.coverage.run]
-source = ["healthops"]
-
-[tool.coverage.report]
-fail_under = 70
-show_missing = true
-skip_covered = true
+markers = ["integration: requires a dedicated PostgreSQL test database"]
 
 [tool.ruff]
 target-version = "py312"

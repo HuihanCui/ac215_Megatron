@@ -11,5 +11,3 @@ tmp
 src/frontend-app/**/.build
 src/frontend-app/**/DerivedData
 src/frontend-app/**/xcuserdata
-gha-creds-*.json
-gha-kubeconfig-*

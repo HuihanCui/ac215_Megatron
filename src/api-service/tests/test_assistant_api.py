@@ -270,30 +270,3 @@ def test_http_verified_repair_preserves_scope_and_empty_data(migrated_database, 
         assert len(result["verification_attempts"]) == 2
         assert result["verification_attempts"][0]["invalid_reasons"] == ["unknown evidence id"]
         assert [r["name"] for r in result["tool_calls"]].count("daily_summary") == 1
-
-
-def test_request_timing_covers_clarification_auth_failure_and_validation(
-    migrated_database, credentials
-):
-    from test_assistant_routing import decision
-
-    with scripted_client(migrated_database, [decision("needs_clarification")]) as client:
-        payload = {"question": "How have I been doing recently?", "timezone": NY}
-        denied = client.post("/v1/assistant/ask", json=payload)
-        assert denied.status_code == 401
-        assert denied.headers["Server-Timing"].startswith("api;dur=")
-        invalid = client.post("/v1/assistant/ask", headers=credentials[0], json={})
-        assert invalid.status_code == 422
-        assert invalid.headers["X-Request-ID"] != denied.headers["X-Request-ID"]
-        response = client.post("/v1/assistant/ask", headers=credentials[0], json=payload)
-        report = response.json()["timing"]
-        assert report["request_id"] == response.headers["X-Request-ID"]
-        assert report["total_ms"] > 0
-        assert {s["stage"] for s in report["spans"]} >= {
-            "authentication",
-            "router_queue",
-            "router",
-            "conversation_save",
-        }
-        assert "How have" not in json.dumps(report)
-        assert "Authorization" not in json.dumps(report)

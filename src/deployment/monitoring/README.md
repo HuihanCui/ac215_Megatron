@@ -59,10 +59,8 @@ are therefore not part of the repository.
 - **Instances**: the service scales to zero when idle; the first request after an idle period
   shows as a latency spike (cold start), not an error.
 - **5xx per minute** should stay at zero; Monitoring shows "No data" rather than a zero line when
-  there were none, which is the healthy state. A stopped model VM (it halts itself after two
-  hours) does not show up here: the assistant route then answers 200 with `status: "model_error"`,
-  so watch the `model_error` share in the application logs instead, and start the VM with the
-  command in the Cloud Run README. A 503 from that route means no model endpoint is configured.
+  there were none, which is the healthy state. A 503 from the assistant route means the model VM
+  is stopped (it halts itself after two hours); start it with the command in the Cloud Run README.
 
 Observed state and screenshots: [docs/screenshots](../../../docs/screenshots/README.md)
 (`cloud-monitoring-dashboard.png`, `cloud-monitoring-alert.png`).

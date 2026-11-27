@@ -41,11 +41,7 @@ def main() -> int:
             base + "/v1/observations/batch",
             data=body,
             method="POST",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/json",
-                "X-HealthOps-Data-Kind": "synthetic",
-            },
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
         )
         with urllib.request.urlopen(request, timeout=60) as response:
             result = json.load(response)
