@@ -521,3 +521,18 @@ before handoff; no original-tree success is claimed for the timed-out attempt.
   values. No repository settings, main, stash, credentials or paid resources were changed.
 - Local runtime evidence: `.local/kubernetes/eight-metrics/`; downloaded exact-revision
   reports: `.local/final-coverage-ec636cd/`. Changes remain uncommitted on milestone4.
+
+### Publication follow-up: window-loading race — 2026-11-26
+
+- Published the eight-metric/native-chart increment as de4597a on milestone4. Its first CI
+  run (45941654564) passed 16 jobs but exposed a browser timing race: changing the date window
+  updated the heading before replacing the old charts, so an old expanded table could be
+  clicked and then replaced during assertions. Earlier local runs had completed too quickly
+  to reveal this stale-data interaction.
+- `loadOverview` now removes the prior window's charts immediately and marks the region busy
+  until the new results render. Identity reset clears the busy state. Existing chart request
+  epochs still prevent late responses from overwriting a newer window.
+- Added a browser regression that holds the steps response, verifies the new date heading
+  has no stale interactive cards, then releases it and asserts all eight charts and the exact
+  expected missing-value count. All 20 browser tests and five JavaScript tests passed locally;
+  frontend lint/format also passed. No expected evidence or data assertions were relaxed.

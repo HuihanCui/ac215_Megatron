@@ -36,6 +36,7 @@ function endRequest(message = '') {
 function clearIdentity() {
   endRequest(); state.chartEpoch++; state.token = ''; state.user = null; state.config = null; state.retryAt = 0;
   $('identity').textContent = 'Synthetic demo'; $('turns').replaceChildren(); $('charts').replaceChildren();
+  $('charts').setAttribute('aria-busy', 'false');
   $('question').value = ''; $('suggestions').replaceChildren();
   sessionNotice('The demo session ended. Retry to continue.', true);
   $('overview-progress').textContent = ''; setBusy(false); route();
@@ -231,6 +232,8 @@ async function loadOverview() {
   const epoch = ++state.chartEpoch;
   const end = $('end-date').value, start = shiftDate(end, 1 - state.range), timezone = state.config.timezone;
   $('refresh').disabled = true; $('overview-progress').textContent = 'Loading daily values…';
+  // The previous window must not remain interactive under the new date heading.
+  $('charts').replaceChildren(); $('charts').setAttribute('aria-busy', 'true');
   $('date-context').textContent = `${start} to ${end} · ${timezone} · Synthetic history through ${state.config.end_date}`;
   const results = await Promise.allSettled(METRICS.map(m => api(`/v1/tools/daily-summary?${new URLSearchParams({ metric: m.id, start_date: start, end_date: end, timezone })}`)));
   if (epoch !== state.chartEpoch || !state.user) return;
@@ -241,6 +244,7 @@ async function loadOverview() {
     const card = el('article', null, 'metric-card'); card.append(el('h2', METRICS[i].label), el('p', r.reason.message, 'error')); return card;
   }));
   $('refresh').disabled = false; $('overview-progress').textContent = '';
+  $('charts').setAttribute('aria-busy', 'false');
 }
 function renderCard(card) {
   const node = el('article', null, 'evidence-card'); node.dataset.kind = card.kind;

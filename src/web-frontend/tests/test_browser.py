@@ -49,6 +49,29 @@ def test_local_demo_opens_automatically_without_an_account_page(page):
     )
 
 
+def test_changing_window_removes_stale_interactive_values_while_loading(page):
+    from playwright.sync_api import expect
+
+    connect(page)
+    page.locator(".metric-card").first.get_by_text("View daily values").click()
+    expect(page.locator(".metric-card").first.locator("details")).to_have_attribute("open", "")
+    held = []
+    page.route("**/api/v1/tools/daily-summary?metric=steps&**", lambda route: held.append(route))
+    page.get_by_role("button", name="7 days", exact=True).click()
+    expect(page.locator("#date-context")).to_contain_text("2026-11-18")
+    expect(page.locator("#charts")).to_have_attribute("aria-busy", "true")
+    expect(page.locator(".metric-card")).to_have_count(0)
+    expect(page.locator("#overview-progress")).to_have_text("Loading daily values…")
+    assert len(held) == 1
+    held[0].continue_()
+    expect(page.locator("#charts")).to_have_attribute("aria-busy", "false")
+    expect(page.locator(".metric-card")).to_have_count(8)
+    page.locator(".metric-card").first.get_by_text("View daily values").click()
+    expect(
+        page.locator(".metric-card").first.get_by_role("cell", name="No data", exact=True)
+    ).to_have_count(3)
+
+
 def test_browser_real_api_journey_and_clarification(page):
     from playwright.sync_api import expect
 
