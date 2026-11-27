@@ -375,3 +375,11 @@ before handoff; no original-tree success is claimed for the timed-out attempt.
   in container detection; parsing now checks only FFmpeg's declared input format. Eleven new
   tests cover word boundaries, missing images/files, short/low-resolution/silent media, wrong
   containers, decode failures and successful reports that do not claim submission completion.
+
+- Implementation acd3563 passed all 17 jobs in main CI 45916955684. Downloaded all eight JSON
+  coverage artifacts and refreshed the public inventory using exact source paths and JUnit
+  results. API main suite: 853 passed, three documented skips; parity with pandas passed in
+  its separate CI step. All service coverage gates remain above 70%; model-training is 79.68%.
+- The material check also ran successfully in the original Desktop workspace. The local review
+  package contains only the article, referenced figure, MP4, hash report and explanatory README.
+  No cloud deployment, publication, owner review or course submission is marked complete.

@@ -2,8 +2,8 @@
 
 Reviewed November 26, 2026 against the [official MS5 requirements](https://harvard-iacs.github.io/2026-AC215/milestone5/).
 Implementation, observed execution and final submission are separate states. See [PLAN](../../PLAN.md)
-for the ongoing acceptance checklist. Baseline main `3350fcf` passed all 17 jobs in
-[CI 45915414222](https://github.com/HuihanCui/ac215_Megatron/actions/runs/45915414222).
+for the ongoing acceptance checklist. Baseline main `acd3563` passed all 17 jobs in
+[CI 45916955684](https://github.com/HuihanCui/ac215_Megatron/actions/runs/45916955684).
 
 | Official requirement | Observed status / evidence | Work possible without a new VM | Remaining dependency |
 | --- | --- | --- | --- |
