@@ -12,7 +12,7 @@ No forms have been submitted by this workflow.
 | Kubernetes and isolation | `src/deployment/kubernetes`, local and GKE evidence reports | HTTPS, allowed/denied network paths, scaling and bad-image rollback observed; temporary cloud model QA unavailable |
 | CI and container verification | Commit `4f77d1f`; [CI run 45902977466](https://github.com/HuihanCui/ac215_Megatron/actions/runs/45902977466) | All 17 jobs passed, eight image builds, backend coverage gates and browser/API journeys |
 | ML validation/release | `training/promotion.py`, `champion.py`, workflow artifact consumer and release controls | Dirty rejection and clean full-data acceptance; real local release, code-only retention and rollback; remote workflow pending |
-| Delivery communication | Architecture document, evidence index, 742-word blog draft, six-minute local video draft | Draft media and explicit limitations; final publication, event URL/QR and human review pending |
+| Delivery communication | Architecture document, evidence index, 731-word article draft (excluding preamble and image alt text), six-minute local video draft | Draft media and explicit limitations; final publication, event URL/QR and human review pending |
 
 When preparing the assessment, describe the actual work you and teammates performed, decisions
 you can explain, and assistance used. Link to the relevant diff or test evidence. Do not infer

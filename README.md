@@ -41,6 +41,8 @@ The [MS5 architecture](docs/ms5-architecture.md) traces request, isolation and r
 - **Serving decision:** the [same-L4 comparison](docs/evidence/serving-l4-comparison-20261126.md)
   supports Ollama Q4 as the default for this deployment. vLLM is an optional shared backend
   for both Web and iOS; the experiment did not establish a framework-only speed ranking.
+- **Final acceptance:** [official-requirement crosswalk](docs/delivery/ms5-crosswalk.md) and
+  [local material checks](docs/delivery/README.md) (`make delivery-check`).
 - **Final artifacts:** [submission checklist](docs/delivery/submission-checklist.md),
   [blog draft](docs/delivery/blog-draft.md) and [demo storyboard](docs/delivery/demo-script.md).
   A six-minute 720p local MP4 draft is available separately. Publication, final cloud footage,

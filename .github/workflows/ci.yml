@@ -67,6 +67,7 @@ jobs:
         run: >-
           uv run pytest -q tests
           --cov --cov-report=term-missing --cov-report=xml:coverage.xml
+          --cov-report=json:coverage.json
           --cov-report=html:coverage-html --junitxml=test-results.xml
       - name: Serving and training parity (model-training source, needs pandas)
         run: uv run --with pandas pytest -q tests/test_reconcile_model.py
@@ -87,6 +88,7 @@ jobs:
           name: api-service-coverage
           path: |
             src/api-service/coverage.xml
+            src/api-service/coverage.json
             src/api-service/coverage-html
             src/api-service/test-results.xml
           retention-days: 14
@@ -126,6 +128,7 @@ jobs:
         run: >-
           uv run pytest -q --junitxml=test-results.xml
           --cov --cov-report=term-missing --cov-report=xml:coverage.xml
+          --cov-report=json:coverage.json
           --cov-report=html:coverage-html
       - name: Coverage summary
         if: always()
@@ -146,6 +149,7 @@ jobs:
           name: ${{ matrix.service }}-coverage
           path: |
             src/${{ matrix.service }}/coverage.xml
+            src/${{ matrix.service }}/coverage.json
             src/${{ matrix.service }}/coverage-html
             src/${{ matrix.service }}/test-results.xml
           retention-days: 14
@@ -215,7 +219,7 @@ jobs:
           uv run ruff format --check .
           npm run lint
           npm test
-          uv run pytest -q tests/test_gateway.py --cov=web --cov-report=xml:.local/coverage.xml --junitxml=.local/unit-results.xml
+          uv run pytest -q tests/test_gateway.py --cov=web --cov-report=xml:.local/coverage.xml --cov-report=json:.local/coverage.json --junitxml=.local/unit-results.xml
       - name: Browser journey against the real API and isolated database
         run: bash scripts/test_web_browser.sh
       - name: Upload test reports (no tokens or browser traces)
@@ -225,6 +229,7 @@ jobs:
           name: web-frontend-test-results
           path: |
             src/web-frontend/.local/coverage.xml
+            src/web-frontend/.local/coverage.json
             src/web-frontend/.local/unit-results.xml
             src/web-frontend/.local/browser-results.xml
           retention-days: 14

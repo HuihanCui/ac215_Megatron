@@ -355,3 +355,23 @@ before handoff; no original-tree success is claimed for the timed-out attempt.
 - Rechecked baseline main 6ea3f06: CI 45908174517 succeeded; repository cloud variables remain
   unset. Updated PLAN, evidence index and submission checklist without marking blocked runtime
   acceptance complete. See docs/evidence/cloud-capacity-20261126.md.
+
+
+## 2026-11-26: continue non-cloud acceptance and prepare review assets
+
+- Re-read the official MS5 rubric and added a requirement crosswalk separating course criteria,
+  observed execution, project-specific choices and owner-controlled submission steps. L4,
+  vLLM and Vertex are not mandated technologies; the GPU-first constraint belonged to the
+  approved session, which remains closed. No new cloud resources or identity changes were made.
+- Added `make delivery-check`: article-only word counting, local image checks, actual MP4
+  container validation, full audio/video decode, dimensions, duration and SHA-256. A successful
+  report explicitly excludes cloud verification, publication and course submission.
+- The existing draft passes: 731 article words, one available figure, 360.02 s, 1280x720,
+  decoded audio/video and unchanged MP4 hash. An unpublished review package is stored locally.
+- Downloaded all eight report artifacts from green main CI 45915414222 (3350fcf). The XML
+  training report loses package identity for same-named files; CI now also emits JSON coverage
+  reports for exact source-path mapping. Coverage thresholds and tested modules are unchanged.
+- Added failure-path asset tests. A renamed WebM fixture initially exposed filename matching
+  in container detection; parsing now checks only FFmpeg's declared input format. Eleven new
+  tests cover word boundaries, missing images/files, short/low-resolution/silent media, wrong
+  containers, decode failures and successful reports that do not claim submission completion.

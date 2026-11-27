@@ -13,8 +13,8 @@
 #   make dvc-pull   fetch the datasets that the committed .dvc pointers describe
 
 # The commit (with -dirty when there are uncommitted changes) is written into every manifest.
-ifneq ($(filter web-demo web-demo-vllm,$(MAKECMDGOALS)),)
-# The demo does not produce dataset manifests. Avoid a full worktree scan on synced folders.
+ifneq ($(filter web-demo web-demo-vllm delivery-check,$(MAKECMDGOALS)),)
+# These targets do not produce dataset manifests; avoid scanning synced worktrees.
 GIT_COMMIT := $(shell git --git-dir=.git rev-parse --short HEAD 2>/dev/null || echo unknown)
 else
 GIT_COMMIT := $(shell python3 scripts/source_revision.py)
@@ -23,6 +23,12 @@ HOST_UID := $(shell id -u)
 HOST_GID := $(shell id -g)
 export GIT_COMMIT HOST_UID HOST_GID
 DVC ?= uvx --from "dvc[gs]==3.67.1" dvc
+DELIVERY_VIDEO ?= .local/delivery-video/healthops-ms5-local-draft.mp4
+FFMPEG ?= ffmpeg
+
+.PHONY: delivery-check
+delivery-check:
+	python3 scripts/check_delivery.py --video "$(DELIVERY_VIDEO)" --ffmpeg "$(FFMPEG)" --output .local/delivery/material-check.json
 
 .PHONY: run data rag app all dvc-track dvc-pull synthetic-import train-smoke train train-vertex pipeline
 

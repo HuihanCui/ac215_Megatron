@@ -4,6 +4,8 @@ Updated: 2026-11-26. This is the execution plan for the final project, based on 
 [official Milestone 5 requirements](https://harvard-iacs.github.io/2026-AC215/milestone5/)
 and the implemented repository. Checkboxes require evidence, not configuration alone.
 Milestone 4 remains the reproducible local baseline; the final submission is `main`.
+The [requirement crosswalk](docs/delivery/ms5-crosswalk.md) separates official criteria from
+project choices and identifies work that can continue without cloud capacity.
 
 ## Boundaries
 
@@ -102,7 +104,8 @@ Milestone 4 remains the reproducible local baseline; the final submission is `ma
 - [x] Maintain an evidence index distinguishing mocks, local execution and cloud execution.
   `docs/evidence/README.md`; pending cloud observations remain explicit.
 - [ ] Prepare a six-minute demo script/storyboard and an MP4 of at least 720p.
-  Six-minute 1280x720 local draft exported and decoded; final cloud/CI footage and human review pending.
+  Six-minute 1280x720 local draft exported and decoded; `make delivery-check` verifies
+  local media and blog assets. Final content review, footage refresh and submission remain pending.
 - [x] Draft a 600–800 word general-audience blog with accurate visuals and measured claims.
   Draft and rendered aggregate latency figure are prepared; partial cloud results are included.
   Publication remains pending.
