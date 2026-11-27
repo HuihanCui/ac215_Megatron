@@ -1,7 +1,7 @@
-"""Initialize one local synthetic demo, freezing its dates on the first invocation.
+"""Initialize an isolated synthetic demo with a rolling 30-day history.
 
-This is operator tooling, never a public route. It does not read the evaluation corpus,
-download datasets, or contact a cloud database. Data enters through the production upload API.
+Operator-only tooling. The managed synthetic rows use the production schema/fingerprint;
+normal ingestion retains its immutable source-ID contract for every other record.
 """
 
 import argparse
@@ -10,7 +10,6 @@ import os
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import select, text
@@ -21,80 +20,32 @@ from healthops.auth import hash_token
 from healthops.cli import create_user, issue_token
 from healthops.config import Settings
 from healthops.db import build_engine
+from healthops.demo_data import DAYS, VERSION, ZONE, refresh_window, today, window_metadata
+from healthops.demo_data import observations as observations
 from healthops.models import ApiToken, User
 
-ZONE = "America/New_York"
-VERSION = "web-demo-v1"
 
-
-def observations(end: date) -> list[dict]:
-    """42 days, two providers, explicit gaps and a genuine zero-step day."""
-    rows = []
-    for offset in range(42):
-        day = end - timedelta(days=41 - offset)
-        if (end - day).days in {3, 10, 17}:
-            continue
-        for provider in ("healthkit", "google_health"):
-            if provider == "healthkit" and (end - day).days == 5:
-                continue
-            bias = 200 if provider == "google_health" else 0
-            values = {
-                "steps": (0 if (end - day).days == 2 else 4200 + offset % 8 * 350 + bias),
-                "resting_heart_rate": 54 + offset % 5 + (1 if bias else 0),
-                "sleep_duration": 6 * 3600 + offset % 5 * 900 + (300 if bias else 0),
-            }
-            for metric, value in values.items():
-                start = datetime(day.year, day.month, day.day, tzinfo=ZoneInfo(ZONE))
-                if metric == "resting_heart_rate":
-                    start += timedelta(hours=6)
-                    stop, aggregation, unit = start, "sample", "bpm"
-                elif metric == "sleep_duration":
-                    start -= timedelta(hours=1)
-                    stop, aggregation, unit = (
-                        start + timedelta(seconds=value),
-                        "interval_total",
-                        "s",
-                    )
-                else:
-                    stop, aggregation, unit = start + timedelta(days=1), "daily_total", "count"
-                rows.append(
-                    {
-                        "provider": provider,
-                        "source_record_id": f"{VERSION}-{provider}-{metric}-{day}",
-                        "source_device": "synthetic-web-demo",
-                        "metric": metric,
-                        "value": value,
-                        "unit": unit,
-                        "started_at": start.isoformat(),
-                        "ended_at": stop.isoformat(),
-                        "source_timezone": ZONE,
-                        "aggregation": aggregation,
-                    }
-                )
-    return rows
-
-
-def ensure_manifest(folder: Path, end: date) -> dict:
-    folder.mkdir(parents=True, exist_ok=True)
+def validate_manifest(folder: Path):
     path = folder / "demo.json"
-    if path.exists():
-        data = json.loads(path.read_text())
-        if data.get("version") != VERSION or data.get("timezone") != ZONE:
-            raise ValueError("Unexpected demo manifest. Use a separate demo directory.")
-        saved_end = date.fromisoformat(data["end_date"])
-        if date.fromisoformat(data["start_date"]) != saved_end - timedelta(days=41):
-            raise ValueError("Unexpected demo date range. Preserve the original manifest.")
-        return data
-    data = {
-        "version": VERSION,
-        "timezone": ZONE,
-        "start_date": str(end - timedelta(days=41)),
-        "end_date": str(end),
-    }
+    if not path.exists():
+        return
+    data = json.loads(path.read_text())
+    if data.get("version") not in {"web-demo-v1", VERSION} or data.get("timezone") != ZONE:
+        raise ValueError("Unexpected demo manifest. Use a separate demo directory.")
+    saved_end = date.fromisoformat(data["end_date"])
+    days = 42 if data["version"] == "web-demo-v1" else DAYS
+    if date.fromisoformat(data["start_date"]) != saved_end - timedelta(days=days - 1):
+        raise ValueError("Unexpected demo date range. Preserve the original manifest.")
+
+
+def ensure_manifest(folder: Path, end: date, *, rolling=True) -> dict:
+    validate_manifest(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    data = window_metadata(end, rolling=rolling)
     temporary = folder / "demo.json.tmp"
     temporary.write_text(json.dumps(data, indent=2) + "\n")
-    os.chmod(temporary, 0o644)  # Public dates only; no account identity or credentials.
-    temporary.replace(path)
+    os.chmod(temporary, 0o644)
+    temporary.replace(folder / "demo.json")
     return data
 
 
@@ -144,7 +95,7 @@ def ensure_credentials(session: Session, folder: Path) -> dict:
     return credential
 
 
-def initialize(settings: Settings, api_url: str, folder: Path, end: date):
+def initialize(settings: Settings, api_url: str, folder: Path, end: date, *, rolling=True):
     validate_target(settings, api_url)
     engine = build_engine(settings.database_url.get_secret_value())
     try:
@@ -153,7 +104,7 @@ def initialize(settings: Settings, api_url: str, folder: Path, end: date):
             connection.execute(text("SELECT pg_advisory_lock(2154001)"))
             connection.commit()
             try:
-                manifest = ensure_manifest(folder, end)
+                validate_manifest(folder)
                 credential = ensure_credentials(session, folder)
                 with httpx.Client(base_url=api_url, timeout=60, trust_env=False) as client:
                     headers = {
@@ -167,12 +118,13 @@ def initialize(settings: Settings, api_url: str, folder: Path, end: date):
                         or me.json().get("id") != credential["user_id"]
                     ):
                         raise ValueError("Demo account or environment mismatch.")
-                    rows = observations(date.fromisoformat(manifest["end_date"]))
-                    result = client.post(
-                        "/v1/observations/batch", headers=headers, json={"observations": rows}
+                    result = refresh_window(
+                        session, UUID(credential["user_id"]), end, initialize=True
                     )
-                    result.raise_for_status()
-                    return result.json()
+                    session.commit()
+                    # Publish metadata only after the complete data window is durable.
+                    ensure_manifest(folder, end, rolling=rolling)
+                    return result
             finally:
                 session.rollback()
                 connection.execute(text("SELECT pg_advisory_unlock(2154001)"))
@@ -188,11 +140,17 @@ def main():
     parser.add_argument(
         "--end-date",
         type=date.fromisoformat,
-        default=datetime.now(ZoneInfo(ZONE)).date() - timedelta(days=1),
+        default=None,
     )
     args = parser.parse_args()
     try:
-        result = initialize(Settings(), args.api_url, args.output_dir, args.end_date)
+        result = initialize(
+            Settings(),
+            args.api_url,
+            args.output_dir,
+            args.end_date or today(),
+            rolling=args.end_date is None,
+        )
     except Exception as exc:
         # Network and SQL exception messages can contain tokens or database credentials.
         print(

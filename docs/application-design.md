@@ -17,7 +17,7 @@ The MS4 submission entry point is the containerized browser demo. The native Swi
 the companion interface for consented HealthKit upload and native UI development.
 The iOS client holds the HealthKit permission. A separate
 [browser demo](../src/web-frontend/README.md) reads initialized synthetic history through the
-same API contracts; it does not access HealthKit. Its Overview, Ask, and Account screens cover
+same API contracts; it does not access HealthKit. Its Overview and Ask screens, with automatic demo initialization, cover
 charts, clarification, evidence disclosure, connection, and error states. Run `make web-demo`
 and open <http://127.0.0.1:3000> for the local interactive design. Figma export is not complete.
 The Milestone 1 wireframe and the Milestone 2 Simulator screenshots are in
@@ -45,7 +45,7 @@ public edge. The interactive OpenAPI page is at `http://127.0.0.1:8000/docs`.
 
 ### Browser acceptance flow
 
-Run `make web-demo`, open <http://localhost:3000>, choose **Connect local demo**, inspect
+Run `make web-demo`, open <http://localhost:3000> to enter the synthetic demo automatically, inspect
 **Overview**, then ask an explicit-date question and expand **Evidence and sources**.
 The local initializer seeds 42 days through the normal ingestion API before the gateway starts.
 A valid credential is reused; expiring/revoked credentials are renewed for the same account.
@@ -58,7 +58,7 @@ sequenceDiagram
     participant API as Synthetic demo API
     participant DB as Dedicated PostgreSQL
     participant LLM as Host Ollama
-    User->>Browser: Connect local demo
+    User->>Browser: Open Overview or Ask
     Browser->>Web: POST /demo-session (same origin)
     Web->>API: GET /v1/me (server-read credential)
     API->>DB: Authenticate account
@@ -431,8 +431,9 @@ mirrored into `model-training/writer_dpo/` are checked byte for byte; secrets, `
   container by nature; it is built by Xcode (see the frontend README) and talks to the
   containerised API. The browser demo is a separate FastAPI container in the `web-demo`
   profile: browser -> gateway -> existing API image -> isolated PostgreSQL. The API alone
-  calls the shared model endpoint. `demo-init` writes the frozen date manifest and uploads
-  deterministic synthetic records before the frontend starts. Only the opt-in, loopback-bound
+  calls the shared model endpoint. `demo-init` initializes a rolling 30-day synthetic window
+  before the frontend starts. On access, an authenticated, synthetic-only refresh atomically
+  advances the managed records to today; plots, suggestions and evidence use those stored dates. Only the opt-in, loopback-bound
   gateway reads the local credential file; it is never mounted under static assets. See the [service README](../src/web-frontend/README.md).
 - **Cloud**: the same API image already runs on Cloud Run against Cloud SQL
   ([deployment README](../src/deployment/cloud-run/README.md)); Milestone 5 adds deploy-on-merge.

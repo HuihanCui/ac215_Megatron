@@ -3,7 +3,10 @@
 Updated: 2026-11-26. This is the execution plan for the final project, based on the
 [official Milestone 5 requirements](https://harvard-iacs.github.io/2026-AC215/milestone5/)
 and the implemented repository. Checkboxes require evidence, not configuration alone.
-Milestone 4 remains the reproducible local baseline; the final submission is `main`.
+All ongoing development, including Milestone 5, stays on `milestone4`. Do not create new
+`codex/` branches or merge/push changes to `main` without a new explicit user request.
+Any course requirement to submit from `main` is a later handoff decision, not authorization
+to change that branch.
 The [requirement crosswalk](docs/delivery/ms5-crosswalk.md) separates official criteria from
 project choices and identifies work that can continue without cloud capacity.
 
@@ -42,7 +45,13 @@ project choices and identifies work that can continue without cloud capacity.
   Merged implementation c2e105a: main CI 45906616002 passed all 17 jobs; CD/ML jobs
   were skipped because their enable flags remain unset.
 - [x] Preserve a one-command local demo with real-model and authenticated synthetic data checks.
-  Latest `make web-demo` completed with Step 32 generated answer, two cards and 47.983 s API time.
+  `make web-demo` verifies a real Step 32 answer. The browser now enters the synthetic demo
+  automatically with no Account/token form; a fresh browser QA returned two cards in 47.412 s.
+
+- [x] Refresh the synthetic browser history to a rolling 30-day window ending today in
+  America/New_York, with independent source variability/gaps. Local clock-controlled,
+  transaction/isolation and browser tests passed; `make web-demo` completed a real Step 32
+  answer for November 20-26 after upgrading the existing account to v2.
 
 ## 3. Kubernetes deployment
 
@@ -122,3 +131,13 @@ missing. Continue independent implementation and validation while awaiting speci
 Record each completed item with its test or artifact path. Human participation (personal
 assessments, event attendance, approval or course submission) must remain explicitly pending
 until performed; do not fabricate completion.
+
+
+## Current browser refinement
+
+- [x] Add high-contrast source colors, point tooltips and whole-source highlighting, including
+  keyboard focus and touch selection; verify desktop and mobile layouts.
+- [x] Collapse submitted/cancelled clarification controls and retain a compact scope summary.
+- [x] Connect the accepted CPU reconciliation checkpoint to the local Demo and verify the
+  accuracy-question -> date clarification -> real reconciliation -> Step 32 answer journey.
+  The result compares readings with an experimental estimate, not proven device accuracy.

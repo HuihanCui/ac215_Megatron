@@ -34,6 +34,7 @@ delivery-check:
 
 .PHONY: web-demo web-demo-stop
 web-demo:
+	python3 scripts/prepare_demo_reconciliation.py
 	@if [ "$${WEB_DEMO_MODEL_BACKEND:-ollama}" = "vllm" ]; then python3 scripts/check_vllm_demo.py; else python3 scripts/prepare_web_models.py; fi
 	mkdir -p src/api-service/.local/web-demo
 	docker compose --profile web-demo up -d --build demo-api
@@ -42,7 +43,7 @@ web-demo:
 	@for i in $$(seq 30); do \
 	  curl -fsS http://127.0.0.1:3000/health/ready >/dev/null 2>&1 && \
 	    { echo "Web demo ready: http://localhost:3000"; \
-	      echo "Open Account and choose Connect local demo. No token copying is needed."; exit 0; }; \
+	      echo "Open the page to enter the synthetic demo automatically. No account or token entry is needed."; exit 0; }; \
 	  sleep 2; \
 	done; echo "Web demo not ready; inspect docker compose logs web-frontend demo-init"; exit 1
 	@if [ "$${WEB_DEMO_SMOKE:-true}" = "true" ]; then python3 scripts/smoke_web_demo.py; fi

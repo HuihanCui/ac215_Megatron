@@ -10,9 +10,11 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import AwareDatetime
 from sqlalchemy import delete, select
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
+from healthops import demo_data
 from healthops.assistant.contracts import AskRequest, AskResponse
 from healthops.assistant.conversations import ConversationConflict, ConversationStore
 from healthops.assistant.debug_page import DEBUG_PAGE_HTML
@@ -150,6 +152,12 @@ def create_app(
 ) -> FastAPI:
     settings = settings or Settings()
     settings.require_local()
+    if settings.demo_rolling_dates and (
+        settings.data_mode != "synthetic"
+        or make_url(settings.database_url.get_secret_value()).database
+        not in {"healthops_web_demo", "healthops_test"}
+    ):
+        raise ValueError("Rolling demo dates require an isolated synthetic demo database")
     engine = build_engine(settings.database_url.get_secret_value())
 
     @asynccontextmanager
@@ -225,6 +233,19 @@ def create_app(
     @app.get("/v1/me", response_model=UserOut)
     def me(user: UserDep):
         return UserOut.model_validate(user).model_copy(update={"data_mode": settings.data_mode})
+
+    @app.post("/v1/demo/refresh")
+    def refresh_demo(user: UserDep, session: SessionDep):
+        if not settings.demo_rolling_dates:
+            raise HTTPException(404, "Rolling demo is disabled.")
+        end = demo_data.today()
+        try:
+            demo_data.refresh_window(session, user.id, end)
+            session.commit()
+        except ValueError:
+            session.rollback()
+            raise HTTPException(409, "Demo initialization is required.") from None
+        return demo_data.window_metadata(end)
 
     @app.post("/v1/observations/batch", response_model=BatchResult)
     def upload(

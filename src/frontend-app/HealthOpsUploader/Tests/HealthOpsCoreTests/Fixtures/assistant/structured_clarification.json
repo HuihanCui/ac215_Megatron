@@ -123,7 +123,7 @@
     "intent": "summary",
     "language": "en",
     "metrics": [],
-    "router_version": "2026-11-25.1",
+    "router_version": "2026-11-26.1",
     "unresolved_fields": [
       "metrics",
       "time_range"

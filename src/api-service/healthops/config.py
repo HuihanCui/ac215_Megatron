@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     environment: str = "local"
     # Declared by deployment, never inferred from account names or uploaded values.
     data_mode: Literal["development", "synthetic", "personal"] = "development"
+    # Opt-in only for the isolated synthetic browser showcase, never personal ingestion.
+    demo_rolling_dates: bool = False
     # Per-user cap on assistant questions (sliding minute). GPU inference is never anonymous
     # and never unlimited: authentication happens before the limiter and the model.
     assistant_rate_limit_per_minute: int = 10

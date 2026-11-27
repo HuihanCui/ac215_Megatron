@@ -31,12 +31,15 @@ def test_seed_is_valid_deterministic_and_contains_real_gaps_and_zero():
     )
 
 
-def test_first_initialization_freezes_dates_and_public_metadata(tmp_path):
+def test_manifest_tracks_30_day_window_and_keeps_credentials_private(tmp_path):
     first = ensure_manifest(tmp_path, date(2026, 11, 24))
     again = ensure_manifest(tmp_path, date(2026, 12, 15))
-    assert first == again
+    assert first != again
     assert first["end_date"] == "2026-11-24"
-    assert first["start_date"] == "2026-10-14"
+    assert first["start_date"] == "2026-10-26"
+    assert again["end_date"] == "2026-12-15"
+    assert again["start_date"] == "2026-11-16"
+    assert again["rolling_dates"] is True
     assert "token" not in json.loads((tmp_path / "demo.json").read_text())
     assert (tmp_path / "demo.json").stat().st_mode & 0o777 == 0o644
 
@@ -92,7 +95,7 @@ def test_credential_renewal_preserves_account_and_replay_state(engine, tmp_path,
         assert after["user_id"] == before["user_id"]
         assert (after["token"] == before["token"]) == (reason == "valid")
         assert path.stat().st_mode & 0o777 == 0o600
-        assert ensure_manifest(tmp_path, date(2026, 12, 15)) == manifest
+        assert ensure_manifest(tmp_path, date(2026, 11, 24)) == manifest
         assert ensure_credentials(session, tmp_path) == after
         if reason != "valid":
             session.refresh(old)

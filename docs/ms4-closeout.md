@@ -4,6 +4,9 @@ Checked against the [official MS4 requirements](https://harvard-iacs.github.io/2
 on 2026-11-26. This records observed local behavior and remaining submission tasks, not an
 assertion that the team has submitted the milestone.
 
+The historical runs below used v1 fixed dates. The current Demo uses a rolling 30-day v2
+window; see [dates and replay](../src/web-frontend/README.md#dates-and-replay).
+
 ## Acceptance evidence
 
 `make web-demo` built the API and browser images, ran migrations, reused the existing synthetic
@@ -26,7 +29,7 @@ application build contexts. After hydration and this exclusion fix, the original
 
 | Requirement | Evidence / status |
 |---|---|
-| Desktop frontend and API | Overview, Ask, Account, clarification, evidence, loading/error/empty states; [web README](../src/web-frontend/README.md) |
+| Desktop frontend and API | Overview, Ask, automatic demo entry, clarification, evidence, loading/error/empty states; [web README](../src/web-frontend/README.md) |
 | One-command local application | `make web-demo`; prerequisites and verified private Writer artifact are explicit; [Makefile](../Makefile) |
 | Architecture, wireframe, flows, sequence, API contract | [Application design](application-design.md), [earlier wireframe](app-mockup/README.md), [API contract](api-contract.md) |
 | Containerization | Dedicated `web-demo` Compose profile; host-native Ollama on macOS; API and frontend images built successfully |
@@ -47,9 +50,9 @@ application build contexts. After hydration and this exclusion fix, the original
    and submit the full commit hash on Canvas by the official deadline. This work does not
    perform a commit, push or Canvas submission.
 4. **Scope disclosure:** the browser demo exercises synthetic history and the real fine-tuned
-   Writer. It does not install the reference corpus or reconciliation checkpoint. Those
-   separately documented MS2/MS3 components have other commands/evidence; reference and
-   reconciliation card rendering tests do not prove live support in this demo profile.
+   Writer. The updated local demo additionally mounts the verified accepted reconciliation
+   checkpoint and has a real assistant replay. It does not install the reference corpus;
+   reference card rendering tests do not prove live RAG support in this demo profile.
    Confirm the team's presentation covers the earlier components and this limitation.
 
 Figma export is not required for this acceptance: the existing wireframe plus current local

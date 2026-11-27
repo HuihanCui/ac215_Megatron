@@ -6,6 +6,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.request import ProxyHandler, Request, build_opener
 
+from prepare_demo_reconciliation import CHECKPOINT_SHA
+
 BASE = "http://127.0.0.1:3000"
 WRITER = "healthops-writer-focused16-step32:q4_K_M"
 
@@ -34,6 +36,12 @@ def main():
     if identity.get("data_mode") != "synthetic":
         raise ValueError("Synthetic identity required")
     end = date.fromisoformat(config["end_date"])
+    reconciliation = request(
+        f"/api/v1/tools/reconcile?metric=resting_heart_rate&date={end}&timezone=America%2FNew_York",
+        token=token,
+    )
+    if reconciliation.get("artifact_sha256") != CHECKPOINT_SHA or reconciliation.get("q50") is None:
+        raise ValueError("The accepted reconciliation checkpoint did not return an estimate")
     question = f"How did my resting heart rate change from {end - timedelta(days=6)} to {end}?"
     print(
         "Checking one real-model question through the web gateway (may take up to 150 seconds).",
@@ -46,6 +54,7 @@ def main():
     )
     summary = {
         "question": question,
+        "reconciliation_model": reconciliation["model_version"],
         "status": result.get("status"),
         "completion_status": result.get("completion_status"),
         "narrative_status": result.get("narrative_status"),
@@ -67,7 +76,7 @@ def main():
         and summary["cards"] >= 1
     ):
         raise ValueError("Real model smoke did not meet the expected contract")
-    print("Real-model smoke passed. Open http://localhost:3000 and select Connect local demo.")
+    print("Real-model smoke passed. Open http://localhost:3000 to enter the demo automatically.")
 
 
 if __name__ == "__main__":

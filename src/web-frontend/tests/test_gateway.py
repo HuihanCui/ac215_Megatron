@@ -32,7 +32,9 @@ def test_static_and_public_metadata_never_expose_credentials(config):
     with client(config, lambda r: httpx.Response(500)) as web:
         assert web.get("/health/ready").json() == {"status": "ready"}
         response = web.get("/")
-        assert "Meet your demo account" in response.text
+        assert "Your days, at a glance." in response.text
+        assert 'id="token"' not in response.text
+        assert 'id="account-page"' not in response.text
         assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
         assert response.headers["cache-control"] == "no-store"
         assert "token" not in web.get("/demo-config").json()
@@ -396,3 +398,57 @@ def test_public_reconciliation_check_remains_synthetic_and_server_authenticated(
         assert result.status_code == 200 and result.json()["artifact_sha256"] == "a" * 64
         assert paths == ["/v1/me", "/v1/tools/reconcile"]
         assert "server-secret" not in result.text
+
+
+def test_rolling_config_refreshes_only_verified_synthetic_account(config):
+    saved = json.loads(config.read_text())
+    config.write_text(json.dumps({**saved, "rolling_dates": True}))
+    (config.parent / "credentials.json").write_text(
+        json.dumps({"user_id": "demo", "token": "synthetic-secret"})
+    )
+    calls = []
+    metadata = {
+        "version": "web-demo-v2",
+        "timezone": "America/New_York",
+        "start_date": "2026-10-28",
+        "end_date": "2026-11-26",
+        "token": "do-not-leak",
+    }
+
+    def upstream(request):
+        calls.append((request.method, request.url.path))
+        assert request.headers["authorization"] == "Bearer synthetic-secret"
+        if request.url.path == "/v1/me":
+            return httpx.Response(200, json={"id": "demo", "data_mode": "synthetic"})
+        assert request.method == "POST" and request.url.path == "/v1/demo/refresh"
+        return httpx.Response(200, json=metadata)
+
+    with TestClient(
+        create_app(config_path=config, local_session=True, transport=httpx.MockTransport(upstream))
+    ) as web:
+        response = web.get("/demo-config")
+        assert response.status_code == 200
+        assert response.json()["end_date"] == "2026-11-26"
+        assert "token" not in response.json()
+        assert calls == [("GET", "/v1/me"), ("POST", "/v1/demo/refresh")]
+        # The internal refresh operation is not part of the browser proxy allowlist.
+        assert web.post("/api/v1/demo/refresh").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "identity", [{"id": "other", "data_mode": "synthetic"}, {"id": "demo", "data_mode": "personal"}]
+)
+def test_rolling_config_rejects_wrong_identity_before_any_mutation(config, identity):
+    config.write_text(json.dumps({**json.loads(config.read_text()), "rolling_dates": True}))
+    (config.parent / "credentials.json").write_text(
+        json.dumps({"user_id": "demo", "token": "synthetic-secret"})
+    )
+
+    def upstream(request):
+        assert request.method == "GET" and request.url.path == "/v1/me"
+        return httpx.Response(200, json=identity)
+
+    with TestClient(
+        create_app(config_path=config, local_session=True, transport=httpx.MockTransport(upstream))
+    ) as web:
+        assert web.get("/demo-config").status_code == 503

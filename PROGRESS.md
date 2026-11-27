@@ -383,3 +383,90 @@ before handoff; no original-tree success is claimed for the timed-out attempt.
 - The material check also ran successfully in the original Desktop workspace. The local review
   package contains only the article, referenced figure, MP4, hash report and explanatory README.
   No cloud deployment, publication, owner review or course submission is marked complete.
+
+
+## 2026-11-26: automatic synthetic demo entry
+
+- Removed the Account navigation/page and manual token form. Opening Overview or a direct
+  Assistant link now establishes the synthetic session automatically. Reloading preserves the
+  requested route and starts a new in-memory session; no credentials enter browser storage.
+- Kept the existing gateway origin/identity checks and public-mode server-side credentials.
+  Demo-unavailable/expired states disable data controls and offer an explicit retry, with no
+  automatic replay of questions. Clear chat removes only tab-local conversation state.
+- Verification: 17 browser tests against the isolated synthetic test API/DB, 45 gateway tests,
+  five JavaScript tests, lint/format and public-content checks passed. Browser checks cover
+  direct links/reload, initial failure/retry, unconfigured sessions, public mode and expiry.
+- Rebuilt only the local Web container. Real unmocked Step 32 browser QA returned a complete
+  generated answer and two evidence cards in 47.412 s. Three viewport widths (1440, 1280, 390)
+  had no JavaScript errors or horizontal overflow. Recording instructions now reflect auto entry.
+- Removed only the owner's explicitly approved unused local qwen3:14b model. Retained qwen3:8b,
+  the verified Step 32 Writer and the embedding model; no database volume or stash was changed.
+
+### Rolling synthetic browser history — 2026-11-26
+
+- Replaced the fixed v1 history with deterministic v2: 30 days, 145 observations, independent
+  provider noise and missing days. Each metric has source differences in both directions.
+  Values keep the same relative-day shape when the entire calendar moves.
+- Initialization upgraded the existing demo account without removing its database or credentials.
+  API refresh is opt-in, synthetic-database-only, authenticated and scoped to generator-owned
+  rows. Transaction locking prevents duplicate concurrent replacements; rollback preserves the
+  previous window. Ordinary ingestion, real HealthKit data and DVC training data are unchanged.
+- `/demo-config` verifies the configured synthetic identity before internal refresh. The browser
+  polls while visible every 60 seconds and checks on entry/focus/navigation and before questions;
+  rollover updates plots/suggestions and discards old conversation scope. No background job runs
+  while the browser is closed; the next visit advances the window. Explicit `--end-date` remains
+  available for fixed test windows.
+- Local API suite: 861 passed, 1 optional skip; repository tests: 130 passed; gateway: 48 passed;
+  browser: 18 passed; JavaScript: 5 passed. The new tests exercise cross-DST/year translation,
+  provider divergence, atomic rollback, same-day no-op, concurrent refresh, identity gates and
+  page rollover. Browser clock changes are mocked; database changes use real isolated PostgreSQL.
+- `make web-demo` built and started the updated services and ran a real Qwen3-8B / Step 32 Writer
+  question for 2026-11-20 through 2026-11-26: answered, complete, generated, 2 cards,
+  45,961.060 ms API time. This is one integration observation, not a performance benchmark.
+  The visible overview spans 2026-10-28 through 2026-11-26. Desktop 1440/1280 and mobile 390
+  checks found no page errors or horizontal overflow. Evidence is local under
+  `.local/frontend-review/rolling/` and `.local/web-demo/smoke.json`.
+- Public-content, Python formatting/lint and JavaScript lint passed. Test-only PostgreSQL port
+  exposure was removed after verification. No new cloud resources, Git publication or stash
+  changes were needed. Kubernetes rendering is updated and locally tested, not deployed.
+
+### Branch correction requested by the owner — 2026-11-26
+
+- Preserve the completed committed implementation at 3971cc5 on `milestone4` and continue
+  all development there, including Milestone 5. Keep the latest uncommitted UI/data changes local.
+- Restore `main` file contents to 941dc00 (before the two agent-created MS5 merges) using
+  revert commit `b335972`, retaining history. GitHub tree identity was verified against
+  `941dc00`. No force push or history erasure.
+- Remove the merged `codex/ms5-delivery` and `codex/ms5-pipeline-deadline` branches after
+  verifying their commits remain reachable from `milestone4`. Preserve the original stash.
+- Future `main` changes or new branches require a new explicit request; the milestone goal
+  does not override this branch boundary.
+
+### Chart interaction and local reconciliation restored — 2026-11-26
+
+- Apple Health now uses solid blue and Google Health dashed orange. Pointer hover, keyboard
+  focus and tap expose source/date/value while emphasizing every segment/point in that source;
+  other sources fade. Escape/blur restores the plot; missing values remain gaps.
+- Submitted clarification choices collapse into a closed scope summary; source changes,
+  cancellation and new questions close obsolete controls. The next actual clarification is
+  still interactive. Browser tests cover both successful continuation and discarded scope.
+- The Demo previously omitted the reconciliation runtime/checkpoint. Compose now installs CPU
+  inference and mounts the accepted bundle read-only. Startup checks gate/provenance/hash before
+  running; no model bytes enter Git and no cloud VM is involved. The smoke checks an estimate
+  from the pinned model in addition to the existing real Writer question.
+- Router instructions explicitly preserve device reconciliation across metric/day replies to
+  accuracy questions. No guard override was added; invented records and medical claims remain
+  refused. Router metadata is versioned 2026-11-26.1; the iOS protocol fixture was updated.
+- Real gateway replay: the screenshot question retained resting heart rate, asked only for a
+  day, and answered the November 25 continuation in 24.18 s with a reconciliation card.
+  Real Chromium replay clicking only Yesterday completed in 25.47 s, with generated Step 32
+  prose, the evidence card and collapsed controls. Inference was not mocked. These are single
+  observations, not latency benchmarks or proof of real-world device accuracy.
+- Browser: 19 passed; gateway: 48 passed; JS: 5 passed; focused routing/reconciliation: 74
+  passed and 1 optional skip; artifact consumer: 5 passed. A version-only iOS fixture mismatch
+  in the initial full API run was corrected; fixture/iOS-contract checks then passed (16).
+  The final full API rerun passed 861 tests (1 optional skip); repository tests passed 132.
+  Desktop 1280 and mobile 390 previews had no page errors or horizontal overflow.
+- Local evidence: `.local/frontend-review/interactions/` and
+  `.local/frontend-review/reconciliation/`. Changes remain uncommitted on `milestone4`;
+  `main` and the original stash are untouched. No production environment was changed.

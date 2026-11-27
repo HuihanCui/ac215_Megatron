@@ -42,7 +42,7 @@ def build_fixture():
             create_user(session, "Synthetic browser test", credential, days=1)
     finally:
         engine.dispose()
-    ensure_manifest(folder, date(2026, 11, 24))
+    ensure_manifest(folder, date(2026, 11, 24), rolling=False)
 
     def answer_turns():
         return [

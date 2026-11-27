@@ -153,7 +153,7 @@ class RequestSpec(BaseModel):
     baseline: DateWindow | None
     language: Literal["en", "zh"]
     unresolved_fields: list[str]
-    router_version: str = "2026-11-25.1"
+    router_version: str = "2026-11-26.1"
 
 
 ALIASES = {
@@ -331,7 +331,12 @@ English/Chinese mixtures, product names, numbers, dates and short contextual rep
 allowed. Select en/zh for supported dialogue; use en for an unsupported-language refusal.
 
 Device reconciliation: when the user asks which device/channel is closer, why two wearable
-readings disagree, or asks for a reconciled/model-estimated value, task is device_reconciliation.
+readings disagree, asks which is more accurate/reliable, or asks for a reconciled/model-estimated
+value, task is device_reconciliation. An accuracy question is a supported request to compare
+recorded channels with the experimental estimate, NOT a request to invent measurements.
+The downstream tool and answer explicitly distinguish model proximity from proven accuracy.
+Retain this intent when a clarification reply supplies only a metric and a day; do not turn
+that continuation into unsupported/fabrication. Explicit requests to invent records remain refused.
 It requires exactly ONE metric (sleep_duration, steps, resting_heart_rate) and ONE date.
 "Sleep" in an explicit numeric device discrepancy means sleep_duration; generic "how did I
 sleep" still needs clarification. A quoted number is NOT a measurement: never use it as data.
@@ -347,6 +352,13 @@ route_request({"decision":"ready","task":"device_reconciliation","metrics":["sle
 User: Which device is more accurate?
 route_request({"decision":"needs_clarification","task":"device_reconciliation","metrics":[],
 "time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: Which device is more accurate with my resting heart rate?
+route_request({"decision":"needs_clarification","task":"device_reconciliation","metrics":["resting_heart_rate"],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+Assistant: Which single day should I reconcile?
+User: resting_heart_rate; yesterday
+route_request({"decision":"ready","task":"device_reconciliation","metrics":["resting_heart_rate"],
+"time_phrase":"yesterday","baseline_phrase":"","language":"en","reason":"none"})
 User: Reconcile my steps over the past 30 days.
 route_request({"decision":"unsupported","task":"device_reconciliation","metrics":["steps"],
 "time_phrase":"past 30 days","baseline_phrase":"","language":"en","reason":"out_of_scope"})

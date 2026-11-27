@@ -58,10 +58,16 @@ services:
         condition: service_healthy
 
   demo-api:
-    build: ./src/api-service
+    build:
+      context: ./src/api-service
+      args:
+        INSTALL_RECONCILE: "true"
     profiles: ["web-demo"]
     environment:
       <<: *demo-environment
+      HEALTHOPS_DEMO_ROLLING_DATES: "true"
+      HEALTHOPS_RECONCILE_MODEL_DIR: /models/reconcile
+      OMP_NUM_THREADS: "1"
       HEALTHOPS_ASSISTANT_MODEL_BASE_URL: ${WEB_DEMO_MODEL_BASE_URL:-http://host.docker.internal:11434}
       HEALTHOPS_ASSISTANT_MODEL_BACKEND: ${WEB_DEMO_MODEL_BACKEND:-ollama}
       HEALTHOPS_ASSISTANT_MODEL_NAME: ${WEB_DEMO_MODEL_NAME:-qwen3:8b}
@@ -70,6 +76,13 @@ services:
       HEALTHOPS_ASSISTANT_THINKING: "false"
       HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED: ${WEB_DEMO_NARRATIVE_ENABLED:-true}
       HEALTHOPS_ASSISTANT_WRITER_MODEL_NAME: ${WEB_DEMO_WRITER_MODEL_NAME:-healthops-writer-focused16-step32:q4_K_M}
+    volumes:
+      - type: bind
+        source: ${WEB_DEMO_RECONCILE_DIR:-./.local/models/reconciliation}
+        target: /models/reconcile
+        read_only: true
+        bind:
+          create_host_path: false
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

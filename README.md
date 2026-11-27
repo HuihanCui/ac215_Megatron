@@ -83,11 +83,11 @@ pipeline on every push, and an automated test suite at three levels with coverag
 - **Browser frontend**: [src/web-frontend](src/web-frontend/README.md) adds an independent
   FastAPI static UI and same-origin gateway. Run `make web-demo`, then open
   <http://127.0.0.1:3000> for synthetic history, questions, clarification, and evidence cards.
-  Choose **Connect local demo**; no token copying is needed. Startup checks/imports the verified
+  The demo opens automatically without an Account page or token form. Startup checks/imports the verified
   local models and finishes with a real Step 32 question. See the service README for the
   first-machine model artifact prerequisite and [MS4 closeout](docs/ms4-closeout.md) for acceptance evidence.
   The profile uses a dedicated synthetic API/database and reuses the existing model endpoint.
-  Initialization freezes the dates; replay does not duplicate observations. GitHub Actions
+  The 30-day synthetic window rolls to today on access; same-day replay is idempotent. GitHub Actions
   adds gateway coverage, JavaScript tests, Chromium journeys, and a frontend image build.
 - **iOS frontend**: [docs/app-mockup](docs/app-mockup/README.md) and
   [src/frontend-app](src/frontend-app/README.md). Its 71 Swift tests run on a Mac (`swift test`);

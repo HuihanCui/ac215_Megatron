@@ -32,6 +32,15 @@ artifact to a fresh reviewer machine is still a handoff prerequisite, not a comp
 The target never starts a cloud VM. A custom `WEB_DEMO_MODEL_BASE_URL` must already serve both
 models; automated daemon startup/import applies only to the local default endpoint.
 
+The demo also requires the accepted CPU reconciliation bundle at
+`.local/models/reconciliation/` (or `WEB_DEMO_RECONCILE_DIR`), containing `transformer.pt`,
+`meta.json`, `serving.json` and `evaluation.json`. `scripts/prepare_demo_reconciliation.py`
+checks the existing promotion report, policy, training revision and pinned weights SHA
+`aa0ade6eaac5c5c8f03a235268442afa66f38e90a630782517727e6c655c5fef` before startup.
+Obtain the verified bundle from the team's artifact channel; this command does not retrain
+or download it. Compose installs the CPU inference extra and mounts the bundle read-only.
+It is separate from Qwen3 / the Step 32 Writer and needs no GPU or new VM.
+
 From the repository root:
 
 ```bash
@@ -41,17 +50,26 @@ make web-demo-stop
 ```
 
 1. Open <http://127.0.0.1:3000>.
-2. Choose **Connect local demo** on **Account**. No token copying is needed. Manual token
-   entry remains available for debugging; the initializer stores credentials in a 0600 local file.
+2. The synthetic demo connects automatically and opens **Overview**. There is no Account
+   screen or token form. Open `/#ask` to go directly to **Ask your assistant**. If the demo
+   is unavailable, use **Retry demo**; no question is automatically replayed.
 3. **Overview** shows steps, resting heart rate, and sleep duration for 7 or 30 days. Each
-   provider stays separate; gaps are not zeroes. Expand **View daily values** for the table.
+   provider stays separate; gaps are not zeroes. Apple Health uses solid blue and Google Health
+   dashed orange. Hover, focus or tap a point to see its date/value and emphasize the
+   whole source series; the other source fades. Expand **View daily values** for the table.
 4. **Ask your assistant** offers questions with explicit dates taken from the demo manifest.
    Choose a source, send a question, and expand **Evidence and sources**. Ambiguous requests
-   may ask for explicit clarification. **New question** clears the pending continuation while
-   retaining completed answers in the tab; **Disconnect** clears the account and history.
+   may ask for explicit clarification. After confirmation the choices collapse into **Submitted
+   scope**; cancelling or changing source also closes obsolete controls. **New question** clears the pending continuation while
+   retaining completed answers in the tab; **Clear chat** removes this tab's conversation and
+   cancels waiting without disconnecting the demo or deleting any stored records.
 
-The token lives only in JavaScript memory, not cookies, URLs, or browser storage. Reloading
-requires reconnecting. The opt-in local gateway mounts demo state read-only, outside the static directory.
+In local mode the token lives only in JavaScript memory, not cookies, URLs, or browser storage.
+In public mode the browser receives only a non-secret marker; the gateway keeps the actual
+API credential server-side. Reloading
+automatically establishes a new in-memory session. Credentials are still initialized in a
+0600 operator-only file; removing the login UI does not remove backend identity checks.
+The opt-in local gateway mounts demo state read-only, outside the static directory.
 `POST /demo-session` checks a loopback Host, exact same Origin and a custom header, then validates
 the credential against the synthetic API and matching account before returning it to tab memory.
 It is disabled by default outside this localhost-only Compose profile. This convenience endpoint
@@ -86,7 +104,8 @@ uploads and account administration, are blocked. API identity and arithmetic rem
 The model endpoint is configurable with `WEB_DEMO_MODEL_BASE_URL`; it must be reachable from
 `demo-api` and expose the existing Ollama contract. A shared model container on the same Docker
 network can be addressed by its service name. Cloud provisioning, a new model container, RAG
-ingestion, and reconciliation checkpoint installation are not part of this demo target.
+and RAG ingestion are not part of this demo target. The accepted reconciliation checkpoint
+is a verified local prerequisite mounted into the demo API.
 
 The profile uses localhost ports 3000 (web) and 8001 (API); its database has no host port.
 It does not start the personal `api`/`db` stack. Use `make web-demo` for first startup: it
@@ -94,25 +113,38 @@ creates the manifest before the frontend mounts the file.
 
 ## Dates and replay
 
-`healthops.web_demo.ensure_manifest` freezes a 42-day interval ending yesterday in
-`America/New_York` on the first run. Later runs reuse that interval and account even when the
-calendar changes. The browser defaults to the saved end date; it does not send a fake `today`
-to the assistant. Prefer the explicit-date suggestions when returning to an older demo.
+The default demo shows a stable 30-day synthetic history ending **today in
+America/New_York**. `healthops.demo_data.observations` uses independent seeded noise and
+missing days for Apple Health and Google Health around shared activity patterns. Their
+curves cross instead of differing by a fixed offset. There are 145 observations across
+steps, resting heart rate and sleep duration; zero steps and missing records remain distinct.
+Sleep is a vendor daily total, not an invented overnight sample. Today's values are
+illustrative synthetic daily values, not an assertion of a completed real day.
 
-`observations` generates 231 synthetic records across two providers and three metrics,
-including missing days and a zero-step day. Local-midnight daily records preserve DST offsets.
-The bootstrap uses stable source IDs, the normal batch upload endpoint, and the required
-`X-HealthOps-Data-Kind: synthetic` marker. Replays are duplicates, not new history. A PostgreSQL
-advisory lock serializes initializers across the account-creation commit.
+`make web-demo` initializes this window without recreating the account. On page entry,
+`/demo-config` verifies the configured synthetic identity and calls the internal authenticated
+`POST /v1/demo/refresh`. The API uses its own calendar date, validates the production observation
+schema, and atomically replaces only that account's generator-owned `web-demo-v1-` or
+`web-demo-v2-` records. An advisory transaction lock serializes simultaneous refreshes.
+Identical fingerprints make same-day refresh a no-op. Other records and accounts remain intact.
+The API flag `HEALTHOPS_DEMO_ROLLING_DATES=true` is restricted to isolated synthetic demo/test
+databases and is off by default. The browser proxy does not expose the internal refresh route.
+
+The visible page checks every 60 seconds, on focus/navigation and before submitting a question.
+After a date change it reloads plots and suggestions and clears the old conversation, including
+pending clarification, so an old date scope is not replayed. Closed pages need no background
+job: the next visit materializes the current window. No data is shifted merely by relabeling
+charts. The manifest stores bootstrap metadata; in rolling mode the API response is authoritative,
+including when the deployment mounts the manifest read-only. An explicit initializer
+`--end-date YYYY-MM-DD` creates a fixed window for reproducible tests instead.
 
 The initializer renews a revoked token or a token with less than one day remaining, retaining
-the same account, frozen dates and observations. The previous token is revoked; the replacement
-file is published atomically with mode 0600. A valid token is reused. Missing credentials for an
-existing database or a mismatched identity fail closed: preserve the local state and volume
-together; these cases require operator recovery, not silent account recreation. Changing only
-`demo.json` is not a supported way to move existing observations to new dates. For a genuinely
-new demo, intentionally reset only this profile's database and local state after preserving
-anything needed; never run a blanket `docker compose down -v` against other application data.
+the same account. The previous token is revoked; its replacement is published atomically with
+mode 0600. A valid token is reused. Missing credentials for an existing database or a mismatched
+identity fail closed: preserve local state and the volume together. These cases require operator
+recovery, not silent account recreation. Legacy v1 manifests are explicitly upgraded in place;
+no database reset or volume deletion is needed. This generator does not alter DVC datasets,
+evaluation fixtures or personal HealthKit history.
 
 ## UI states and contracts
 
@@ -191,3 +223,18 @@ The gateway preserves API timing headers and adds its own identity/upstream/tota
 See [request timing](../../docs/request-timing.md) for the interpretation and local observations.
 The same backend instrumentation is available to iOS; updating this local demo does not update
 a cloud-backed phone installation.
+
+
+## Device reconciliation in the assistant
+
+Ask "Which device is more accurate with my resting heart rate?", choose **Yesterday**, and
+confirm. The router retains the metric and requests only the missing day. The shared API calls
+`reconcile_devices` using stored synthetic readings and the CPU Transformer history window.
+The evidence card includes q50, the nominal 90% interval, recorded values and deviations.
+"Closer to the estimate" does not prove device accuracy; the synthetic-trained model's
+qualifications remain visible. Only one supported metric and one day are accepted. No-data,
+unsupported metrics, requests to invent records and medical judgements retain their guards.
+
+The real local November 25 replay completed with a reconciliation card and a generated Step 32
+answer. Scripted browser tests separately verify the collapsed controls and point highlighting;
+these UI tests do not measure model quality.

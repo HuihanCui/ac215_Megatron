@@ -4,6 +4,7 @@ import json
 import os
 import time
 from contextlib import asynccontextmanager
+from datetime import date, timedelta
 from pathlib import Path
 
 import httpx
@@ -126,16 +127,42 @@ def create_app(
         return {"status": "ready"}
 
     @app.get("/demo-config")
-    def demo_config():
+    async def demo_config(request: Request):
         try:
             data = json.loads(config.read_text())
+            rolling = data.get("rolling_dates") is True
+            if rolling:
+                if not (local_session or public_origin):
+                    raise ValueError("Demo sessions disabled")
+                credential = read_credential()
+                headers = {"Authorization": f"Bearer {credential['token']}"}
+                client = request.app.state.upstream
+                identity = await client.get("/v1/me", headers=headers)
+                identity.raise_for_status()
+                account = identity.json()
+                if (
+                    account.get("data_mode") != "synthetic"
+                    or account.get("id") != credential["user_id"]
+                ):
+                    raise ValueError("Unexpected demo identity")
+                response = await client.post("/v1/demo/refresh", headers=headers)
+                response.raise_for_status()
+                data = response.json()
+                if (
+                    data.get("version") != "web-demo-v2"
+                    or data.get("timezone") != "America/New_York"
+                    or date.fromisoformat(data["start_date"])
+                    != date.fromisoformat(data["end_date"]) - timedelta(days=29)
+                ):
+                    raise ValueError("Unexpected rolling date window")
             return {
                 **{key: data[key] for key in PUBLIC_CONFIG_KEYS},
+                "rolling_dates": rolling,
                 "local_session": local_session,
                 "public_session": bool(public_origin),
             }
-        except (OSError, ValueError, KeyError, TypeError):
-            raise HTTPException(503, "Demo initialization has not completed.") from None
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, httpx.HTTPError):
+            raise HTTPException(503, "Demo initialization is unavailable.") from None
 
     @app.post("/demo-session")
     async def demo_session(request: Request):

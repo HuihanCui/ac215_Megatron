@@ -24,10 +24,7 @@ def require_browser_stack():
 def connect(page):
     from playwright.sync_api import expect
 
-    credential = json.loads((STATE / "credentials.json").read_text())
     page.goto(BASE)
-    page.get_by_label("Demo account token").fill(credential["token"])
-    page.get_by_role("button", name="Connect account", exact=True).click()
     expect(page.get_by_role("heading", name="Your days, at a glance.")).to_be_visible()
     expect(page.locator(".metric-card")).to_have_count(3)
 
@@ -39,14 +36,14 @@ def screenshot(page, name):
     page.screenshot(path=str(folder / f"{name}.png"), full_page=True)
 
 
-def test_local_demo_connects_without_copying_a_token(page):
+def test_local_demo_opens_automatically_without_an_account_page(page):
     from playwright.sync_api import expect
 
     page.goto(BASE)
-    page.get_by_role("button", name="Connect local demo", exact=True).click()
     expect(page.get_by_role("heading", name="Your days, at a glance.")).to_be_visible()
     expect(page.locator(".metric-card")).to_have_count(3)
-    assert page.locator("#token").input_value() == ""
+    expect(page.locator("#token, #account-page")).to_have_count(0)
+    expect(page.get_by_role("link", name="Account", exact=True)).to_have_count(0)
     assert (
         page.evaluate("Object.keys(localStorage).length + Object.keys(sessionStorage).length") == 0
     )
@@ -57,6 +54,8 @@ def test_browser_real_api_journey_and_clarification(page):
 
     connect(page)
     screenshot(page, "overview")
+    page.get_by_role("button", name="7 days", exact=True).click()
+    expect(page.locator("#date-context")).to_contain_text("2026-11-18")
     page.locator(".metric-card").first.get_by_text("View daily values").click()
     expect(
         page.locator(".metric-card").first.get_by_role("cell", name="0 steps", exact=True)
@@ -92,14 +91,17 @@ def test_browser_real_api_journey_and_clarification(page):
     screenshot(page, "clarification")
     page.get_by_label("Additional clarification").fill("steps from 2026-11-18 to 2026-11-24")
     page.get_by_role("button", name="Confirm scope").click()
+    expect(page.locator(".clarification")).to_have_count(0)
+    expect(page.locator(".completed-clarification")).not_to_have_attribute("open", "")
+    expect(page.get_by_text("Submitted scope", exact=True)).to_be_visible()
     expect(page.locator(".answer-meta")).to_have_count(2)
     expect(page.locator(".answer-meta").last).to_have_text(
         "Explanation checked against the evidence cards"
     )
-    page.get_by_role("link", name="Account", exact=True).click()
-    page.get_by_role("button", name="Disconnect and clear history").click()
+    page.get_by_role("button", name="Clear chat", exact=True).click()
     expect(page.locator("#turns")).to_be_empty()
-    expect(page.locator("#charts")).to_be_empty()
+    expect(page.locator(".metric-card")).to_have_count(3)
+    expect(page.get_by_role("button", name="Send question", exact=True)).to_be_enabled()
 
 
 @pytest.mark.parametrize(
@@ -238,8 +240,10 @@ def test_expired_token_clears_account_charts_and_history(page):
     page.get_by_role("link", name="Ask your assistant", exact=True).first.click()
     page.get_by_label("Ask a question or add a detail").fill("Show my steps yesterday.")
     page.get_by_role("button", name="Send question", exact=True).click()
-    expect(page.get_by_role("heading", name="Meet your demo account.")).to_be_visible()
-    expect(page.locator("#global-notice")).to_contain_text("Your token was rejected")
+    expect(page.get_by_role("heading", name="Ask about your history.")).to_be_visible()
+    expect(page.locator("#global-notice")).to_contain_text("The demo session expired")
+    expect(page.get_by_role("button", name="Retry demo", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Send question", exact=True)).to_be_disabled()
     expect(page.locator("#turns")).to_be_empty()
     expect(page.locator("#charts")).to_be_empty()
 
@@ -268,10 +272,11 @@ def test_source_change_discards_pending_clarification(page):
     page.get_by_role("button", name="Send question", exact=True).click()
     expect(page.get_by_label("Additional clarification")).to_be_enabled()
     page.get_by_label("Data source", exact=True).select_option("google_health")
-    expect(page.get_by_label("Additional clarification")).to_be_disabled()
+    expect(page.get_by_label("Additional clarification")).to_have_count(0)
+    expect(page.get_by_text("Clarification closed", exact=True)).to_be_visible()
     page.get_by_label("Ask a question or add a detail").fill("Show my steps yesterday.")
     page.get_by_role("button", name="Send question", exact=True).click()
-    expect(page.get_by_label("Additional clarification")).to_have_count(2)
+    expect(page.get_by_label("Additional clarification")).to_have_count(1)
     assert len(bodies) == 2
     assert bodies[1]["provider"] == "google_health"
     assert "conversation_id" not in bodies[1]
@@ -377,9 +382,117 @@ def test_public_demo_connection_has_no_token_form(page):
     page.goto(BASE)
     expect(page.get_by_label("Demo account token")).to_be_hidden()
     expect(page.get_by_role("button", name="Connect account", exact=True)).to_be_hidden()
-    page.get_by_role("button", name="Explore synthetic demo", exact=True).click()
     expect(page.get_by_role("heading", name="Your days, at a glance.")).to_be_visible()
     expect(page.locator(".metric-card")).to_have_count(3)
     assert (
         page.evaluate("Object.keys(localStorage).length + Object.keys(sessionStorage).length") == 0
     )
+
+
+def test_direct_assistant_link_connects_without_redirecting(page):
+    from playwright.sync_api import expect
+
+    page.goto(BASE + "/#ask")
+    expect(page.get_by_role("heading", name="Ask about your history.")).to_be_visible()
+    expect(page.get_by_label("Ask a question or add a detail")).to_be_enabled()
+    expect(page.locator("#session-status")).to_be_hidden()
+    assert page.url.endswith("#ask")
+    page.reload()
+    expect(page.get_by_label("Ask a question or add a detail")).to_be_enabled()
+    assert page.url.endswith("#ask")
+
+
+def test_unavailable_demo_retries_once_on_request_without_a_token_prompt(page):
+    from playwright.sync_api import expect
+
+    attempts = []
+
+    def session(route):
+        attempts.append(route.request.method)
+        if len(attempts) == 1:
+            route.fulfill(status=503, json={"detail": "synthetic unavailable"})
+        else:
+            route.continue_()
+
+    page.route("**/demo-session", session)
+    page.goto(BASE + "/#ask")
+    expect(page.locator("#session-message")).to_contain_text("temporarily unavailable")
+    expect(page.get_by_label("Ask a question or add a detail")).to_be_disabled()
+    expect(page.locator("input[type=password]")).to_have_count(0)
+    assert attempts == ["POST"]
+    page.get_by_role("button", name="Retry demo", exact=True).click()
+    expect(page.locator("#session-status")).to_be_hidden()
+    expect(page.get_by_label("Ask a question or add a detail")).to_be_enabled()
+    assert attempts == ["POST", "POST"]
+    assert page.url.endswith("#ask")
+
+
+def test_unconfigured_demo_does_not_offer_manual_credentials(page):
+    from playwright.sync_api import expect
+
+    config = json.loads((STATE / "demo.json").read_text())
+    page.route(
+        "**/demo-config",
+        lambda route: route.fulfill(
+            json={**config, "local_session": False, "public_session": False}
+        ),
+    )
+    page.goto(BASE)
+    expect(page.locator("#session-message")).to_contain_text("not available yet")
+    expect(page.get_by_role("button", name="Retry demo", exact=True)).to_be_visible()
+    expect(page.locator("input[type=password]")).to_have_count(0)
+    expect(page.locator("#refresh")).to_be_disabled()
+
+
+def test_daily_refresh_updates_visible_dates_and_discards_old_conversation(page):
+    """UI clock transition; separate database tests verify actual row replacement."""
+    from playwright.sync_api import expect
+
+    config = json.loads((STATE / "demo.json").read_text())
+    current = {**config, "local_session": True, "public_session": False, "rolling_dates": True}
+    page.route("**/demo-config", lambda route: route.fulfill(json=current))
+    connect(page)
+    expect(page.get_by_role("button", name="30 days", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    page.get_by_role("link", name="Ask your assistant", exact=True).first.click()
+    page.locator("#turns").evaluate("node => { node.textContent = 'Earlier synthetic answer'; }")
+    current.update(start_date="2026-10-27", end_date="2026-11-25")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator("#end-date")).to_have_value("2026-11-25")
+    expect(page.locator("#suggestions")).to_contain_text("2026-11-25")
+    expect(page.locator("#turns")).to_be_empty()
+    expect(page.locator("#ask-notice")).to_contain_text("refreshed for today")
+    assert page.url.endswith("#ask")
+
+
+def test_chart_hover_focus_and_source_highlight(page):
+    from playwright.sync_api import expect
+
+    connect(page)
+    chart = page.locator(".interactive-chart").first
+    google = chart.locator('.chart-channel[data-provider="google_health"]')
+    apple = chart.locator('.chart-channel[data-provider="healthkit"]')
+    point = google.locator(".point-hit").last
+    point.hover()
+    expect(chart.get_by_role("tooltip")).to_have_text(
+        point.get_attribute("aria-label").split(" · ", 1)[1]
+    )
+    expect(google).to_have_class("chart-channel google_health highlighted")
+    expect(apple).to_have_class("chart-channel healthkit dimmed")
+    assert google.locator(".series").first.evaluate(
+        "el => getComputedStyle(el).stroke"
+    ) != apple.locator(".series").first.evaluate("el => getComputedStyle(el).stroke")
+    page.get_by_role("heading", name="Your days, at a glance.").hover()
+    expect(chart.get_by_role("tooltip")).to_have_count(0)
+    point = apple.locator(".point-hit").last
+    point.focus()
+    expect(chart.get_by_role("tooltip")).to_have_text(
+        point.get_attribute("aria-label").split(" · ", 1)[1]
+    )
+    expect(apple).to_have_class("chart-channel healthkit highlighted")
+    expect(google).to_have_class("chart-channel google_health dimmed")
+    point.press("Escape")
+    expect(chart.get_by_role("tooltip")).to_have_count(0)
+    expect(google).to_have_class("chart-channel google_health")
+    expect(apple).to_have_class("chart-channel healthkit")

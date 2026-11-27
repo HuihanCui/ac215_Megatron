@@ -266,6 +266,7 @@ def render(
             "HEALTHOPS_ENVIRONMENT": "local",
             "HEALTHOPS_ASSISTANT_RATE_LIMIT_BACKEND": "postgres",
             "HEALTHOPS_DATA_MODE": "synthetic",
+            "HEALTHOPS_DEMO_ROLLING_DATES": "true",
             "HEALTHOPS_ASSISTANT_MODEL_BASE_URL": model_url,
             "HEALTHOPS_ASSISTANT_MODEL_BACKEND": backend,
             "HEALTHOPS_ASSISTANT_MODEL_NAME": model_name,

@@ -2,8 +2,8 @@ import { METRICS, providerLabel, shiftDate, seriesFrom, segments, formatValue,
   explanationLabel, clarificationReply } from './domain.js';
 
 const $ = id => document.getElementById(id);
-const state = { token: '', user: null, config: null, range: 7, epoch: 0, chartEpoch: 0,
-  pending: null, controller: null, retryAt: 0 };
+const state = { token: '', user: null, config: null, range: 30, epoch: 0, chartEpoch: 0,
+  pending: null, controller: null, retryAt: 0, connecting: false, refreshing: null, preparing: false };
 function el(tag, text, cls) {
   const node = document.createElement(tag);
   if (text != null) node.textContent = text;
@@ -13,31 +13,31 @@ function el(tag, text, cls) {
 function notice(id, message) { $(id).textContent = message; $(id).hidden = !message; }
 function route() {
   let page = location.hash.slice(1) || 'overview';
-  if (!['overview', 'ask', 'account'].includes(page)) page = 'overview';
-  if (!state.user) page = 'account';
-  for (const name of ['overview', 'ask', 'account']) $(`${name}-page`).hidden = name !== page;
+  if (!['overview', 'ask'].includes(page)) page = 'overview';
+  for (const name of ['overview', 'ask']) $(`${name}-page`).hidden = name !== page;
   for (const link of document.querySelectorAll('[data-page]')) {
     if (link.dataset.page === page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
 }
 function setBusy(busy) {
-  $('send').disabled = busy || Date.now() < state.retryAt;
+  $('send').disabled = !state.user || state.preparing || busy || Date.now() < state.retryAt;
   $('stop').hidden = !busy;
   $('ask-progress').textContent = busy ? 'Working with your records…' : '';
 }
 function endRequest(message = '') {
   state.epoch++; state.controller?.abort(); state.controller = null; state.pending = null;
-  for (const control of document.querySelectorAll('.clarification button,.clarification input')) control.disabled = true;
+  collapseClarifications('Clarification closed');
   for (const waiting of document.querySelectorAll('[data-waiting]')) {
     waiting.textContent = 'Stopped waiting. The server may still finish.'; delete waiting.dataset.waiting;
   }
   setBusy(false); notice('ask-notice', message);
 }
 function clearIdentity() {
-  endRequest(); state.chartEpoch++; state.token = ''; state.user = null; state.retryAt = 0;
-  $('identity').textContent = 'Not connected'; $('turns').replaceChildren(); $('charts').replaceChildren();
-  $('question').value = ''; $('disconnect').hidden = true; $('refresh').disabled = false;
+  endRequest(); state.chartEpoch++; state.token = ''; state.user = null; state.config = null; state.retryAt = 0;
+  $('identity').textContent = 'Synthetic demo'; $('turns').replaceChildren(); $('charts').replaceChildren();
+  $('question').value = ''; $('suggestions').replaceChildren();
+  sessionNotice('The demo session ended. Retry to continue.', true);
   $('overview-progress').textContent = ''; setBusy(false); route();
 }
 async function api(path, { body, signal, token = state.token } = {}) {
@@ -52,7 +52,7 @@ async function api(path, { body, signal, token = state.token } = {}) {
     request_id: response.headers.get('X-Request-ID'),
   };
   if (!response.ok) {
-    const messages = { 401: 'Your token was rejected. Reconnect with a valid demo token.',
+    const messages = { 401: 'The demo session expired. Retry to continue.',
       409: 'This clarification expired or was already used. Start a new question.',
       422: 'Check the question, dates and time zone, then try again.',
       429: 'Too many questions. Wait before trying again.',
@@ -67,31 +67,67 @@ async function api(path, { body, signal, token = state.token } = {}) {
   }
   return data;
 }
-async function connect(event, local = false) {
-  event.preventDefault(); let token = $('token').value.trim(); if (!local && !token) return;
-  clearIdentity(); const epoch = state.epoch;
-  $('connect').disabled = true; $('connect-message').textContent = 'Verifying the demo account…';
-  $('connect-local').disabled = true;
+function sessionNotice(message, retry = false) {
+  $('session-message').textContent = message; $('session-status').hidden = !message;
+  $('session-retry').hidden = !retry;
+  for (const id of ['refresh', 'end-date', 'provider', 'question', 'new-question', 'clear-history']) $(id).disabled = !state.user;
+  for (const button of document.querySelectorAll('[data-range]')) button.disabled = !state.user;
+  setBusy(Boolean(state.controller));
+}
+async function connectDemo() {
+  if (state.connecting) return;
+  clearIdentity(); state.connecting = true;
+  const epoch = state.epoch, controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+  sessionNotice('Loading the synthetic demo…');
   try {
-    if (local) {
-      const session = await fetch('/demo-session', { method: 'POST', headers: { 'X-HealthOps-Demo': 'connect' } });
-      if (!session.ok) throw new Error('Demo connection failed. Please try again shortly.');
-      token = (await session.json()).token;
-    }
-    const user = await api('/v1/me', { token });
-    const configResponse = await fetch('/demo-config');
-    if (!configResponse.ok) throw new Error('Demo initialization has not completed. Run make web-demo.');
+    const configResponse = await fetch('/demo-config', { signal: controller.signal });
+    if (!configResponse.ok) throw new Error('The demo is temporarily unavailable. Please try again.');
     const config = await configResponse.json();
+    if (!(config.local_session || config.public_session))
+      throw new Error('The demo is not available yet. Please try again later.');
+    const session = await fetch('/demo-session', { method: 'POST', signal: controller.signal,
+      headers: { 'X-HealthOps-Demo': 'connect' } });
+    if (!session.ok) throw new Error('The demo is temporarily unavailable. Please try again.');
+    const token = (await session.json()).token;
+    const user = await api('/v1/me', { token, signal: controller.signal });
     if (epoch !== state.epoch) return;
-    if (user.data_mode !== 'synthetic') throw new Error('A synthetic demo environment is required.');
-    state.token = token; state.user = user; state.config = config; $('token').value = '';
+    if (user.data_mode !== 'synthetic') throw new Error('This demo is temporarily unavailable.');
+    state.token = token; state.user = user; state.config = config;
     notice('global-notice', '');
-    $('identity').textContent = `${user.display_name} · ${config.timezone}`;
-    $('connect-message').textContent = `Connected as ${user.display_name}.`;
-    $('disconnect').hidden = false; $('end-date').value = config.end_date;
-    suggestions(); location.hash = '#overview'; route(); await loadOverview();
-  } catch (error) { $('connect-message').textContent = error.message; }
-  finally { $('connect').disabled = false; $('connect-local').disabled = false; }
+    $('identity').textContent = `Synthetic demo · ${config.timezone}`;
+    $('end-date').value = config.end_date;
+    sessionNotice(''); suggestions(); route();
+    clearTimeout(timeout);
+    await loadOverview();
+  } catch (error) {
+    if (epoch === state.epoch) sessionNotice(controller.signal.aborted
+      ? 'The demo took too long to load. Please try again.'
+      : error.message, true);
+  } finally { clearTimeout(timeout); state.connecting = false; }
+}
+async function refreshDemoWindow() {
+  if (!state.user || !state.config?.rolling_dates) return false;
+  if (state.refreshing) return state.refreshing;
+  const epoch = state.epoch;
+  state.refreshing = (async () => {
+    const response = await fetch('/demo-config', { signal: window.AbortSignal.timeout(20_000) });
+    if (!response.ok) throw new Error('Demo dates are temporarily unavailable.');
+    const config = await response.json();
+    if (epoch !== state.epoch || !state.user) return false;
+    if (config.end_date === state.config.end_date && config.version === state.config.version) return false;
+    endRequest('The demo has refreshed for today. Start a new question with the updated dates.');
+    $('turns').replaceChildren(); $('question').value = '';
+    state.config = config; $('end-date').value = config.end_date;
+    suggestions(); await loadOverview();
+    return true;
+  })().catch(() => {
+    if (epoch === state.epoch) {
+      clearIdentity(); sessionNotice('The demo could not refresh. Please try again.', true);
+    }
+    return true;
+  }).finally(() => { state.refreshing = null; });
+  return state.refreshing;
 }
 function suggestions() {
   const end = state.config.end_date, start = shiftDate(end, -6);
@@ -110,7 +146,9 @@ function svg(tag, attrs = {}, text) {
   return n;
 }
 function chart(channels, label) {
-  const node = svg('svg', { viewBox: '0 0 600 190', class: 'plot', role: 'img', 'aria-label': `${label}. Gaps indicate missing or unusable values.` });
+  const wrap = el('div', null, 'interactive-chart');
+  const tooltip = el('div', null, 'chart-tooltip'); tooltip.hidden = true; tooltip.setAttribute('role', 'tooltip');
+  const node = svg('svg', { viewBox: '0 0 600 190', class: 'plot', role: 'group', 'aria-label': `${label}. Gaps indicate missing or unusable values.` });
   const dates = [...new Set(channels.flatMap(s => s.points.map(p => p.date)))].sort();
   const values = channels.flatMap(s => s.points.filter(p => p.quality === 'value').map(p => p.value));
   if (!values.length) return el('p', 'No reliable values in this range.', 'empty');
@@ -127,16 +165,37 @@ function chart(channels, label) {
     if (i % Math.max(1, Math.floor(dates.length / 5)) === 0 || i === dates.length - 1)
       node.append(svg('text', { x: x(day), y: 178, 'text-anchor': 'middle' }, day.slice(5)));
   });
+  const clear = () => {
+    tooltip.hidden = true;
+    for (const group of node.querySelectorAll('.chart-channel')) group.classList.remove('highlighted', 'dimmed');
+  };
   for (const channel of channels) {
-    for (const run of segments(channel.points)) node.append(svg('polyline', {
+    const group = svg('g', { class: `chart-channel ${channel.provider}`, 'data-provider': channel.provider });
+    for (const run of segments(channel.points)) group.append(svg('polyline', {
       points: run.map(p => `${x(p.date)},${y(p.value)}`).join(' '), class: `series ${channel.provider}`,
     }));
     for (const p of channel.points.filter(p => p.quality === 'value')) {
+      const text = `${providerLabel(channel.provider)} · ${p.date} · ${formatValue(p.raw, channel.unit)}`;
       const dot = svg('circle', { cx: x(p.date), cy: y(p.value), r: 3.5, class: `point ${channel.provider}` });
-      dot.append(svg('title', {}, `${p.date}: ${formatValue(p.raw, channel.unit)} · ${providerLabel(channel.provider)}`)); node.append(dot);
+      const hit = svg('circle', { cx: x(p.date), cy: y(p.value), r: 10, class: 'point-hit', tabindex: '0', role: 'button', 'aria-label': text });
+      const show = () => {
+        for (const other of node.querySelectorAll('.chart-channel')) {
+          other.classList.toggle('highlighted', other === group); other.classList.toggle('dimmed', other !== group);
+        }
+        tooltip.textContent = `${p.date} · ${formatValue(p.raw, channel.unit)}`; tooltip.hidden = false;
+        const bounds = wrap.getBoundingClientRect(), point = dot.getBoundingClientRect();
+        tooltip.style.left = `${Math.max(0, Math.min(point.x - bounds.x - tooltip.offsetWidth / 2, bounds.width - tooltip.offsetWidth))}px`;
+        tooltip.style.top = `${Math.max(0, point.y - bounds.y - tooltip.offsetHeight - 10)}px`;
+      };
+      hit.addEventListener('pointerenter', show); hit.addEventListener('pointerleave', clear);
+      hit.addEventListener('focus', show); hit.addEventListener('blur', clear);
+      hit.addEventListener('click', show);
+      hit.addEventListener('keydown', event => { if (event.key === 'Escape') { hit.blur(); clear(); } });
+      group.append(dot, hit);
     }
+    node.append(group);
   }
-  return node;
+  wrap.append(node, tooltip); return wrap;
 }
 function table(headers, rows) {
   const wrap = el('div', null, 'table-wrap'), t = el('table'), head = el('thead'), tr = el('tr');
@@ -172,7 +231,7 @@ async function loadOverview() {
   const epoch = ++state.chartEpoch;
   const end = $('end-date').value, start = shiftDate(end, 1 - state.range), timezone = state.config.timezone;
   $('refresh').disabled = true; $('overview-progress').textContent = 'Loading daily values…';
-  $('date-context').textContent = `${start} to ${end} · ${timezone} · Demo history ends ${state.config.end_date}`;
+  $('date-context').textContent = `${start} to ${end} · ${timezone} · Synthetic history through ${state.config.end_date}`;
   const results = await Promise.allSettled(METRICS.map(m => api(`/v1/tools/daily-summary?${new URLSearchParams({ metric: m.id, start_date: start, end_date: end, timezone })}`)));
   if (epoch !== state.chartEpoch || !state.user) return;
   const unauthorized = results.find(r => r.status === 'rejected' && r.reason.status === 401);
@@ -217,6 +276,13 @@ function renderCard(card) {
   for (const warning of card.warning_text || []) node.append(el('p', warning, 'warning'));
   return node;
 }
+function collapseClarifications(label, reply = '') {
+  for (const block of document.querySelectorAll('.clarification')) {
+    const details = el('details', null, 'completed-clarification');
+    details.append(el('summary', label), el('p', reply || 'Start a new question to choose another scope.'));
+    block.replaceWith(details);
+  }
+}
 function clarification(response) {
   const form = response.clarification;
   if (!form || form.version !== 1) return el('p', 'Type the missing details in the question box.', 'notice');
@@ -243,7 +309,7 @@ function clarification(response) {
   }
   custom.addEventListener('input', update); block.append(custom);
   confirm.addEventListener('click', () => { $('question').value = clarificationReply(form, selected, custom.value); ask(); });
-  const cancel = el('button', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => { endRequest('Clarification cancelled. Start a new question.'); $('question').value = ''; });
+  const cancel = el('button', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => { endRequest('Clarification cancelled. Start a new question.'); collapseClarifications('Clarification cancelled'); $('question').value = ''; });
   const actions = el('div', null, 'actions'); actions.append(confirm, cancel); block.append(actions); return block;
 }
 function renderTiming(response, target) {
@@ -291,10 +357,15 @@ function renderAnswer(response, target) {
 }
 async function ask(event) {
   event?.preventDefault(); const question = $('question').value.trim();
-  if (!state.user || !question || state.controller || Date.now() < state.retryAt) return;
+  if (!state.user || !question || state.controller || state.preparing || Date.now() < state.retryAt) return;
+  const beforeRefresh = state.epoch;
+  state.preparing = true; setBusy(false);
+  const refreshed = await refreshDemoWindow();
+  state.preparing = false; setBusy(Boolean(state.controller));
+  if (refreshed || !state.user || beforeRefresh !== state.epoch) return;
   const body = { question, timezone: state.config.timezone, provider: $('provider').value || null, ...state.pending };
   state.pending = null;
-  for (const control of document.querySelectorAll('.clarification button,.clarification input')) control.disabled = true;
+  collapseClarifications('Submitted scope', question);
   const controller = new AbortController(); state.controller = controller; const epoch = state.epoch;
   const turn = el('article', null, 'turn'), user = el('div', question, 'user-question');
   user.append(el('small', providerLabel(body.provider))); const answer = el('div', 'Working with your records…', 'answer'); answer.dataset.waiting = 'true';
@@ -326,20 +397,11 @@ async function ask(event) {
     if (epoch === state.epoch) { state.controller = null; setBusy(false); }
   }
 }
-$('connect-form').addEventListener('submit', connect);
-$('connect-local').addEventListener('click', event => connect(event, true));
-fetch('/demo-config').then(response => response.ok ? response.json() : null).then(config => {
-  $('connect-local').hidden = !(config?.local_session || config?.public_session);
-  if (config?.public_session) {
-    $('connect-local').textContent = 'Explore synthetic demo';
-    $('token').hidden = true; $('token').required = false;
-    document.querySelector('label[for="token"]').hidden = true;
-    $('connect').hidden = true;
-    $('connection-help').textContent = 'Explore a shared synthetic account. No personal records or login are required.';
-  }
-}).catch(() => { /* Manual connection remains available when initialization is incomplete. */ });
-$('disconnect').addEventListener('click', () => { clearIdentity(); $('connect-message').textContent = 'Disconnected. This tab’s account and history were cleared.'; });
-$('refresh').addEventListener('click', loadOverview);
+$('session-retry').addEventListener('click', connectDemo);
+$('clear-history').addEventListener('click', () => {
+  endRequest('Chat cleared.'); $('turns').replaceChildren(); $('question').value = ''; $('question').focus();
+});
+$('refresh').addEventListener('click', async () => { if (!await refreshDemoWindow()) await loadOverview(); });
 $('end-date').addEventListener('change', loadOverview);
 for (const button of document.querySelectorAll('[data-range]')) button.addEventListener('click', () => {
   state.range = Number(button.dataset.range);
@@ -350,4 +412,8 @@ $('composer').addEventListener('submit', ask);
 $('stop').addEventListener('click', () => endRequest('Stopped waiting. The server may still finish. Start a new question.'));
 $('new-question').addEventListener('click', () => { endRequest('New question started. Earlier answers remain visible.'); $('question').value = ''; $('question').focus(); });
 $('provider').addEventListener('change', () => { const pending = state.pending; endRequest('Data source changed. Start a new question for this source.'); if (pending) $('question').value = ''; });
-window.addEventListener('hashchange', route); route();
+window.addEventListener('hashchange', () => { route(); refreshDemoWindow(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshDemoWindow(); });
+window.addEventListener('focus', () => refreshDemoWindow());
+window.setInterval(() => { if (!document.hidden) refreshDemoWindow(); }, 60_000);
+route(); connectDemo();

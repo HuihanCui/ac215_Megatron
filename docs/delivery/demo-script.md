@@ -8,7 +8,7 @@ its acceptance checks pass; do not present the temporary local cluster as the cl
 
 | Time | Screen/action | Narration and evidence |
 | --- | --- | --- |
-| 0:00–0:35 | Title, synthetic account connection | Explain the problem: translating conflicting wearable histories into an answer whose evidence can be inspected. Identify the browser as the course demonstration and iOS as a separate app-development entry point. |
+| 0:00–0:35 | Title, automatic synthetic demo entry | Explain the problem: translating conflicting wearable histories into an answer whose evidence can be inspected. Identify the browser as the course demonstration and iOS as a separate app-development entry point. |
 | 0:35–1:15 | Overview, available dates, zero/missing examples | Show the initialized date range and source labels. Explain why an absent reading is different from a measured zero. Do not imply synthetic observations are a real person's history. |
 | 1:15–2:05 | Ask about one explicit resting-heart-rate window | Submit the actual question. Show a complete answer with the real Step 32 Writer identity. If waiting is shortened during editing, label it; leave reported timing values intact. |
 | 2:05–2:45 | Open the two evidence cards and request timing | Point to the endpoint values and computed change. Separate application elapsed time from inference-server metrics. Explain that routing/tool execution and Writer generation have different responsibilities. |
@@ -57,3 +57,6 @@ code-only retention and recovery. The 119 repository tests and model acceptance 
 from still-pending cloud automation. A first revision exceeded one narration segment; the text
 was shortened and re-exported. All final narration fits, full decoding passed again, and the
 updated contact sheet and full-resolution model-results frame were inspected.
+
+The current frontend opens the synthetic demo automatically; the Account/token screen was
+removed after the local draft recording. Refresh the entry shot before the final export.
