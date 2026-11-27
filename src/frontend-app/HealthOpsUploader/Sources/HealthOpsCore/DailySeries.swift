@@ -165,3 +165,19 @@ public struct MetricSeries: Equatable, Sendable {
         return "\(rounded) \(unit)"
     }
 }
+
+
+/// Hit-test plotted points in screen space. No values are synthesized between samples.
+public enum ChartPointSelection {
+    public static func nearestIndex(to location: CGPoint, in positions: [CGPoint], radius: CGFloat = 32) -> Int? {
+        guard location.x.isFinite, location.y.isFinite, radius.isFinite, radius >= 0 else { return nil }
+        var best: (index: Int, distance: CGFloat)?
+        for (index, point) in positions.enumerated() {
+            let dx = point.x - location.x, dy = point.y - location.y
+            let distance: CGFloat = dx * dx + dy * dy
+            guard distance.isFinite, distance <= radius * radius else { continue }
+            if best == nil || distance < best!.distance { best = (index, distance) }
+        }
+        return best?.index
+    }
+}

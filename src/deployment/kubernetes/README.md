@@ -8,7 +8,9 @@ application service. The regular Compose demo and personal iOS/cloud environment
 Eleven renderer/bootstrap tests and server-side validation pass on kind v0.33.0 / Kubernetes
 v1.37.0. Application startup, one real Step 32 question, idempotent redeployment and API scaling
 2 -> 3 -> 1 -> 2 passed. See [the observed local evidence](../../../docs/evidence/kubernetes-local-20261126.md).
-No GCP Kubernetes deployment, public URL or distributed load capacity is claimed.
+A separate temporary GKE run verified HTTPS, network isolation and manual scaling, then was
+cleaned up. Real cloud Writer QA, an active final public URL and automatic GitHub delivery
+remain unverified. The local run does not establish distributed model throughput.
 
 `render.py` emits native Kubernetes JSON, which `kubectl` accepts like YAML. It separates
 storage, migration, API and frontend phases so database migration finishes before API rollout,
@@ -41,9 +43,17 @@ kubectl --kubeconfig .local/kubernetes/config --context kind-healthops-ms5 \
 The deployment command is restricted to `kind-healthops-ms5` and namespace `healthops-demo`.
 It refuses an existing namespace without the synthetic label, preserves database passwords,
 uses loopback-only temporary port forwards to run the existing initializer, and publishes its
-frozen date manifest and synthetic account token into a namespaced Secret. Local credential
+rolling-date manifest and synthetic account token into a namespaced Secret. Local credential
 copies must stay under `.local/`. Frontend replicas mount that Secret read-only, so they do not
-share a single-node writable filesystem. PostgreSQL retains its own persistent volume.
+share a single-node writable filesystem. With `HEALTHOPS_DEMO_ROLLING_DATES=true`, the gateway
+refreshes the generator-owned 30-day window through the authenticated API and reads the current
+dates from that response; it does not write the Secret mount. PostgreSQL retains its own volume.
+
+Existing fixed-date deployments need the operator initializer rerun with the saved synthetic
+credentials and without `--end-date`, followed by updating `demo-state` and enabling the rolling
+ConfigMap setting. A code-only `release.py` intentionally updates images while retaining the
+accepted reconciliation model; it does not replace ConfigMaps or reinitialize data. Do not
+rerun a baseline deployment over a promoted model without reviewing its Pod template.
 
 An initialization or migration failure stops the command before frontend rollout. The regular
 demo is not reconfigured. A successful bootstrap is not proof of real-model QA: verify a full

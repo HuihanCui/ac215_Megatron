@@ -36,7 +36,35 @@ non-synthetic namespaces and public credential output paths. They also check Pod
 private service exposure, persistent storage, probe separation and secret-safe error handling.
 These are narrower than a security audit or cloud deployment verification.
 
-Remaining gates: distributed rate limiting, public synthetic-session handling, network
-policies/TLS ingress, cloud infrastructure approval and execution, CI/CD deployment and
-rollback, model-quality promotion automation, and final delivery artifacts. Scaling Ready
-replicas is not evidence of increased model throughput or high availability across nodes.
+The table above records the initial fixed-window bootstrap. Later evidence verifies shared
+PostgreSQL admission, public synthetic-session handling, local model promotion/rollback and
+temporary GKE TLS/network/scaling; see [GKE evidence](kubernetes-gcp-20261126.md) and
+[model release evidence](reconciliation-local-20261126.md). Still unobserved: complete real
+cloud Writer QA, GitHub-triggered cloud deployment and automated training-to-release execution.
+Scaling Ready replicas does not establish increased model throughput or multi-node availability.
+
+## Resumed eight-metric application acceptance
+
+The existing isolated kind cluster was upgraded from fixed v1 data to rolling v3 data using
+milestone4 ec636cd plus the uncommitted eight-metric/native-chart increment. This is an observed
+local working-source run, not a published CI revision or a new model-training provenance claim.
+
+- The initializer replaced only generator-owned synthetic records: 259 received and inserted.
+  The saved account identity and credential remained identical; the existing PVC was retained.
+- All eight daily-summary metrics returned their expected units and provider sets, with no
+  warnings. The manifest spans October 28 through November 26, 2026 and enables rolling dates.
+  HealthKit SDNN and Google Health RMSSD remain separate metrics; unsupported source/metric
+  combinations are not fabricated.
+- The read-only Secret manifest is refreshed through the API response, with
+  `HEALTHOPS_DEMO_ROLLING_DATES=true`. The actual current-date refresh passed. Future midnight
+  behavior is covered by clock-controlled unit tests, not an observed overnight cluster run.
+- `release.py` ran migrations, deployed digest-addressed application images and retained the
+  accepted reconciliation checkpoint `aa0ade6eaac5c5c8f03a235268442afa66f38e90a630782517727e6c655c5fef`.
+  The real reconciliation endpoint returned an estimate from that exact checkpoint.
+- A real resting-heart-rate history question returned answered/complete status, generated
+  Step 32 prose and two evidence cards in 51.378 seconds. Native Mac Ollama supplied inference;
+  no VM was started. This single observation is not a performance comparison.
+
+Raw reports and build logs stay under `.local/kubernetes/eight-metrics/` and
+`.local/kubernetes/eight-*.log`. No tokens or raw account records are published. Existing
+cloud/automation acceptance gaps remain unchanged by this local verification.

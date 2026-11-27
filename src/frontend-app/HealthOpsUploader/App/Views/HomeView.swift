@@ -135,7 +135,8 @@ struct MetricChartCard: View {
                     ChartPoint(
                         id: "\(series.provider)-\(point.date)", date: point.date,
                         y: plotted(point.value), run: "\(series.provider)-\(index)",
-                        color: color(for: series.provider))
+                        color: color(for: series.provider), provider: series.provider,
+                        display: MetricSeries.display(point.text, unit: series.unit))
                 }
             }
         }
@@ -174,7 +175,7 @@ struct MetricChartCard: View {
                 ChannelChart(
                     points: plotPoints, gaps: gapMarks, dates: dates, labelledDates: labelledDates,
                     plotsHours: plotsHours)
-                .frame(height: 150)
+                .frame(height: 190)
             }
             ForEach(channels, id: \.provider) { series in
                 HStack(spacing: 10) {
@@ -197,8 +198,8 @@ struct MetricChartCard: View {
 
     private func color(for provider: String) -> Color {
         switch provider {
-        case "healthkit": return .accentColor
-        case "google_health": return .green
+        case "healthkit": return Color(red: 0, green: 0.447, blue: 0.698)
+        case "google_health": return Color(red: 0.769, green: 0.357, blue: 0)
         default: return .purple
         }
     }
@@ -245,6 +246,8 @@ struct ChartPoint: Identifiable {
     let y: Double
     let run: String
     let color: Color
+    let provider: String
+    let display: String
 }
 
 struct ChartGap: Identifiable {
@@ -261,15 +264,49 @@ struct ChannelChart: View {
     let labelledDates: [String]
     let plotsHours: Bool
 
+    @State private var selectedID: String?
+    private var selected: ChartPoint? { points.first { $0.id == selectedID } }
+
+    private func highlighted(_ point: ChartPoint) -> Bool { selected?.provider == point.provider }
+    private func opacity(_ point: ChartPoint) -> Double {
+        selected == nil || highlighted(point) ? 1 : 0.2
+    }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                if let selected {
+                    Text("\(selected.date) · \(selected.display)")
+                        .font(.caption.monospacedDigit()).foregroundStyle(selected.color)
+                        .accessibilityLabel("\(ProviderLabel.display(selected.provider)), \(selected.date), \(selected.display)")
+                    Spacer()
+                    Button { selectedID = nil } label: { Image(systemName: "xmark.circle") }
+                        .accessibilityLabel("Clear chart selection")
+                } else {
+                    Text("Tap or drag a point to see its value.").font(.caption2).foregroundStyle(.secondary)
+                    Spacer()
+                }
+            }
+            .frame(minHeight: 26)
+            plot
+        }
+        .onChange(of: points.map { "\($0.id):\($0.y)" }) { _, _ in selectedID = nil }
+    }
+
+    private var plot: some View {
         Chart {
             ForEach(points) { point in
                 LineMark(x: .value("Day", point.date), y: .value("Value", point.y), series: .value("Run", point.run))
-                    .foregroundStyle(point.color)
+                    .foregroundStyle(point.color.opacity(opacity(point)))
+                    .lineStyle(StrokeStyle(lineWidth: highlighted(point) ? 3.5 : 2,
+                                          dash: point.provider == "google_health" ? [6, 3] : []))
             }
             ForEach(points) { point in
                 PointMark(x: .value("Day", point.date), y: .value("Value", point.y))
-                    .foregroundStyle(point.color)
+                    .foregroundStyle(point.color.opacity(opacity(point)))
+                    .symbolSize(point.id == selectedID ? 90 : highlighted(point) ? 45 : 20)
+                    .accessibilityLabel("\(ProviderLabel.display(point.provider)), \(point.date)")
+                    .accessibilityValue(point.display)
             }
             ForEach(gaps) { gap in
                 RuleMark(x: .value("Day", gap.date))
@@ -296,6 +333,35 @@ struct ChannelChart: View {
                 }
             }
         }
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                Rectangle().fill(.clear).contentShape(Rectangle())
+                    .onTapGesture { location in select(at: location, proxy: proxy, geometry: geometry) }
+                    .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { value in
+                        select(at: value.location, proxy: proxy, geometry: geometry)
+                    })
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let location): select(at: location, proxy: proxy, geometry: geometry)
+                        case .ended: selectedID = nil
+                        }
+                    }
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func select(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
+        guard let anchor = proxy.plotFrame else { selectedID = nil; return }
+        let frame = geometry[anchor]
+        guard frame.contains(location) else { selectedID = nil; return }
+        let local = CGPoint(x: location.x - frame.minX, y: location.y - frame.minY)
+        let candidates: [(ChartPoint, CGPoint)] = points.compactMap { point in
+            guard let position = proxy.position(for: (x: point.date, y: point.y)) else { return nil }
+            return (point, position)
+        }
+        selectedID = ChartPointSelection.nearestIndex(to: local, in: candidates.map { $0.1 })
+            .map { candidates[$0].0.id }
     }
 
     private func axisLabel(_ number: Double) -> String {

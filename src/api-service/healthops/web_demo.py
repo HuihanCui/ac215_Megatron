@@ -30,7 +30,10 @@ def validate_manifest(folder: Path):
     if not path.exists():
         return
     data = json.loads(path.read_text())
-    if data.get("version") not in {"web-demo-v1", VERSION} or data.get("timezone") != ZONE:
+    if (
+        data.get("version") not in {"web-demo-v1", "web-demo-v2", VERSION}
+        or data.get("timezone") != ZONE
+    ):
         raise ValueError("Unexpected demo manifest. Use a separate demo directory.")
     saved_end = date.fromisoformat(data["end_date"])
     days = 42 if data["version"] == "web-demo-v1" else DAYS

@@ -8,7 +8,7 @@
 .swatch.healthkit{background:var(--apple)}.swatch.google_health{background:var(--google)}
 .plot .series.healthkit{stroke:var(--apple)}.plot .series.google_health{stroke:var(--google);stroke-dasharray:7 3}
 .plot .point.healthkit{fill:var(--apple)}.plot .point.google_health{fill:var(--google)}
-.interactive-chart{position:relative}.chart-tooltip{position:absolute;z-index:2;pointer-events:none;background:#152a37;color:white;padding:9px 12px;border-radius:8px;font-size:.8rem;max-width:100%;box-shadow:0 4px 16px #152a3726}
+.interactive-chart{position:relative}.chart-tooltip{width:max-content;position:absolute;z-index:2;pointer-events:none;background:#152a37;color:white;padding:9px 12px;border-radius:8px;font-size:.8rem;max-width:100%;box-shadow:0 4px 16px #152a3726}
 .chart-channel{transition:opacity .12s}.chart-channel.dimmed{opacity:.2}.chart-channel.highlighted .series{stroke-width:4.5}.chart-channel.highlighted .point{r:5px}
 .point-hit{fill:transparent;cursor:crosshair}.point-hit:focus{outline:none;stroke:var(--ink);stroke-width:1.5;stroke-dasharray:2 2}
 @media(prefers-reduced-motion:reduce){.chart-channel{transition:none}}

@@ -14,7 +14,7 @@ from healthops.config import Settings
 from healthops.main import create_app
 from healthops.models import Observation, User
 from healthops.repository import fingerprint
-from healthops.schemas import ObservationBatch
+from healthops.schemas import Metric, ObservationBatch
 from healthops.tools.contracts import DailySummaryParams
 from healthops.tools.daily_summary import daily_summary_tool
 from healthops.web_demo import ensure_manifest
@@ -74,10 +74,13 @@ def test_provider_differences_change_direction_and_have_distinct_missing_days():
         assert a.keys() != b.keys()
 
 
-def test_legacy_manifest_is_explicitly_upgraded(tmp_path):
+@pytest.mark.parametrize(
+    "version,start", [("web-demo-v1", "2026-10-14"), ("web-demo-v2", "2026-10-26")]
+)
+def test_legacy_manifest_is_explicitly_upgraded(tmp_path, version, start):
     (tmp_path / "demo.json").write_text(
-        '{"version":"web-demo-v1","timezone":"America/New_York",'
-        '"start_date":"2026-10-14","end_date":"2026-11-24"}'
+        '{"version":"' + version + '","timezone":"America/New_York",'
+        '"start_date":"' + start + '","end_date":"2026-11-24"}'
     )
     metadata = ensure_manifest(tmp_path, END)
     assert metadata == demo_data.window_metadata(END)
@@ -120,7 +123,7 @@ def test_rollover_is_atomic_idempotent_and_preserves_other_records(engine):
     ) == END + timedelta(days=2)
     # Every generated metric is actually usable by the real daily-summary tool.
     with Session(engine) as session:
-        for metric in ["steps", "resting_heart_rate", "sleep_duration"]:
+        for metric in Metric:
             result = daily_summary_tool(
                 session,
                 user_id,
@@ -131,10 +134,15 @@ def test_rollover_is_atomic_idempotent_and_preserves_other_records(engine):
                     end_date=END + timedelta(days=2),
                 ),
             )
-            assert len(result.providers) == 2
+            assert {p.provider for p in result.providers} == {
+                p for p, metrics in demo_data.PROVIDER_METRICS.items() if metric in metrics
+            }
             assert not result.warnings
             assert all(
-                p.days[0].sample_count or p.days[0].daily_total_count for p in result.providers
+                p.days[0].sample_count
+                or p.days[0].daily_summary_count
+                or p.days[0].daily_total_count
+                for p in result.providers
             )
 
 
@@ -186,3 +194,12 @@ def test_api_rollover_uses_server_date_and_requires_managed_synthetic_identity(
                 demo_rolling_dates=True,
             )
         )
+
+
+def test_all_metrics_match_the_supported_source_units_and_ranges():
+    rows = ObservationBatch(observations=demo_data.observations(END)).observations
+    assert {r.metric for r in rows} == set(Metric)
+    for provider, metrics in demo_data.PROVIDER_METRICS.items():
+        assert {r.metric.value for r in rows if r.provider == provider} == metrics
+    assert all(r.aggregation == "daily_summary" for r in rows if r.metric == Metric.HRV_RMSSD)
+    assert all(r.aggregation == "sample" for r in rows if r.metric == Metric.HRV_SDNN)

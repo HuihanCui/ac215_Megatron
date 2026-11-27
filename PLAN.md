@@ -42,8 +42,9 @@ project choices and identifies work that can continue without cloud capacity.
 - [x] Keep unit tests for every application container and exposed-HTTP integration tests on PRs.
   CI defines push/PR jobs for all services, API HTTP integration and the real browser journey.
 - [x] Validate all build, lint, policy, contract and synthetic browser journeys locally and in CI.
-  Merged implementation c2e105a: main CI 45906616002 passed all 17 jobs; CD/ML jobs
-  were skipped because their enable flags remain unset.
+  Published `milestone4` commit ec636cd: CI 45926214354 passed all 17 jobs. The subsequent
+  eight-metric/native-chart increment has local tests; its publication CI must be checked separately.
+  Earlier main CI is historical evidence: main has since been restored at the owner's request.
 - [x] Preserve a one-command local demo with real-model and authenticated synthetic data checks.
   `make web-demo` verifies a real Step 32 answer. The browser now enters the synthetic demo
   automatically with no Account/token form; a fresh browser QA returned two cards in 47.412 s.
@@ -51,7 +52,8 @@ project choices and identifies work that can continue without cloud capacity.
 - [x] Refresh the synthetic browser history to a rolling 30-day window ending today in
   America/New_York, with independent source variability/gaps. Local clock-controlled,
   transaction/isolation and browser tests passed; `make web-demo` completed a real Step 32
-  answer for November 20-26 after upgrading the existing account to v2.
+  answer for November 20-26 after upgrading the existing account, now using the v3 eight-metric
+  generator. The date axis refreshes through the authenticated API even with read-only manifests.
 
 ## 3. Kubernetes deployment
 
@@ -74,6 +76,12 @@ project choices and identifies work that can continue without cloud capacity.
 - [ ] Generate the showcase QR code for the verified public URL.
 
 ## 4. Continuous delivery
+
+Current execution prerequisite: `cd.yml` and `retrain.yml` exist on `milestone4`, while the
+restored default `main` does not contain these workflows. Both listen for successful main CI
+and require explicit repository enable flags. Branch placement, identities and a funded
+target must be authorized before claiming an observed GitHub deployment. Do not change main
+or enable billable automation merely to satisfy the checklist.
 
 - [ ] Build immutable images only after required tests pass.
   `cd.yml` is implemented and actionlint-validated; registry execution remains pending.
@@ -122,7 +130,24 @@ project choices and identifies work that can continue without cloud capacity.
 - [x] Prepare contribution evidence for self/peer forms; the user supplies personal assessments.
   `docs/delivery/contribution-evidence.md`; personal forms and submission remain pending.
 - [ ] Verify final `main` commit, CI/CD status and submission checklist before the deadline.
-  PR #2 merged as c2e105a and main CI passed. Actual cloud CD and final submission remain pending.
+  Main is restored at b335972 (tree equal to pre-agent-merges 941dc00); implementation is on
+  milestone4. Publishing the final implementation to main requires a new explicit owner request.
+  Actual cloud CD and final submission remain pending.
+
+## Resumed technical acceptance, excluding presentation work
+
+- [x] Verify the eight-metric rolling dataset and retained reconciliation model through the
+  existing local Kubernetes deployment, including real Step 32 QA and identity preservation.
+  See `docs/evidence/kubernetes-local-20261126.md`: complete two-card answer in 51.378 seconds.
+- [x] Refresh the coverage inventory from published milestone4 CI ec636cd; distinguish those
+  artifacts from the subsequent uncommitted implementation and its local checks.
+- [ ] Complete cloud application QA with a live public endpoint and model network boundary.
+- [ ] Observe GitHub authentication, immutable image build, deployment and failure recovery.
+- [ ] Observe an actual data/code trigger through training, quality evaluation and release.
+- [ ] Prepare the final source revision and event-period hosting after owner authorization.
+
+Video, blog publication, personal reviews and presentation/QR packaging are deferred for this
+resumed technical pass. They remain final course obligations, not silently completed items.
 
 ## Completion rule
 
@@ -141,3 +166,7 @@ until performed; do not fabricate completion.
 - [x] Connect the accepted CPU reconciliation checkpoint to the local Demo and verify the
   accuracy-question -> date clarification -> real reconciliation -> Step 32 answer journey.
   The result compares readings with an experimental estimate, not proven device accuracy.
+
+- [x] Extend the rolling demo to all eight API metrics with realistic source availability,
+  and adapt point selection/source highlighting to the native SwiftUI Overview. Simulator
+  build and 75 Swift tests passed; physical-device gesture acceptance remains unverified.

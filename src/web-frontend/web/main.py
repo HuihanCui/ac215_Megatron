@@ -149,7 +149,7 @@ def create_app(
                 response.raise_for_status()
                 data = response.json()
                 if (
-                    data.get("version") != "web-demo-v2"
+                    data.get("version") != "web-demo-v3"
                     or data.get("timezone") != "America/New_York"
                     or date.fromisoformat(data["start_date"])
                     != date.fromisoformat(data["end_date"]) - timedelta(days=29)

@@ -1,28 +1,28 @@
 # Milestone 5 coverage inventory — 2026-11-26
 
-Observed GitHub Actions reports for main `acd3563`,
-[CI 45916955684](https://github.com/HuihanCui/ac215_Megatron/actions/runs/45916955684).
+Observed GitHub Actions reports for milestone4 `ec636cd`,
+[CI 45926214354](https://github.com/HuihanCui/ac215_Megatron/actions/runs/45926214354).
 All 17 jobs passed. The tables below use downloaded JSON coverage reports and JUnit XML
 from this exact run, rather than mixing local runs with a later CI result. Every backend
 service enforces a 70% line threshold. No modules were removed to raise these values.
 
 | Service | Passed | Skipped | Line coverage | Missing / executable lines |
 | --- | ---: | ---: | ---: | ---: |
-| api-service | 853 | 3 | 94.81% | 247 / 4759 |
+| api-service | 859 | 3 | 94.85% | 248 / 4814 |
 | data-collector | 9 | 0 | 92.61% | 13 / 176 |
 | data-processor | 27 | 0 | 99.62% | 1 / 266 |
 | data-synthesizer | 24 | 0 | 97.81% | 18 / 822 |
 | ml-workflow | 50 | 0 | 89.38% | 29 / 273 |
 | model-training | 167 | 0 | 79.68% | 640 / 3149 |
 | synthea-generator | 6 | 0 | 98.37% | 2 / 123 |
-| web-frontend | 45 | 0 | 99.31% | 1 / 145 |
+| web-frontend | 48 | 0 | 98.16% | 3 / 163 |
 
 The three API skips are two macOS-only Swift execution checks and a pandas-dependent
 architecture-parity check. CI runs the parity suite separately with pandas installed; that
 step passed. The Linux coverage run does not execute Swift. Earlier macOS Swift tests are
 separate evidence. Web coverage is gateway coverage, not browser JavaScript coverage.
 
-The same CI includes 130 repository-tool tests, five JavaScript domain tests and the real
+The same CI includes 132 repository-tool tests, five JavaScript domain tests and the real
 browser journey against an isolated synthetic database. Browser model answers in CI are
 controlled test responses; real Step 32 measurements are documented separately.
 
@@ -35,8 +35,8 @@ source module when annotating missing functions. The aggregate coverage calculat
 
 The following functions have at least one uncovered executable line; they are not necessarily
 entirely untested. Names come from coverage.py function data for the exact source revision.
-The empty function name denotes module-level statements. Function entries describe gaps; use the
-module missing-line total rather than summing function labels.
+The empty function name denotes module-level statements. Parent and nested function ranges
+can overlap, so function entries must not be summed as distinct missing lines.
 
 These are test-suite measurements, not evidence of cloud federation, GPU performance,
 production concurrency, clinical validity or automatic deployment. Raw reports are archived
@@ -69,6 +69,7 @@ preserves the reviewable gaps after artifact expiry.
 | `healthops/connections.py` | 7 | `callback`, `sync`, `disconnect` |
 | `healthops/connectors/google_health.py` | 12 | `_pick`, `map_resting_heart_rate`, `map_hrv`, `map_sleep`, `sync_window`, `new_state` |
 | `healthops/db.py` | 1 | `build_engine` |
+| `healthops/demo_data.py` | 1 | `today` |
 | `healthops/knowledge/embeddings.py` | 4 | `OllamaEmbedder.embed` |
 | `healthops/knowledge/text.py` | 12 | `passages_from_pdf`, `extract` |
 | `healthops/main.py` | 4 | `build_assistant`, `create_app.history`, `create_app.assistant_ask` |
@@ -157,4 +158,4 @@ preserves the reviewable gaps after artifact expiry.
 
 | Module | Missing lines | Functions with uncovered lines |
 | --- | ---: | --- |
-| `web/main.py` | 1 | `create_app.read_credential` |
+| `web/main.py` | 3 | `create_app.read_credential`, `create_app.demo_config` |

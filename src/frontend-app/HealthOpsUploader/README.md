@@ -83,6 +83,19 @@ result above does not validate this new deployment. See the [personal pilot guid
 
 ## Overview tab (deterministic charts)
 
+- Tap or drag near a recorded point to show **date and value** and emphasize every segment
+  from that source. Apple Health is solid blue; Google Health is dashed orange. Other sources
+  fade, and the clear button resets selection. Pointer hover supports the same interaction.
+  VoiceOver labels retain source names even though the visible tooltip is short. Selection
+  uses both screen-space axes, so two sources on the same day can be distinguished; it never
+  interpolates a value. Values remain server-provided, and missing days remain gaps.
+- Implementation: `App/Views/HomeView.swift` (`ChannelChart`) and the independently tested
+  `ChartPointSelection` helper in `Sources/HealthOpsCore/DailySeries.swift`. The adapter uses
+  Apple's [ChartProxy](https://developer.apple.com/documentation/charts/chartproxy) for plot
+  coordinates. Simulator compilation and pure selection tests do not replace physical-device
+  gesture acceptance; no personal data is accessed by these checks.
+
+
 - One line chart per metric for the past 7 or 30 local days, read straight from
   `GET /v1/tools/daily-summary`; no model is involved and the phone never sums, converts or
   interpolates. Each point is the server's statistic for one local day (sample mean for point

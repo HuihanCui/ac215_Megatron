@@ -470,3 +470,54 @@ before handoff; no original-tree success is claimed for the timed-out attempt.
 - Local evidence: `.local/frontend-review/interactions/` and
   `.local/frontend-review/reconciliation/`. Changes remain uncommitted on `milestone4`;
   `main` and the original stash are untouched. No production environment was changed.
+
+### Eight-metric demo and native chart interaction — 2026-11-26
+
+- V3 extends the rolling 30-day demo to 259 observations across all eight API metrics. New
+  heart rate, HRV SDNN, active energy and exercise duration use HealthKit; HRV RMSSD uses
+  Google Health. Current connector limitations are preserved; SDNN/RMSSD remain separate.
+  Original steps/resting-heart-rate/sleep values are unchanged. Google point-metric daily
+  summaries now use complete local-day boundaries, validated by the real daily-summary tool.
+- V1/v2 manifests migrate without recreating accounts; generator-owned prior-version records
+  are replaced atomically. Existing isolation, no-duplicate and concurrent refresh tests remain.
+- Web Overview renders eight charts. Real daily-summary reads returned every metric with
+  correct units/providers and no warnings. Desktop 1280 and mobile 390 checks found no page
+  errors or horizontal overflow; evidence remains local in `.local/frontend-review/eight-metrics/`.
+- Native Overview adds tap/drag/hover selection using ChartProxy coordinates and a tested
+  two-axis nearest-point selector. Date/value stays concise, while screen-reader labels retain
+  source identity. Blue solid Apple and orange dashed Google traces emphasize the selected
+  source; clearing or loading another window resets selection. No ingestion/auth flow changed.
+- Validation: 863 API tests passed, 1 optional skip; 19 browser, 48 gateway, 5 JS, 132 repository
+  and 75 Swift tests passed. An unsigned iOS Simulator build succeeded. No physical-device
+  gesture acceptance, personal data access or cloud deployment was performed.
+- `make web-demo` upgraded the data and passed the real Step 32/reconciliation startup check
+  (50,269.205 ms API time for its ordinary history question; one observation, not a benchmark).
+  Native presentation and expanded synthetic data remain uncommitted on `milestone4`.
+
+- Additional real-model check: a same-day question for SDNN and RMSSD returned answered/complete,
+  generated Step 32 prose and separate evidence cards for both metrics in 44.31 seconds.
+
+### Resumed MS5 technical acceptance — 2026-11-26
+
+- Rechecked the official rubric and updated the requirement crosswalk. Deferred video, blog,
+  presentation and personal submission tasks for this pass. Cloud real-model QA, actual
+  GitHub deployment, automated retraining-to-release and final public hosting remain pending.
+- Updated the existing isolated kind cluster to the current eight-metric working source.
+  Reused its synthetic account and credential, upgraded generator-owned rows to v3 (259),
+  enabled rolling dates, and retained the accepted reconciliation model and persistent volume.
+  Code-only release used immutable image references and migration/readiness/real-model gates.
+- Verified eight metrics, expected units/provider availability, no summary warnings, today's
+  date window, preserved identity and exact reconciliation checkpoint hash. A real Step 32
+  history question returned a complete generated answer with two cards in 51.378 seconds.
+  Both API and frontend have two Ready replicas. Restored the local port-forward after rollout;
+  kind is reachable on 3001 and the separate Compose demo remains healthy on 3000.
+- Refetched CI 45926214354 artifacts for published milestone4 ec636cd: all 17 jobs successful,
+  API coverage 94.85%, all seven backend services above 70%, Web gateway coverage 98.16%.
+  Updated the exact-revision uncovered-function inventory. These artifacts do not represent
+  CI coverage of the subsequent uncommitted eight-metric/native-chart changes.
+- Read-only GitHub inspection confirmed main b335972 contains only repository-content.yml;
+  CD/retraining workflows are on milestone4. Repository enable flags are unset/false.
+  Environment-level variable inspection was unavailable, so no claim is made about those
+  values. No repository settings, main, stash, credentials or paid resources were changed.
+- Local runtime evidence: `.local/kubernetes/eight-metrics/`; downloaded exact-revision
+  reports: `.local/final-coverage-ec636cd/`. Changes remain uncommitted on milestone4.

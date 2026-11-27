@@ -3,6 +3,11 @@ export const METRICS = [
   { id: 'steps', label: 'Steps' },
   { id: 'resting_heart_rate', label: 'Resting heart rate' },
   { id: 'sleep_duration', label: 'Sleep duration' },
+  { id: 'heart_rate', label: 'Heart rate' },
+  { id: 'hrv_sdnn', label: 'HRV · SDNN' },
+  { id: 'hrv_rmssd', label: 'HRV · RMSSD' },
+  { id: 'active_energy', label: 'Active energy' },
+  { id: 'exercise_duration', label: 'Exercise duration' },
 ];
 export function providerLabel(value) {
   return ({ healthkit: 'Apple Health', google_health: 'Google Health' })[value] || value || 'All sources';

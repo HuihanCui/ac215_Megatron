@@ -53,7 +53,7 @@ make web-demo-stop
 2. The synthetic demo connects automatically and opens **Overview**. There is no Account
    screen or token form. Open `/#ask` to go directly to **Ask your assistant**. If the demo
    is unavailable, use **Retry demo**; no question is automatically replayed.
-3. **Overview** shows steps, resting heart rate, and sleep duration for 7 or 30 days. Each
+3. **Overview** shows all eight supported metrics for 7 or 30 days. Each
    provider stays separate; gaps are not zeroes. Apple Health uses solid blue and Google Health
    dashed orange. Hover, focus or tap a point to see its date/value and emphasize the
    whole source series; the other source fades. Expand **View daily values** for the table.
@@ -116,16 +116,19 @@ creates the manifest before the frontend mounts the file.
 The default demo shows a stable 30-day synthetic history ending **today in
 America/New_York**. `healthops.demo_data.observations` uses independent seeded noise and
 missing days for Apple Health and Google Health around shared activity patterns. Their
-curves cross instead of differing by a fixed offset. There are 145 observations across
-steps, resting heart rate and sleep duration; zero steps and missing records remain distinct.
+curves cross instead of differing by a fixed offset. There are 259 observations across steps, resting heart rate, sleep duration, heart rate,
+HRV SDNN, HRV RMSSD, active energy and exercise duration; zero steps and missing records
+remain distinct. Heart rate, SDNN, energy and exercise use only Apple Health; RMSSD uses only
+Google Health, matching the current ingestion paths. SDNN and RMSSD are separate definitions,
+not interchangeable readings. The three original curves retain their values.
 Sleep is a vendor daily total, not an invented overnight sample. Today's values are
 illustrative synthetic daily values, not an assertion of a completed real day.
 
 `make web-demo` initializes this window without recreating the account. On page entry,
 `/demo-config` verifies the configured synthetic identity and calls the internal authenticated
 `POST /v1/demo/refresh`. The API uses its own calendar date, validates the production observation
-schema, and atomically replaces only that account's generator-owned `web-demo-v1-` or
-`web-demo-v2-` records. An advisory transaction lock serializes simultaneous refreshes.
+schema, and atomically replaces only that account's generator-owned `web-demo-v1-`,
+`web-demo-v2-` or `web-demo-v3-` records. An advisory transaction lock serializes simultaneous refreshes.
 Identical fingerprints make same-day refresh a no-op. Other records and accounts remain intact.
 The API flag `HEALTHOPS_DEMO_ROLLING_DATES=true` is restricted to isolated synthetic demo/test
 databases and is off by default. The browser proxy does not expose the internal refresh route.
@@ -142,7 +145,7 @@ The initializer renews a revoked token or a token with less than one day remaini
 the same account. The previous token is revoked; its replacement is published atomically with
 mode 0600. A valid token is reused. Missing credentials for an existing database or a mismatched
 identity fail closed: preserve local state and the volume together. These cases require operator
-recovery, not silent account recreation. Legacy v1 manifests are explicitly upgraded in place;
+recovery, not silent account recreation. Legacy v1/v2 manifests are explicitly upgraded in place;
 no database reset or volume deletion is needed. This generator does not alter DVC datasets,
 evaluation fixtures or personal HealthKit history.
 

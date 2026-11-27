@@ -26,7 +26,7 @@ def connect(page):
 
     page.goto(BASE)
     expect(page.get_by_role("heading", name="Your days, at a glance.")).to_be_visible()
-    expect(page.locator(".metric-card")).to_have_count(3)
+    expect(page.locator(".metric-card")).to_have_count(8)
 
 
 def screenshot(page, name):
@@ -41,7 +41,7 @@ def test_local_demo_opens_automatically_without_an_account_page(page):
 
     page.goto(BASE)
     expect(page.get_by_role("heading", name="Your days, at a glance.")).to_be_visible()
-    expect(page.locator(".metric-card")).to_have_count(3)
+    expect(page.locator(".metric-card")).to_have_count(8)
     expect(page.locator("#token, #account-page")).to_have_count(0)
     expect(page.get_by_role("link", name="Account", exact=True)).to_have_count(0)
     assert (
@@ -100,7 +100,7 @@ def test_browser_real_api_journey_and_clarification(page):
     )
     page.get_by_role("button", name="Clear chat", exact=True).click()
     expect(page.locator("#turns")).to_be_empty()
-    expect(page.locator(".metric-card")).to_have_count(3)
+    expect(page.locator(".metric-card")).to_have_count(8)
     expect(page.get_by_role("button", name="Send question", exact=True)).to_be_enabled()
 
 
@@ -224,7 +224,7 @@ def test_empty_range_and_small_screen(page):
     connect(page)
     page.locator("#end-date").fill("2025-01-01")
     page.locator("#end-date").dispatch_event("change")
-    expect(page.get_by_text("No records in this date range.", exact=True)).to_have_count(3)
+    expect(page.get_by_text("No records in this date range.", exact=True)).to_have_count(8)
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     screenshot(page, "mobile-empty")
 
@@ -383,7 +383,7 @@ def test_public_demo_connection_has_no_token_form(page):
     expect(page.get_by_label("Demo account token")).to_be_hidden()
     expect(page.get_by_role("button", name="Connect account", exact=True)).to_be_hidden()
     expect(page.get_by_role("heading", name="Your days, at a glance.")).to_be_visible()
-    expect(page.locator(".metric-card")).to_have_count(3)
+    expect(page.locator(".metric-card")).to_have_count(8)
     assert (
         page.evaluate("Object.keys(localStorage).length + Object.keys(sessionStorage).length") == 0
     )

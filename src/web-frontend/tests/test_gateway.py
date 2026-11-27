@@ -408,7 +408,7 @@ def test_rolling_config_refreshes_only_verified_synthetic_account(config):
     )
     calls = []
     metadata = {
-        "version": "web-demo-v2",
+        "version": "web-demo-v3",
         "timezone": "America/New_York",
         "start_date": "2026-10-28",
         "end_date": "2026-11-26",
