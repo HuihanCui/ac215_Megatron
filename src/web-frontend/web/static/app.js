@@ -3,7 +3,8 @@ import { METRICS, providerLabel, shiftDate, seriesFrom, segments, formatValue,
 
 const $ = id => document.getElementById(id);
 const state = { token: '', user: null, config: null, range: 30, epoch: 0, chartEpoch: 0,
-  pending: null, controller: null, retryAt: 0, connecting: false, refreshing: null, preparing: false };
+  pending: null, controller: null, retryAt: 0, connecting: false, refreshing: null, refreshAgain: false,
+  preparing: false };
 function el(tag, text, cls) {
   const node = document.createElement(tag);
   if (text != null) node.textContent = text;
@@ -109,7 +110,9 @@ async function connectDemo() {
 }
 async function refreshDemoWindow() {
   if (!state.user || !state.config?.rolling_dates) return false;
-  if (state.refreshing) return state.refreshing;
+  // A trigger during a refresh (focus while the hash change is still fetching) must not be lost:
+  // the dates may have rolled since that request left, so one more check runs afterwards.
+  if (state.refreshing) { state.refreshAgain = true; return state.refreshing; }
   const epoch = state.epoch;
   state.refreshing = (async () => {
     const response = await fetch('/demo-config', { signal: window.AbortSignal.timeout(20_000) });
@@ -127,7 +130,10 @@ async function refreshDemoWindow() {
       clearIdentity(); sessionNotice('The demo could not refresh. Please try again.', true);
     }
     return true;
-  }).finally(() => { state.refreshing = null; });
+  }).finally(() => {
+    state.refreshing = null;
+    if (state.refreshAgain) { state.refreshAgain = false; refreshDemoWindow(); }
+  });
   return state.refreshing;
 }
 function suggestions() {
