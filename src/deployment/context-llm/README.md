@@ -7,8 +7,10 @@ constrained output. The service exists only while a version is generated and is 
 afterwards. Nothing here is provisioned automatically: `deploy.sh` prints every command and
 refuses the billable ones without `--yes`.
 
-Status: written from the Cloud Run and vLLM documentation on 2026-11-28; **no deployment has
-been run yet**. The first run should follow the steps below in order and record what differs.
+Status: written from the Cloud Run and vLLM documentation on 2026-11-28. First run attempted
+the same day: every `gcloud run deploy` in the project failed with a bare 503 until the service
+got its own service account (see the table); the vLLM container itself has not been observed
+running yet. Follow the steps below in order and record what differs.
 
 ## Why this shape
 
@@ -16,6 +18,7 @@ been run yet**. The first run should follow the steps below in order and record 
 |---|---|
 | Cloud Run instead of the GPU VM | A 1-GPU Compute Engine quota does not limit Cloud Run: the first deployment with `nvidia-l4` in a region is granted its own quota of 3 GPUs (zonal redundancy off). No disk, no SSH, deleted in one command. |
 | `Qwen/Qwen3-4B-Instruct-2507` | The 4B Qwen3 generation that never emits `<think>` blocks, so every answer is the JSON the schema asks for. The hybrid `Qwen/Qwen3-4B` also works with the thinking switch the client sends. |
+| Own service account | The project's default compute service account was deleted; Cloud Run assigns it to any service created without `--service-account`, and the create then fails with a bare 503 ("Deadline expired before operation could complete" in the audit log; the v2 API says `iam.serviceaccounts.actAs` denied on it). Observed 2026-11-28 in us-central1 and us-east4, also for Google's hello image without a GPU. `deploy.sh account` creates `healthops-context-llm@<project>` and grants it `objectAdmin` on the cache bucket. |
 | vLLM `--api-key` + `--allow-unauthenticated` | The synthesizer's HTTP client sends a static bearer token; Cloud Run IAM identity tokens expire after an hour, shorter than the run. `/health` stays open, `/v1/*` require the key. |
 | `--min-instances 1`, `--max-instances 1` | One warm instance for the whole run (no cold start mid-run, no second GPU). Billing runs until `delete`. |
 | `--concurrency 64` = `--max-num-seqs 64` | Cloud Run's advice for vLLM. The synthesizer sends 48 requests at a time (`llm.concurrency`). |
@@ -26,7 +29,7 @@ been run yet**. The first run should follow the steps below in order and record 
 
 | File | Purpose |
 |---|---|
-| `deploy.sh` | `check` (read-only), `deploy --yes`, `url`, `probe`, `status`, `logs`, `delete --yes` |
+| `deploy.sh` | `check` (read-only), `account`, `deploy --yes`, `url`, `probe`, `status`, `logs`, `delete --yes` |
 | `context-llm.env.example` | Template for `.local/cloud/context-llm.env` (project, region, model, image, API key, optional bucket) |
 
 The client side is `src/data-synthesizer/synthesizer/context.py` (`LLMClient`, backend
@@ -40,6 +43,7 @@ Run from the repository root on a machine with `gcloud` logged into the project.
 cp src/deployment/context-llm/context-llm.env.example .local/cloud/context-llm.env
 # fill in PROJECT; API_KEY=$(openssl rand -hex 24); optionally HF_BUCKET=<existing bucket>
 src/deployment/context-llm/deploy.sh check          # account, APIs, GPU quota (read-only)
+src/deployment/context-llm/deploy.sh account        # the service's own service account (+ bucket access)
 src/deployment/context-llm/deploy.sh deploy --yes   # creates the service; wait for the URL
 src/deployment/context-llm/deploy.sh status         # Ready = True once the model is loaded
 src/deployment/context-llm/deploy.sh probe          # /health and /v1/models with the key

@@ -16,6 +16,9 @@ source "$ENV_FILE"
 : "${PROJECT:?}" "${REGION:=us-central1}" "${SERVICE:=healthops-context-llm}"
 : "${MODEL:=Qwen/Qwen3-4B-Instruct-2507}" "${IMAGE:=docker.io/vllm/vllm-openai:v0.11.0}"
 : "${API_KEY:?set API_KEY (openssl rand -hex 24)}" "${HF_BUCKET:=}"
+# The service runs as this account (created by `account`); never the project's default compute
+# account, which may not exist (deleted in our project) and whose use needs actAs on it.
+: "${SERVICE_ACCOUNT:=healthops-context-llm@${PROJECT}.iam.gserviceaccount.com}"
 G=(gcloud --project "$PROJECT")
 
 run() { echo "+ $*"; "$@"; }
@@ -28,11 +31,22 @@ case "$cmd" in
   check)  # read-only: account, APIs, GPU quota in the region
     run "${G[@]}" config list
     run "${G[@]}" services list --enabled --filter='name:(run.googleapis.com OR artifactregistry.googleapis.com)' --format='value(name)'
-    run "${G[@]}" run regions list --format='value(name)' | grep -x "$REGION" || echo "region $REGION not listed for Cloud Run"
+    "${G[@]}" run regions list --format='value(name)' | grep -qx "$REGION" && echo "region $REGION: ok" || echo "region $REGION not listed for Cloud Run"
+    run "${G[@]}" iam service-accounts describe "$SERVICE_ACCOUNT" --format='value(email)' || echo "service account missing: run $0 account"
     echo "GPU quota (0 before first use; the first deployment of nvidia-l4 in a region is granted 3 with zonal redundancy off):"
     run "${G[@]}" alpha services quota list --service=run.googleapis.com --consumer="projects/$PROJECT" --filter='metric:nvidia_l4' --format='table(metric,unit,consumerQuotaLimits.quotaBuckets.effectiveLimit)' || true
     ;;
+  account)  # free: the service's own identity, with access to the bucket cache when HF_BUCKET is set
+    "${G[@]}" iam service-accounts describe "$SERVICE_ACCOUNT" >/dev/null 2>&1 \
+      || run "${G[@]}" iam service-accounts create "${SERVICE_ACCOUNT%%@*}" --display-name "HealthOps context LLM (vLLM on Cloud Run)"
+    if [ -n "$HF_BUCKET" ]; then
+      run gcloud storage buckets add-iam-policy-binding "gs://$HF_BUCKET" --project "$PROJECT" \
+        --member "serviceAccount:$SERVICE_ACCOUNT" --role roles/storage.objectAdmin >/dev/null
+      echo "$SERVICE_ACCOUNT: objectAdmin on gs://$HF_BUCKET"
+    fi
+    ;;
   deploy) need_yes  # one L4 instance, kept warm (min 1) until `delete`
+    "${G[@]}" iam service-accounts describe "$SERVICE_ACCOUNT" >/dev/null 2>&1 || { echo "missing $SERVICE_ACCOUNT: run $0 account first"; exit 1; }
     volume_args=()
     if [ -n "$HF_BUCKET" ]; then
       volume_args=(--add-volume "name=hf,type=cloud-storage,bucket=$HF_BUCKET"
@@ -42,7 +56,7 @@ case "$cmd" in
       volume_args=(--set-env-vars "VLLM_API_KEY=$API_KEY")
     fi
     run "${G[@]}" run deploy "$SERVICE" --region "$REGION" --image "$IMAGE" \
-      --execution-environment gen2 --allow-unauthenticated --ingress all \
+      --execution-environment gen2 --allow-unauthenticated --ingress all --service-account "$SERVICE_ACCOUNT" \
       --gpu 1 --gpu-type nvidia-l4 --no-gpu-zonal-redundancy --cpu 8 --memory 32Gi --no-cpu-throttling \
       --max-instances 1 --min-instances 1 --concurrency 64 --timeout 600 --port 8000 \
       --startup-probe "httpGet.path=/health,httpGet.port=8000,initialDelaySeconds=60,periodSeconds=15,timeoutSeconds=10,failureThreshold=100" \
@@ -70,6 +84,6 @@ case "$cmd" in
     run "${G[@]}" run services delete "$SERVICE" --region "$REGION" --quiet
     ;;
   *)
-    echo "usage: $0 {check|deploy|url|probe|status|logs|delete} [--yes]"
+    echo "usage: $0 {check|account|deploy|url|probe|status|logs|delete} [--yes]"
     ;;
 esac
