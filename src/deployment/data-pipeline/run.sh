@@ -44,11 +44,16 @@ version_of() {
 llm_endpoint() {
   if [ -z "${CONTEXT_LLM_BASE_URL:-}" ] && [ -f "$LLM_ENV_FILE" ]; then
     # Cloud Run service first, else the VM (vm.sh); both print the URL as their last line.
-    CONTEXT_LLM_BASE_URL="$("$ROOT/src/deployment/context-llm/deploy.sh" url 2>/dev/null | tail -n 1)"
-    case "$CONTEXT_LLM_BASE_URL" in https://*) ;; *) CONTEXT_LLM_BASE_URL="$("$ROOT/src/deployment/context-llm/vm.sh" url 2>/dev/null | tail -n 1)" ;; esac
+    # Either may not exist: a failing lookup must not abort the script (set -e, pipefail).
+    CONTEXT_LLM_BASE_URL="$("$ROOT/src/deployment/context-llm/deploy.sh" url 2>/dev/null | tail -n 1 || true)"
+    case "$CONTEXT_LLM_BASE_URL" in
+      https://*) ;;
+      *) CONTEXT_LLM_BASE_URL="$("$ROOT/src/deployment/context-llm/vm.sh" url 2>/dev/null | tail -n 1 || true)" ;;
+    esac
+    case "$CONTEXT_LLM_BASE_URL" in http://*|https://*) ;; *) CONTEXT_LLM_BASE_URL="" ;; esac
   fi
   if [ -z "${CONTEXT_LLM_API_KEY:-}" ] && [ -f "$LLM_ENV_FILE" ]; then
-    CONTEXT_LLM_API_KEY="$(sed -n 's/^API_KEY=//p' "$LLM_ENV_FILE" | tr -d '"' | tail -n 1)"
+    CONTEXT_LLM_API_KEY="$(sed -n 's/^API_KEY=//p' "$LLM_ENV_FILE" | tr -d '"' | tail -n 1 || true)"
   fi
   export CONTEXT_LLM_BASE_URL CONTEXT_LLM_API_KEY
 }
