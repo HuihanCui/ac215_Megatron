@@ -37,6 +37,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--users", type=int, default=50000, help="users in the planned run")
     parser.add_argument("--n-days", type=int, default=60)
     args = parser.parse_args(argv)
+    # Outside a container CONFIG_DIR is unset and /configs does not exist: use the repository's.
+    if not os.environ.get("CONFIG_DIR") and not Path("/configs").is_dir():
+        os.environ["CONFIG_DIR"] = str(Path(__file__).resolve().parents[3] / "configs")
     cfg = load_config("context_generation.yaml")
     base_url = (os.environ.get("CONTEXT_LLM_BASE_URL") or "").strip()
     if not base_url:

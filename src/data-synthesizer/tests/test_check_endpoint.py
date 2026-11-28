@@ -39,3 +39,11 @@ def test_check_endpoint_times_a_concurrent_sample(monkeypatch, capsys):
     scripted_llm(monkeypatch, broken)
     assert check_endpoint.main(["--sample", "3"]) == 1
     assert "sample-1: no valid schedule after 5 attempts" in capsys.readouterr().out
+
+
+def test_check_endpoint_finds_the_repository_configs_without_config_dir(monkeypatch, capsys):
+    """On a laptop CONFIG_DIR is unset and /configs does not exist (observed 2026-11-28)."""
+    monkeypatch.delenv("CONFIG_DIR", raising=False)
+    scripted_llm(monkeypatch)
+    assert check_endpoint.main([]) == 0
+    assert "one schedule" in capsys.readouterr().out

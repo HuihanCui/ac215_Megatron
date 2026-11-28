@@ -296,6 +296,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"{folder} does not exist")
     manifest_path = root / "manifests" / f"{args.version}.yaml"
     manifest = yaml.safe_load(manifest_path.read_text()) if manifest_path.exists() else None
+    if not os.environ.get("CONFIG_DIR") and not Path("/configs").is_dir():
+        os.environ["CONFIG_DIR"] = str(Path(__file__).resolve().parents[3] / "configs")
     templates = [t["name"] for t in load_config("context_generation.yaml")["seed_library"]]
     summary = summarize(folder, manifest, templates)
     baseline = yaml.safe_load(Path(args.baseline).read_text()) if args.baseline else None
