@@ -19,6 +19,10 @@ source "$ENV_FILE"
 # The service runs as this account (created by `account`); never the project's default compute
 # account, which may not exist (deleted in our project) and whose use needs actAs on it.
 : "${SERVICE_ACCOUNT:=healthops-context-llm@${PROJECT}.iam.gserviceaccount.com}"
+# GPU quota comes in two kinds; "without zonal redundancy" is cheaper but was not granted to
+# our project on first use (2026-11-28). true tries the other quota (a few percent more per hour).
+: "${GPU_ZONAL_REDUNDANCY:=false}"
+if [ "$GPU_ZONAL_REDUNDANCY" = "true" ]; then redundancy_flag=--gpu-zonal-redundancy; else redundancy_flag=--no-gpu-zonal-redundancy; fi
 G=(gcloud --project "$PROJECT")
 
 run() { echo "+ $*"; "$@"; }
@@ -57,7 +61,7 @@ case "$cmd" in
     fi
     run "${G[@]}" run deploy "$SERVICE" --region "$REGION" --image "$IMAGE" \
       --execution-environment gen2 --allow-unauthenticated --ingress all --service-account "$SERVICE_ACCOUNT" \
-      --gpu 1 --gpu-type nvidia-l4 --no-gpu-zonal-redundancy --cpu 8 --memory 32Gi --no-cpu-throttling \
+      --gpu 1 --gpu-type nvidia-l4 "$redundancy_flag" --cpu 8 --memory 32Gi --no-cpu-throttling \
       --max-instances 1 --min-instances 1 --concurrency 64 --timeout 600 --port 8000 \
       --startup-probe "httpGet.path=/health,httpGet.port=8000,initialDelaySeconds=60,periodSeconds=15,timeoutSeconds=10,failureThreshold=100" \
       "${volume_args[@]}" \
