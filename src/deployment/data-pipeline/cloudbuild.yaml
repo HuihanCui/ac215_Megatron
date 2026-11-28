@@ -1,0 +1,10 @@
+# Cloud Build config used by run.sh: build one data service image from its folder (the build
+# context passed to `gcloud builds submit`) and push it to Artifact Registry as _IMAGE.
+# Logs go to Cloud Logging only, which a dedicated build service account requires.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: [build, -t, '${_IMAGE}', .]
+images: ['${_IMAGE}']
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 1800s

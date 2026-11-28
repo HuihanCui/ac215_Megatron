@@ -65,6 +65,10 @@ uv run context-llm-check --sample 96     # 96 distinct schedules at 48 in flight
 The second command prints the measured wall time and the resulting estimate for 50,000 users.
 That number, not the figure in any plan, decides whether the full run fits the budget.
 
+The build itself runs in the cloud as well: [data-pipeline/README.md](../data-pipeline/README.md)
+submits the synthesize stage as a Vertex AI custom job that reads the service URL from
+`deploy.sh url` and the key from `.local/cloud/context-llm.env`.
+
 After the data version is built and pushed to DVC:
 
 ```bash

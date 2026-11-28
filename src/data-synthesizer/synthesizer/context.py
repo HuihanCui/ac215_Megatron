@@ -8,7 +8,10 @@ control, or an OpenAI-compatible /v1/chat/completions endpoint.
 Every response is cached by a hash of (model, system, user, schema) in llm_cache.jsonl inside
 the output version, so a rerun of the same version, or a new version that reuses the cache
 (llm.reuse_cache_from), reproduces the same context without calling the model. Schedules are
-requested from a thread pool (`schedule_users`); the cache is shared under a lock.
+requested from a thread pool (`schedule_users`); the cache is shared under a lock. The cache
+file is opened once and kept open (one append per answer, fsync every `CACHE_SYNC_EVERY`
+answers): on a Cloud Storage mount every close re-uploads the whole file, so one open/close per
+answer would upload the growing cache tens of thousands of times.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -27,6 +31,7 @@ import numpy as np
 log = logging.getLogger("context")
 
 FIELDS = ("stress", "workout", "travel", "illness", "subjective_fatigue")
+CACHE_SYNC_EVERY = 500  # answers between two fsyncs of the cache file
 
 
 class ContextError(ValueError):
@@ -52,6 +57,39 @@ class LLMClient:
         # Bearer token for a protected endpoint (vLLM --api-key); never written to the cache.
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._lock = threading.Lock()
+        self._stream = None  # the cache file, opened for append on the first new answer
+        self._unsynced = 0
+
+    def close(self) -> None:
+        """Flush and close the cache file (safe to call more than once)."""
+        with self._lock:
+            if self._stream is not None:
+                self._sync()
+                self._stream.close()
+                self._stream = None
+
+    def __enter__(self) -> LLMClient:
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.close()
+
+    def _sync(self) -> None:
+        self._stream.flush()
+        os.fsync(self._stream.fileno())
+        self._unsynced = 0
+
+    def _remember(self, key: str, response: str) -> None:
+        """Called under the lock: add an answer to the dict and append it to the file."""
+        self.cache[key] = response
+        if self._stream is None:
+            self.cache_file.parent.mkdir(parents=True, exist_ok=True)
+            self._stream = self.cache_file.open("a")
+        self._stream.write(json.dumps({"key": key, "response": response}) + "\n")
+        self._stream.flush()
+        self._unsynced += 1
+        if self._unsynced >= CACHE_SYNC_EVERY:
+            self._sync()
 
     def unavailable_reason(self) -> str | None:
         """None when the model can be called; otherwise why not (checked once, before use)."""
@@ -91,9 +129,7 @@ class LLMClient:
                 raise ContextError("answer not cached and the model is offline")
             response = self._request(system, user, schema)
             with self._lock:
-                self.cache[key] = response
-                with self.cache_file.open("a") as stream:
-                    stream.write(json.dumps({"key": key, "response": response}) + "\n")
+                self._remember(key, response)
         try:
             return json.loads(response)
         except ValueError as exc:

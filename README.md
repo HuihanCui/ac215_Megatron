@@ -534,7 +534,11 @@ git add data/manifests data/**/*.dvc && git commit
 ```
 
 Sources and licences, the canonical schema, version naming and what each manifest records are in
-[data/README.md](data/README.md); generator parameters are in `configs/`.
+[data/README.md](data/README.md); generator parameters are in `configs/`. The 50,000-user chain
+(`raw-v2`, `canonical-v0.2`, `synthetic-v0.3`) runs the same four containers as Vertex AI custom
+jobs on the team bucket, with the context LLM served by vLLM on a Cloud Run L4
+([src/deployment/data-pipeline](src/deployment/data-pipeline/README.md),
+[src/deployment/context-llm](src/deployment/context-llm/README.md)); neither has been run yet.
 
 ## Reference library (RAG)
 

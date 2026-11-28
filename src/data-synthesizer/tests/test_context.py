@@ -434,3 +434,30 @@ def test_pipeline_replays_a_cache_when_the_model_is_offline(tmp_path, monkeypatc
     old = pd.read_parquet(data / "synthetic/synthetic-v0.9/context_events.parquet")
     new = pd.read_parquet(data / "synthetic/synthetic-v1.0/context_events.parquet")
     pd.testing.assert_frame_equal(old, new)
+
+
+def test_cache_file_stays_open_until_close_and_syncs_periodically(tmp_path, http, monkeypatch):
+    """One append per new answer on an open stream (a bucket mount re-uploads the file on every
+    close), an fsync every CACHE_SYNC_EVERY answers and on close; close is idempotent."""
+    synced = []
+    monkeypatch.setattr(context.os, "fsync", lambda fd: synced.append(fd))
+    monkeypatch.setattr(context, "CACHE_SYNC_EVERY", 2)
+    http.reply = json.dumps({"ok": 1})
+    client = llm(tmp_path, thinking=False)
+    assert client._stream is None
+    client.complete_json("sys", "u1", None)
+    stream = client._stream
+    assert stream is not None and not stream.closed and synced == []
+    client.complete_json("sys", "u2", None)
+    assert len(synced) == 1  # second answer reached the sync threshold
+    client.complete_json("sys", "u3", None)
+    assert client._stream is stream  # never reopened
+    lines = (tmp_path / "c.jsonl").read_text().splitlines()
+    assert len(lines) == 3  # flushed after every answer
+    client.close()
+    assert stream.closed and len(synced) == 2 and client._stream is None
+    client.close()  # no stream: nothing happens
+    with llm(tmp_path, thinking=False, cache=context.load_cache(tmp_path / "c.jsonl")) as again:
+        assert again.complete_json("sys", "u1", None) == {"ok": 1}
+        assert again._stream is None  # cached answers open no file
+    assert len(http.posts) == 3

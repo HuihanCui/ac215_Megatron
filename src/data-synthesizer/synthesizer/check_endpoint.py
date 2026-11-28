@@ -81,7 +81,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             for user_id, error in failures.items():
                 print(f"  {user_id}: {error}")
+            client.close()
             return 1 if failures else 0
+        client.close()
     return 0
 
 

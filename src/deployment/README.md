@@ -12,3 +12,6 @@ Optional GPU inference: [vLLM adapter and private server recipe](vllm/README.md)
 
 Context LLM for synthetic data generation (vLLM on a Cloud Run L4, created for one build and
 deleted after it): [context-llm/README.md](context-llm/README.md).
+
+Data pipeline in the cloud (the four data containers as Vertex AI custom jobs on the team
+bucket, for the 50,000-user versions): [data-pipeline/README.md](data-pipeline/README.md).

@@ -37,6 +37,7 @@ from synthesizer import (
     device_bias,
     missingness,
     observe,
+    report,
     trajectory,
 )
 from synthesizer.schema import ARROW_SCHEMA, to_table, validate
@@ -177,6 +178,7 @@ def main() -> int:
         workers,
         on_progress=lambda done, total: log.info("per-user schedules: %d/%d", done, total),
     )
+    client.close()
     for user_id, error in failures.items():
         log.warning("%s excluded: %s", user_id, error)
     (out / "excluded_users.json").write_text(json.dumps(failures, indent=2, sort_keys=True))
@@ -271,10 +273,11 @@ def main() -> int:
 
     users.assign(context_source=context_sources).to_parquet(out / "users.parquet", index=False)
     pd.concat(latent_parts, ignore_index=True).to_parquet(out / "latent_daily.parquet", index=False)
-    pd.DataFrame(
+    events = pd.DataFrame(
         event_rows,
         columns=["user_id", "start_day", "name", "duration_days", "source", *context.FIELDS],
-    ).to_parquet(out / "context_events.parquet", index=False)
+    )
+    events.to_parquet(out / "context_events.parquet", index=False)
     pd.DataFrame(missing_rows).to_parquet(out / "missingness_events.parquet", index=False)
     bias_daily = pd.concat(bias_parts, ignore_index=True)
     bias_daily.to_parquet(out / "device_bias_daily.parquet", index=False)
@@ -302,6 +305,8 @@ def main() -> int:
             "schedules_requested": len(jobs),
             "synthea_profiles_available": len(profiles),
             "context_source_by_user": dict(stats["context"]),
+            "user_days": int(users["n_days"].sum()),
+            "schedules": report.schedule_summary(events, list(users["user_id"]), example_names),
             "rows_by_metric": dict(sorted(stats["rows"].items())),
             "dropped_by_validation": dict(stats["dropped"]),
             "missingness_events": dict(sorted(stats["missingness"].items())),

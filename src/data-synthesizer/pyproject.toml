@@ -21,6 +21,7 @@ dev = [
 [project.scripts]
 data-synthesizer = "synthesizer.cli:main"
 context-llm-check = "synthesizer.check_endpoint:main"
+synthetic-report = "synthesizer.report:main"
 
 [build-system]
 requires = ["hatchling>=1.26,<2"]

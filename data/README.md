@@ -60,7 +60,11 @@ Committed versions (`raw-v1`, `canonical-v0.1` and `synthetic-v0.1` built from G
 | `synthetic-v0.2` | 2026-10-31 | 10 | 609 MB | Same 5000 users, trajectories, context and missingness as `synthetic-v0.1` (the LLM answers were replayed from its cache; one of the 500 schedules needed a fresh call), plus a systematic device-bias layer on sleep, steps and resting heart rate from literature priors ([docs/device-bias.md](../docs/device-bias.md)); every applied value is in `device_bias_daily.parquet`; no rows dropped by validation |
 
 To add a version: set a new name in `.env`, run `make run`, then `make dvc-track` (pushes the
-data to the bucket), and commit `data/manifests/` with the new `.dvc` files.
+data to the bucket), and commit `data/manifests/` with the new `.dvc` files. The 50,000-user
+chain `raw-v2` / `canonical-v0.2` / `synthetic-v0.3` configured in `configs/` is built in the
+cloud instead ([src/deployment/data-pipeline](../src/deployment/data-pipeline/README.md): the
+same containers as Vertex AI custom jobs writing `gs://<bucket>/data/`, then `run.sh fetch` and
+`make dvc-track`); no version of that chain has been built yet.
 
 Rules:
 
