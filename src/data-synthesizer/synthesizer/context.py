@@ -41,6 +41,7 @@ class LLMClient:
         cache: dict[str, str],
         cache_file: Path,
         replay_only: bool = False,
+        api_key: str | None = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.cfg = cfg
@@ -48,20 +49,31 @@ class LLMClient:
         self.cache_file = cache_file
         # True when the model is offline: cached answers are replayed, anything else fails.
         self.replay_only = replay_only
+        # Bearer token for a protected endpoint (vLLM --api-key); never written to the cache.
+        self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._lock = threading.Lock()
 
     def unavailable_reason(self) -> str | None:
         """None when the model can be called; otherwise why not (checked once, before use)."""
+        model, timeout = self.cfg["model"], self.cfg.get("probe_timeout_seconds", 10)
         try:
             if self.cfg["backend"] == "ollama":
-                response = httpx.get(f"{self.base_url}/api/tags", timeout=10)
+                response = httpx.get(f"{self.base_url}/api/tags", timeout=timeout)
                 response.raise_for_status()
                 names = {m.get("name") for m in response.json().get("models", [])}
-                model = self.cfg["model"]
                 if model not in names and f"{model}:latest" not in names:
                     return f"model {model} is not pulled on {self.base_url} (ollama pull {model})"
             else:
-                httpx.get(f"{self.base_url}/v1/models", timeout=10).raise_for_status()
+                response = httpx.get(
+                    f"{self.base_url}/v1/models", headers=self.headers, timeout=timeout
+                )
+                response.raise_for_status()
+                names = {m.get("id") for m in response.json().get("data", [])}
+                if model not in names:
+                    return f"model {model} is not served at {self.base_url} (served: {names})"
+        except httpx.HTTPStatusError as exc:
+            hint = " (check CONTEXT_LLM_API_KEY)" if exc.response.status_code in (401, 403) else ""
+            return f"{self.base_url} answered HTTP {exc.response.status_code}{hint}"
         except (httpx.HTTPError, ValueError) as exc:
             return f"{self.base_url} is unreachable ({type(exc).__name__})"
         return None
@@ -117,9 +129,13 @@ class LLMClient:
                     else {"type": "json_object"}
                 ),
             }
+            if cfg.get("thinking") is not None:
+                # Qwen3 chat template switch (vLLM passes it to the template); without it the
+                # model may open with a <think> block that is not part of the JSON answer.
+                body["chat_template_kwargs"] = {"enable_thinking": cfg["thinking"]}
         else:
             raise ValueError(f"unknown LLM backend {cfg['backend']!r}")
-        response = httpx.post(url, json=body, timeout=cfg["timeout_seconds"])
+        response = httpx.post(url, json=body, headers=self.headers, timeout=cfg["timeout_seconds"])
         response.raise_for_status()
         payload = response.json()
         if cfg["backend"] == "ollama":

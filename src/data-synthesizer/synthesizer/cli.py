@@ -79,7 +79,13 @@ def llm_client(cfg: dict, out) -> context.LLMClient | None:
     cache = context.load_cache(
         *([version_dir(reuse) / "llm_cache.jsonl"] if reuse else []), cache_file
     )
-    client = context.LLMClient(base_url, cfg["llm"], cache, cache_file)
+    client = context.LLMClient(
+        base_url,
+        cfg["llm"],
+        cache,
+        cache_file,
+        api_key=(os.environ.get("CONTEXT_LLM_API_KEY") or "").strip() or None,
+    )
     reason = client.unavailable_reason()
     if reason and not cache:
         log.error("LLM not available: %s, and nothing is cached", reason)

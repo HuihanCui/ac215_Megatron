@@ -8,7 +8,7 @@ and Synthea adds clinical background.
 |---|---|
 | Input | `data/processed/canonical/<INPUT_DATA_VERSION>/`, the Synthea tables of the raw version it came from, `configs/*.yaml` |
 | Output | `data/synthetic/<OUTPUT_DATA_VERSION>/` (see below) and the manifest |
-| Environment | `INPUT_DATA_VERSION` (`canonical-*`), `OUTPUT_DATA_VERSION` (`synthetic-*`), `CONTEXT_LLM_BASE_URL` (required; default `http://host.docker.internal:11434`), `CONTEXT_LLM_CONCURRENCY` (optional, overrides `llm.concurrency`), `DATA_ROOT`, `CONFIG_DIR`, `GIT_COMMIT` |
+| Environment | `INPUT_DATA_VERSION` (`canonical-*`), `OUTPUT_DATA_VERSION` (`synthetic-*`), `CONTEXT_LLM_BASE_URL` (required; default `http://host.docker.internal:11434`), `CONTEXT_LLM_API_KEY` (bearer token of a protected endpoint), `CONTEXT_LLM_CONCURRENCY` (optional, overrides `llm.concurrency`), `DATA_ROOT`, `CONFIG_DIR`, `GIT_COMMIT` |
 
 ## Steps
 
@@ -47,9 +47,15 @@ earlier version's cache the same way (`null` for `synthetic-v0.3`, whose prompts
 differ from `v0.1`/`v0.2`). When the model is offline but a cache exists the client runs in
 replay-only mode: a prompt that is not cached fails that user's attempt instead of waiting.
 The LLM client mirrors the API assistant's backends (Ollama native `/api/chat` with
-`think: false`, or an OpenAI-compatible endpoint such as vLLM); a host Ollama is reachable from
-the container at `http://host.docker.internal:11434`. With one L4 GPU the context step and
-model training cannot share the card: generate the version first, then train.
+`think: false`, or an OpenAI-compatible endpoint such as vLLM with `chat_template_kwargs:
+{enable_thinking: false}` and `response_format: json_schema`); a bearer token from
+`CONTEXT_LLM_API_KEY` is sent when set. The configured endpoint for `synthetic-v0.3` is vLLM
+serving `Qwen/Qwen3-4B-Instruct-2507` on a Cloud Run L4 GPU
+([src/deployment/context-llm](../deployment/context-llm/README.md)); `uv run context-llm-check
+--sample 96` sends real prompts through the real client and measures the throughput before a
+build. A host Ollama (`backend: ollama`, `qwen3:4b`) is reachable from the container at
+`http://host.docker.internal:11434`. With one L4 GPU the context step and model training cannot
+share the card: generate the version first, then train.
 
 History: `synthetic-v0.1` and `v0.2` (5000 users) used an earlier design with an LLM-written
 event library sampled for most users and 500 personal schedules for paired users (observed

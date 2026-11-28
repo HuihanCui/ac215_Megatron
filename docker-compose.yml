@@ -310,6 +310,7 @@ services:
       # LLM for context generation (required): Ollama on the host by default. If it is not
       # running or the model is not pulled and nothing is cached, the run stops with exit code 2.
       CONTEXT_LLM_BASE_URL: ${CONTEXT_LLM_BASE_URL:-http://host.docker.internal:11434}
+      CONTEXT_LLM_API_KEY: ${CONTEXT_LLM_API_KEY:-}           # bearer token of a protected endpoint
       CONTEXT_LLM_CONCURRENCY: ${CONTEXT_LLM_CONCURRENCY:-}   # empty = llm.concurrency in the config
     extra_hosts:
       - "host.docker.internal:host-gateway"  # reach an Ollama running on the host

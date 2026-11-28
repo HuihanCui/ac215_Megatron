@@ -8,20 +8,29 @@
 # a user whose answers are still invalid after `max_attempts` is excluded from the cohort and
 # counted in the manifest (`users_excluded`, `excluded_users.json`).
 #
-# The endpoint comes from the environment (CONTEXT_LLM_BASE_URL; Compose defaults it to the
-# host's Ollama at http://host.docker.internal:11434). It is probed before use.
+# The endpoint comes from the environment: CONTEXT_LLM_BASE_URL (Compose defaults it to the
+# host's Ollama at http://host.docker.internal:11434) and CONTEXT_LLM_API_KEY (bearer token for
+# a protected endpoint). It is probed before use (/v1/models or /api/tags, model served?).
+#
+# synthetic-v0.3 is generated against vLLM on one Cloud Run L4 GPU
+# (src/deployment/context-llm/). To use a local Ollama instead: backend ollama, model qwen3:4b,
+# CONTEXT_LLM_CONCURRENCY=8.
 
 llm:
-  backend: ollama               # ollama (native /api/chat) | openai_compatible
-  model: qwen3:4b              # the API assistant uses qwen3:8b; 4b fits entirely on a 6 GB GPU
-  temperature: 0.7
+  backend: openai_compatible    # openai_compatible (vLLM, /v1/chat/completions) | ollama
+  model: Qwen/Qwen3-4B-Instruct-2507   # served name on the endpoint (vLLM: the --model path)
+  temperature: 0.7              # the model card's non-thinking recommendation
   max_output_tokens: 3000       # long enough for max_events; output is schema-constrained JSON
-  timeout_seconds: 180
-  thinking: false               # Ollama backend only
+  timeout_seconds: 180          # per request
+  probe_timeout_seconds: 30     # the /v1/models probe (a warm Cloud Run instance answers in <1 s)
+  # Sent as chat_template_kwargs.enable_thinking (openai_compatible) or think (ollama). The
+  # Instruct-2507 model never thinks; the switch keeps hybrid Qwen3 models from opening with a
+  # <think> block that is not part of the JSON answer.
+  thinking: false
   max_attempts: 5               # per user, on invalid JSON, schema errors or HTTP errors
-  # Requests in flight at once (CONTEXT_LLM_CONCURRENCY overrides). 8 suits a host Ollama;
-  # a vLLM endpoint on one L4 handles 32-64 (batching) and makes 50,000 users feasible.
-  concurrency: 8
+  # Requests in flight at once (CONTEXT_LLM_CONCURRENCY overrides). vLLM batches them on the
+  # GPU (--max-num-seqs 64 in the deployment); a host Ollama should get 8.
+  concurrency: 48
   # Reuse LLM responses cached by an earlier synthetic version so a rebuild is reproducible
   # without calling the model again. null = no reuse (the version's own llm_cache.jsonl is
   # always reused). synthetic-v0.1/v0.2 answers do not match the v0.3 prompts and cohort.

@@ -33,19 +33,29 @@ def llm(tmp_path, backend="ollama", cache=None, **overrides):
 
 
 class FakeHTTP:
-    """Stands in for httpx.get / httpx.post; serves a scripted answer and records bodies."""
+    """Stands in for httpx.get / httpx.post; serves a scripted answer and records calls."""
 
     def __init__(self, tags=(), reply="{}", status=200):
         self.tags, self.reply, self.status, self.posts = tags, reply, status, []
+        self.served, self.gets, self.denied = [], [], None
 
-    def get(self, url, timeout):
+    def get(self, url, timeout, headers=None):
+        self.gets.append((url, headers, timeout))
         if self.status != 200:
             raise httpx.ConnectError("down")
-        body = {"models": [{"name": n} for n in self.tags]} if "/api/tags" in url else {}
+        if self.denied:
+            request = httpx.Request("GET", url)
+            raise httpx.HTTPStatusError(
+                "denied", request=request, response=httpx.Response(self.denied, request=request)
+            )
+        if "/api/tags" in url:
+            body = {"models": [{"name": n} for n in self.tags]}
+        else:
+            body = {"data": [{"id": n} for n in self.served]}
         return httpx.Response(200, json=body, request=httpx.Request("GET", url))
 
-    def post(self, url, json, timeout):
-        self.posts.append((url, json))
+    def post(self, url, json, timeout, headers=None):
+        self.posts.append((url, json, headers))
         payload = (
             {"message": {"content": self.reply}}
             if "/api/chat" in url
@@ -64,12 +74,36 @@ def http(monkeypatch):
 
 def test_unavailable_reason_checks_the_backend_once(tmp_path, http):
     http.tags = ["qwen3:4b:latest"]
-    assert llm(tmp_path, model="qwen3:4b").unavailable_reason() is None
+    assert llm(tmp_path, backend="ollama", model="qwen3:4b").unavailable_reason() is None
     http.tags = ["other:latest"]
     assert "is not pulled" in llm(tmp_path, model="qwen3:4b").unavailable_reason()
-    assert llm(tmp_path, backend="openai_compatible").unavailable_reason() is None
+    http.served = ["Qwen/Qwen3-4B-Instruct-2507"]
+    served = llm(tmp_path, backend="openai_compatible", model="Qwen/Qwen3-4B-Instruct-2507")
+    assert served.unavailable_reason() is None
+    other = llm(tmp_path, backend="openai_compatible", model="Qwen/Qwen3-8B")
+    assert "is not served" in other.unavailable_reason()
     http.status = 503
     assert "unreachable (ConnectError)" in llm(tmp_path).unavailable_reason()
+    http.status, http.denied = 200, 401
+    assert "HTTP 401 (check CONTEXT_LLM_API_KEY)" in other.unavailable_reason()
+
+
+def test_api_key_goes_in_the_bearer_header_and_probe_timeout_is_configurable(tmp_path, http):
+    http.served = ["m"]
+    http.reply = json.dumps({"ok": 1})
+    client = LLMClient(
+        "http://llm.test",
+        {**CFG["llm"], "backend": "openai_compatible", "model": "m", "probe_timeout_seconds": 3},
+        {},
+        tmp_path / "c.jsonl",
+        api_key="secret",
+    )
+    assert client.unavailable_reason() is None
+    assert client.complete_json("sys", "user", {"type": "object"}) == {"ok": 1}
+    assert http.gets == [("http://llm.test/v1/models", {"Authorization": "Bearer secret"}, 3)]
+    assert http.posts[0][2] == {"Authorization": "Bearer secret"}
+    assert "secret" not in (tmp_path / "c.jsonl").read_text()
+    assert llm(tmp_path).headers == {}  # no key, no header
 
 
 def test_complete_json_caches_by_prompt_and_replays_without_a_request(tmp_path, http):
@@ -78,7 +112,7 @@ def test_complete_json_caches_by_prompt_and_replays_without_a_request(tmp_path, 
     assert client.complete_json("sys", "user", {"type": "object"}) == {"ok": 1}
     assert client.complete_json("sys", "user", {"type": "object"}) == {"ok": 1}
     assert len(http.posts) == 1
-    url, body = http.posts[0]
+    url, body, _ = http.posts[0]
     assert url.endswith("/api/chat") and body["think"] is False
     assert body["format"] == {"type": "object"} and body["options"]["temperature"] == 0.7
     cached = [json.loads(line) for line in (tmp_path / "c.jsonl").read_text().splitlines()]
@@ -91,12 +125,18 @@ def test_complete_json_caches_by_prompt_and_replays_without_a_request(tmp_path, 
 
 def test_openai_compatible_request_shape_and_backend_errors(tmp_path, http):
     http.reply = "not json"
-    client = llm(tmp_path, backend="openai_compatible")
+    client = llm(tmp_path, backend="openai_compatible", thinking=False)
     with pytest.raises(ContextError, match="not JSON"):
         client.complete_json("sys", "user", {"type": "object"})
-    url, body = http.posts[0]
+    url, body, _ = http.posts[0]
     assert url.endswith("/v1/chat/completions")
     assert body["response_format"]["type"] == "json_schema" and body["max_tokens"] == 3000
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}  # Qwen3 switch
+    assert body["temperature"] == 0.7 and body["model"] == CFG["llm"]["model"]
+    http.reply = "{}"
+    llm(tmp_path, backend="openai_compatible", thinking=None).complete_json("s", "u", None)
+    assert "chat_template_kwargs" not in http.posts[1][1]
+    assert http.posts[1][1]["response_format"] == {"type": "json_object"}
     with pytest.raises(ValueError, match="unknown LLM backend"):
         llm(tmp_path, backend="other")._request("s", "u", None)
 
@@ -286,6 +326,10 @@ def test_llm_client_factory_handles_off_unreachable_and_replay(tmp_path, monkeyp
     monkeypatch.setenv("CONTEXT_LLM_BASE_URL", "off")
     assert cli.llm_client(CFG, out) is None
     monkeypatch.setenv("CONTEXT_LLM_BASE_URL", "http://llm.test")
+    monkeypatch.setenv("CONTEXT_LLM_API_KEY", " key ")
+    monkeypatch.setattr(LLMClient, "unavailable_reason", lambda self: None)
+    assert cli.llm_client(CFG, out).headers == {"Authorization": "Bearer key"}
+    monkeypatch.delenv("CONTEXT_LLM_API_KEY")
     monkeypatch.setattr(LLMClient, "unavailable_reason", lambda self: "down")
     cfg = {**CFG, "llm": {**CFG["llm"], "reuse_cache_from": None}}
     assert cli.llm_client(cfg, out) is None  # unreachable and nothing cached
@@ -295,7 +339,7 @@ def test_llm_client_factory_handles_off_unreachable_and_replay(tmp_path, monkeyp
     monkeypatch.setattr(LLMClient, "unavailable_reason", lambda self: None)
     client = cli.llm_client(cfg, out)
     assert client.base_url == "http://llm.test" and not client.replay_only
-    assert cli.llm_workers(CFG) == CFG["llm"]["concurrency"] == 8
+    assert cli.llm_workers(CFG) == CFG["llm"]["concurrency"] == 48
     monkeypatch.setenv("CONTEXT_LLM_CONCURRENCY", "48")
     assert cli.llm_workers(CFG) == 48
 

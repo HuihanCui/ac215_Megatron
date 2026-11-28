@@ -9,3 +9,6 @@ The separate synthetic Cloud Run / Cloud SQL deployment is documented in [cloud-
 It uses a dedicated model VM; the previous personal-history database is not part of this environment.
 
 Optional GPU inference: [vLLM adapter and private server recipe](vllm/README.md).
+
+Context LLM for synthetic data generation (vLLM on a Cloud Run L4, created for one build and
+deleted after it): [context-llm/README.md](context-llm/README.md).
