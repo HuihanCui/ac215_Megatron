@@ -67,7 +67,7 @@ case "$cmd" in
     run "${G[@]}" compute instances list --filter="name=$VM_NAME" --format='table(name,zone.basename(),status,machineType.basename(),networkInterfaces[0].accessConfigs[0].natIP,scheduling.maxRunDuration)'
     ;;
   logs)  # the startup script's output (Docker install, container start), no SSH needed
-    run "${G[@]}" compute instances get-serial-port-output "$VM_NAME" --zone "$VM_ZONE" 2>/dev/null | grep -E "startup|context-llm|docker|nvidia|error|Error" | tail -n 40
+    run "${G[@]}" compute instances get-serial-port-output "$VM_NAME" --zone "$VM_ZONE" 2>/dev/null | grep -E "startup-script|startup:" | tail -n 40
     ;;
   delete) need_yes  # VM and its disk (weights cache included); the firewall rule is free and stays
     run "${G[@]}" compute instances delete "$VM_NAME" --zone "$VM_ZONE" --delete-disks all --quiet
