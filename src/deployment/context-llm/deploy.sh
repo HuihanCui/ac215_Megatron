@@ -41,7 +41,7 @@ case "$cmd" in
       || run "${G[@]}" iam service-accounts create "${SERVICE_ACCOUNT%%@*}" --display-name "HealthOps context LLM (vLLM on Cloud Run)"
     if [ -n "$HF_BUCKET" ]; then
       run gcloud storage buckets add-iam-policy-binding "gs://$HF_BUCKET" --project "$PROJECT" \
-        --member "serviceAccount:$SERVICE_ACCOUNT" --role roles/storage.objectAdmin >/dev/null
+        --member "serviceAccount:$SERVICE_ACCOUNT" --role roles/storage.objectAdmin --condition=None >/dev/null
       echo "$SERVICE_ACCOUNT: objectAdmin on gs://$HF_BUCKET"
     fi
     ;;
