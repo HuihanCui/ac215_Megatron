@@ -508,7 +508,7 @@ flowchart LR
   DP --> CAN[(canonical-v0.1<br/>parquet)]
   CAN --> DS[data-synthesizer<br/>calibrate, baselines, trajectories,<br/>LLM context, device models, missingness]
   RAW -->|Synthea profiles| DS
-  LLM[Ollama qwen3:4b on the host<br/>falls back to seed library] -.->|life events only| DS
+  LLM[qwen3:4b, Ollama or vLLM<br/>required, one schedule per user] -.->|life events only| DS
   DS --> SYN[(synthetic-v0.1<br/>parquet)]
   RAW & CAN & SYN --> M[data/manifests/*.yaml<br/>hashes, configs, Git commit]
   RAW & CAN & SYN --> DVC[DVC remote<br/>.dvc pointers in Git]
@@ -519,7 +519,7 @@ flowchart LR
 | `synthea-generator` | - | `raw-v1` (`synthea/`) | Runs Synthea v3.3.0 (pinned by SHA-256) for synthetic patients; settings in `configs/baseline.yaml` |
 | `data-collector` | - | `raw-v1` | Downloads NetHealth and BIDSleep, verifies each file against the publisher's checksum, writes `data/manifests/raw-v1.yaml` |
 | `data-processor` | `raw-v1` | `canonical-v0.1` | NetHealth -> provider `google_health`, BIDSleep -> provider `healthkit`; validated canonical rows in parquet |
-| `data-synthesizer` | `canonical-v0.1` | `synthetic-v0.1` | Calibrates on canonical data and generates 5000 Apple Watch, Fitbit and paired synthetic users |
+| `data-synthesizer` | `canonical-v0.1` | `synthetic-v0.1` | Calibrates on canonical data and generates Apple Watch, Fitbit and paired synthetic users (5000 in `synthetic-v0.1`/`v0.2`; `configs/baseline.yaml` now sets 50,000 for the next version, with an LLM schedule for every user) |
 
 Every data container logs its versions on start, e.g.
 `[data-processor] INPUT_DATA_VERSION=raw-v1 OUTPUT_DATA_VERSION=canonical-v0.1 GIT_COMMIT=...`.

@@ -1,5 +1,6 @@
 """Tiny synthetic stand-ins for the canonical and Synthea inputs, shared by the tests."""
 
+import json
 import shutil
 from pathlib import Path
 
@@ -7,6 +8,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from synthesizer.context import LLMClient
 from synthesizer.schema import UNITS, validate, write_parquet
 
 CONFIGS = Path(__file__).resolve().parents[3] / "configs"
@@ -149,7 +151,49 @@ def prepare_data_root(root: Path, n_users: int = 10, seed: int = 0) -> tuple[Pat
     return data, configs
 
 
+def scripted_schedule(system: str, user: str, schema: dict) -> str:
+    """A deterministic, valid answer for any schedule request: an exam week on the first two
+    days and a rest day on the last day of the user's window (read from the schema)."""
+    n_days = schema["properties"]["events"]["items"]["properties"]["start_day"]["maximum"] + 1
+    context = {
+        "stress": "high",
+        "workout": "rest",
+        "travel": False,
+        "illness": False,
+        "subjective_fatigue": 7,
+    }
+    return json.dumps(
+        {
+            "events": [
+                {"start_day": 0, "name": "exam_week", "duration_days": 2, "context": context},
+                {
+                    "start_day": n_days - 1,
+                    "name": "rest_day",
+                    "duration_days": 1,
+                    "context": {**context, "stress": "low", "subjective_fatigue": 2},
+                },
+            ]
+        }
+    )
+
+
+def scripted_llm(monkeypatch, answer=scripted_schedule) -> list[tuple[str, str, dict]]:
+    """Point the synthesizer at a fake endpoint whose only network call is replaced by
+    `answer(system, user, schema) -> str`. Returns the list of requests made."""
+    requests: list[tuple[str, str, dict]] = []
+
+    def request(self, system, user, schema):
+        requests.append((system, user, schema))
+        return answer(system, user, schema)
+
+    monkeypatch.setenv("CONTEXT_LLM_BASE_URL", "http://llm.test")
+    monkeypatch.setattr(LLMClient, "unavailable_reason", lambda self: None)
+    monkeypatch.setattr(LLMClient, "_request", request)
+    return requests
+
+
 def set_env(monkeypatch, data: Path, configs: Path, output_version: str) -> None:
+    """Environment for cli.main() on the stand-in data root, with the scripted LLM."""
     for key, value in {
         "DATA_ROOT": data,
         "CONFIG_DIR": configs,
@@ -157,7 +201,8 @@ def set_env(monkeypatch, data: Path, configs: Path, output_version: str) -> None
         "OUTPUT_DATA_VERSION": output_version,
     }.items():
         monkeypatch.setenv(key, str(value))
-    monkeypatch.delenv("CONTEXT_LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("CONTEXT_LLM_CONCURRENCY", raising=False)
+    scripted_llm(monkeypatch)
 
 
 def edit_config(configs: Path, name: str, update) -> None:

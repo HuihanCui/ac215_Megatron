@@ -1,14 +1,15 @@
-"""LLM context generation with the model replaced by fakes: caching, schemas, validation,
-library and per-user schedules, and the pipeline with a scripted LLM. No model is contacted."""
+"""LLM context generation with the model replaced by fakes: caching (also from threads),
+replay mode, schemas, validation, per-user schedules with exclusion, the concurrent scheduler,
+and the pipeline with a scripted LLM. No model is contacted."""
 
 import json
+import threading
 
 import httpx
-import numpy as np
 import pandas as pd
 import pytest
 import yaml
-from fakes import CONFIGS, prepare_data_root, set_env
+from fakes import CONFIGS, edit_config, prepare_data_root, scripted_llm, scripted_schedule, set_env
 
 from synthesizer import cli, context
 from synthesizer.context import ContextError, LLMClient
@@ -108,11 +109,42 @@ def test_schemas_follow_the_configured_enums_and_bounds():
         "minimum": 0,
         "maximum": 10,
     }
-    library = context.library_json_schema(CFG)
-    assert library["properties"]["templates"]["maxItems"] == CFG["library"]["batch_size"]
     schedule = context.schedule_json_schema(CFG, n_days=30, max_events=5)
-    item = schedule["properties"]["events"]["items"]["properties"]
-    assert item["start_day"]["maximum"] == 29 and schedule["properties"]["events"]["maxItems"] == 5
+    item = schedule["properties"]["events"]["items"]
+    assert (
+        item["properties"]["start_day"]["maximum"] == 29 and item["additionalProperties"] is False
+    )
+    assert schedule["properties"]["events"]["maxItems"] == 5 and schedule["required"] == ["events"]
+
+
+def test_cache_writes_from_many_threads_stay_consistent(tmp_path, http):
+    """64 threads ask 64 distinct prompts at once: every answer is cached exactly once and the
+    cache file stays one valid JSON line per answer (the lock around dict and file)."""
+    http.reply = json.dumps({"ok": 1})
+    client = llm(tmp_path)
+    threads = [
+        threading.Thread(target=client.complete_json, args=("sys", f"user {i}", None))
+        for i in range(64)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    lines = (tmp_path / "c.jsonl").read_text().splitlines()
+    assert len(lines) == 64 and len(client.cache) == 64 and len(http.posts) == 64
+    assert {json.loads(line)["key"] for line in lines} == set(client.cache)
+
+
+def test_replay_only_client_serves_the_cache_and_refuses_new_requests(tmp_path, http):
+    http.reply = json.dumps({"ok": 1})
+    warm = llm(tmp_path)
+    warm.complete_json("sys", "known", None)
+    replay = LLMClient("http://llm.test", warm.cfg, dict(warm.cache), tmp_path / "r.jsonl")
+    replay.replay_only = True
+    assert replay.complete_json("sys", "known", None) == {"ok": 1}
+    with pytest.raises(ContextError, match="model is offline"):
+        replay.complete_json("sys", "unknown", None)
+    assert len(http.posts) == 1 and not (tmp_path / "r.jsonl").exists()
 
 
 @pytest.mark.parametrize(
@@ -134,17 +166,20 @@ def test_validate_context_rejects_values_outside_the_schema(bad):
 
 def test_validate_template_normalises_names_and_rejects_bad_fields():
     template = context.validate_template(
-        {"name": " Long Trip ", "duration_days": 3, "weight": 2, "context": GOOD_CONTEXT},
-        SCHEMA,
+        {"name": " Long Trip ", "duration_days": 3, "context": GOOD_CONTEXT}, SCHEMA
     )
     assert template["name"] == "long_trip" and template["description"] == ""
     for bad in (
-        {"duration_days": 3, "weight": 2, "context": GOOD_CONTEXT},
-        {"name": "x", "duration_days": 3, "weight": 0, "context": GOOD_CONTEXT},
-        {"name": "x", "duration_days": 99, "weight": 1, "context": GOOD_CONTEXT},
+        {"duration_days": 3, "context": GOOD_CONTEXT},
+        {"name": "x", "duration_days": 99, "context": GOOD_CONTEXT},
+        {"name": "x", "duration_days": 2, "context": {**GOOD_CONTEXT, "stress": "x"}},
     ):
         with pytest.raises(ContextError):
             context.validate_template(bad, SCHEMA)
+    # The committed few-shot examples all pass.
+    assert [context.validate_template(t, SCHEMA)["name"] for t in CFG["seed_library"]][0] == (
+        "hard_workout"
+    )
 
 
 class ScriptedClient:
@@ -161,10 +196,6 @@ class ScriptedClient:
         return answer
 
 
-def template(name, **fields):
-    return {"name": name, "duration_days": 2, "weight": 1, "context": GOOD_CONTEXT, **fields}
-
-
 def event(start_day, name, duration_days, context=GOOD_CONTEXT):
     return {
         "start_day": start_day,
@@ -174,57 +205,72 @@ def event(start_day, name, duration_days, context=GOOD_CONTEXT):
     }
 
 
-def test_build_library_uses_the_seed_without_a_client_and_adds_llm_templates():
-    seed, source = context.build_library(None, CFG)
-    assert source == "seed_library" and len(seed) == len(CFG["seed_library"])
-    cfg = {**CFG, "library": {"size": len(seed) + 2, "batch_size": 2}}
-    client = ScriptedClient(
-        [
-            httpx.ConnectError("down"),  # a failed batch is logged and skipped
-            {"templates": [template("Night Shift"), {"name": "broken"}]},  # one dropped
-            {"templates": [template("hard_workout"), template("fever")]},  # one duplicate
-        ]
-    )
-    library, source = context.build_library(client, cfg)
-    assert source == "llm" and [t["name"] for t in library][-2:] == ["night_shift", "fever"]
-    assert len(library) == len(seed) + 2
-
-
-def test_build_library_reports_seed_when_the_llm_adds_nothing():
-    cfg = {**CFG, "library": {"size": 9, "batch_size": 2}}
-    client = ScriptedClient([{"templates": []}, {"nope": 1}])
-    library, source = context.build_library(client, cfg)
-    assert source == "seed_library" and len(library) == len(CFG["seed_library"])
+FIELDS = {
+    "age": 40,
+    "sex": "F",
+    "conditions": "none",
+    "medications": "none",
+    "start_weekday": "Monday",
+    "exercise_days_per_week": 2.0,
+}
+EXAMPLES = ["hard_workout", "rest_day"]
 
 
 def test_per_user_schedule_retries_then_returns_sorted_events():
-    fields = {
-        "age": 40,
-        "sex": "F",
-        "conditions": "none",
-        "medications": "none",
-        "start_weekday": "Monday",
-        "exercise_days_per_week": 2.0,
-    }
     good = {"events": [event(9, "Exam Week", 3), event(1, "rest_day", 1)]}
     client = ScriptedClient(
         [{"events": [event(40, "x", 1)]}, {"events": "oops"}, good, {"events": "unused"}]
     )
-    events = context.per_user_schedule(client, CFG, fields, 30, CFG["seed_library"])
+    events = context.per_user_schedule(client, CFG, FIELDS, 30, EXAMPLES)
     assert [e["start_day"] for e in events] == [1, 9]
     assert events[1]["name"] == "exam_week" and events[1]["source"] == "llm_per_user"
     assert "(Attempt 3.)" in client.calls[2][0]
-    always_bad = ScriptedClient([KeyError("events")] * CFG["llm"]["max_attempts"])
-    with pytest.raises(ContextError, match="no valid schedule after 3 attempts"):
-        context.per_user_schedule(always_bad, CFG, fields, 30, CFG["seed_library"])
+    assert "hard_workout, rest_day" in client.calls[0][1]  # the few-shot names in the prompt
 
 
-def test_sample_events_and_daily_context_respect_durations_and_precedence():
-    library = [template("a", duration_days=3, weight=1)]
-    events = context.sample_events(np.random.default_rng(1), 60, library, CFG)
-    assert events and all(e["source"] == "library" for e in events)
-    starts = [e["start_day"] for e in events]
-    assert all(b - a >= 3 for a, b in zip(starts, starts[1:]))  # no overlap while an event runs
+def test_per_user_schedule_gives_up_after_max_attempts():
+    assert CFG["llm"]["max_attempts"] == 5
+    always_bad = ScriptedClient([KeyError("events")] * 5 + [{"events": []}])
+    with pytest.raises(ContextError, match="no valid schedule after 5 attempts"):
+        context.per_user_schedule(always_bad, CFG, FIELDS, 30, EXAMPLES)
+    assert len(always_bad.calls) == 5  # the valid sixth answer is never requested
+    offline = ScriptedClient([httpx.ConnectError("down")] * 5)
+    with pytest.raises(ContextError, match="after 5 attempts: down"):
+        context.per_user_schedule(offline, CFG, FIELDS, 30, EXAMPLES)
+
+
+class PerUserClient:
+    """Answers by user: fails for ids in `bad`, records the threads that served requests."""
+
+    def __init__(self, bad=()):
+        self.bad, self.threads, self.lock = set(bad), set(), threading.Lock()
+
+    def complete_json(self, system, user, schema=None):
+        with self.lock:
+            self.threads.add(threading.get_ident())
+        age = int(user.split("age ")[1].split(",")[0])
+        if age in self.bad:
+            raise ContextError("bad answer")
+        return {"events": [event(0, f"user_{age}", 1)]}
+
+
+def test_schedule_users_runs_in_threads_and_reports_failures():
+    client = PerUserClient(bad={3, 7})
+    jobs = [(f"u{i}", {**FIELDS, "age": i}, 30) for i in range(20)]
+    progress = []
+    schedules, failures = context.schedule_users(
+        client, CFG, jobs, EXAMPLES, workers=4, on_progress=lambda d, t: progress.append((d, t))
+    )
+    assert set(schedules) | set(failures) == {f"u{i}" for i in range(20)}
+    assert set(failures) == {"u3", "u7"} and "after 5 attempts" in failures["u3"]
+    assert schedules["u5"][0]["name"] == "user_5"
+    assert progress[-1] == (20, 20) and len(progress) == 20  # every job with 20 jobs (step 1)
+    assert len(client.threads) > 1  # requests were served from more than one thread
+    serial, none = context.schedule_users(PerUserClient(), CFG, jobs[:2], EXAMPLES, workers=0)
+    assert len(serial) == 2 and none == {}
+
+
+def test_daily_context_respects_durations_and_precedence():
     days = context.daily_context(
         5,
         [event(1, "first", 3), event(2, "second", 5, {**GOOD_CONTEXT, "stress": "low"})],
@@ -245,39 +291,102 @@ def test_llm_client_factory_handles_off_unreachable_and_replay(tmp_path, monkeyp
     assert cli.llm_client(cfg, out) is None  # unreachable and nothing cached
     (out / "llm_cache.jsonl").write_text(json.dumps({"key": "k", "response": "{}"}) + "\n")
     client = cli.llm_client(cfg, out)
-    assert client is not None and client.cache == {"k": "{}"}  # replay from the cache
+    assert client.cache == {"k": "{}"} and client.replay_only  # replay from the cache
     monkeypatch.setattr(LLMClient, "unavailable_reason", lambda self: None)
-    assert cli.llm_client(cfg, out).base_url == "http://llm.test"
+    client = cli.llm_client(cfg, out)
+    assert client.base_url == "http://llm.test" and not client.replay_only
+    assert cli.llm_workers(CFG) == CFG["llm"]["concurrency"] == 8
+    monkeypatch.setenv("CONTEXT_LLM_CONCURRENCY", "48")
+    assert cli.llm_workers(CFG) == 48
 
 
-def test_pipeline_with_a_scripted_llm_records_per_user_schedules(tmp_path, monkeypatch):
-    """End to end with the real cache and prompts; only the HTTP request is replaced."""
+def test_pipeline_stops_without_an_llm(tmp_path, monkeypatch):
+    data, configs = prepare_data_root(tmp_path / "v")
+    set_env(monkeypatch, data, configs, "synthetic-v0.9")
+    monkeypatch.setenv("CONTEXT_LLM_BASE_URL", "off")
+    assert cli.main() == 2
+    assert not (data / "manifests" / "synthetic-v0.9.yaml").exists()
+
+
+def test_pipeline_with_a_scripted_llm_schedules_every_user(tmp_path, monkeypatch):
+    """End to end with the real cache, prompts and thread pool; only the HTTP request is
+    replaced. Every user of every cohort gets a personal schedule; one user whose answers are
+    always invalid is excluded, counted, and listed with the reason."""
     data, configs = prepare_data_root(tmp_path / "v", n_users=12)
     set_env(monkeypatch, data, configs, "synthetic-v0.9")
-    monkeypatch.setenv("CONTEXT_LLM_BASE_URL", "http://llm.test")
-    monkeypatch.setattr(LLMClient, "unavailable_reason", lambda self: None)
-    requests = []
+    edit_config(
+        configs,
+        "context_generation.yaml",
+        lambda c: c["per_user"].update(max_excluded_fraction=0.6),
+    )
 
-    def scripted(self, system, user, schema):
-        requests.append(schema["properties"].keys())
-        if "templates" in schema["properties"]:
-            return json.dumps({"templates": [template("night_shift")]})
-        n_days = schema["properties"]["events"]["items"]["properties"]["start_day"]["maximum"] + 1
-        return json.dumps({"events": [event(0, "exam_week", 2), event(n_days - 1, "rest_day", 1)]})
+    def answer(system, user, schema):
+        if "age 66" in user:  # p3's profile: born 1960, reference date 2026
+            return json.dumps({"events": "never valid"})
+        return scripted_schedule(system, user, schema)
 
-    monkeypatch.setattr(LLMClient, "_request", scripted)
+    requests = scripted_llm(monkeypatch, answer)
+    monkeypatch.setenv("CONTEXT_LLM_CONCURRENCY", "3")
     assert cli.main() == 0
     out = data / "synthetic" / "synthetic-v0.9"
     users = pd.read_parquet(out / "users.parquet")
-    paired = users[users["cohort"] == "paired"]
-    assert len(paired) > 0 and (paired["context_source"] == "llm_per_user").all()
-    assert (users[users["cohort"] != "paired"]["context_source"] == "llm").all()
+    excluded = json.loads((out / "excluded_users.json").read_text())
+    assert 1 <= len(excluded) <= 7  # under the 60 % cap set above
+    assert all("after 5 attempts" in reason for reason in excluded.values())
+    assert len(users) + len(excluded) == 12 and not set(excluded) & set(users.user_id)
+    assert set(users.cohort) == {"apple_watch_only", "fitbit_only", "paired"}
+    assert (users["context_source"] == "llm_per_user").all()
+    assert (users["age"] != 66).all() and len(excluded) == 12 - len(users)
     events = pd.read_parquet(out / "context_events.parquet")
-    assert set(events[events["source"] == "llm_per_user"]["name"]) == {"exam_week", "rest_day"}
-    library = json.loads((out / "context_library.json").read_text())
-    assert "night_shift" in {t["name"] for t in library}
+    assert set(events["name"]) == {"exam_week", "rest_day"} and set(events.source) == {
+        "llm_per_user"
+    }
+    assert set(events.user_id) == set(users.user_id)
     manifest = yaml.safe_load((data / "manifests" / "synthetic-v0.9.yaml").read_text())
-    assert manifest["parameters"]["context_llm_enabled"] is True
-    assert manifest["stats"]["context_source_by_user"]["llm_per_user"] == len(paired)
+    assert manifest["parameters"]["context_llm_concurrency"] == 3
+    assert manifest["parameters"]["context_llm_model"] == CFG["llm"]["model"]
+    assert manifest["stats"]["users"] == len(users)
+    assert manifest["stats"]["users_excluded"] == len(excluded)
+    assert manifest["stats"]["schedules_requested"] == 12
+    assert manifest["stats"]["context_source_by_user"] == {"llm_per_user": len(users)}
+    assert manifest["stats"]["users_by_cohort"] == users["cohort"].value_counts().to_dict()
     cached = (out / "llm_cache.jsonl").read_text().splitlines()
     assert len(cached) == len(requests)  # every distinct prompt was cached exactly once
+    assert len(requests) == len(users) + 5 * len(excluded)  # 5 attempts per excluded user
+    assert not (out / "context_library.json").exists()
+
+    # The same version is finished: nothing is regenerated.
+    assert cli.main() == 0 and len(requests) == len(cached)
+
+
+def test_pipeline_stops_when_too_many_users_are_excluded(tmp_path, monkeypatch):
+    data, configs = prepare_data_root(tmp_path / "v", n_users=12)
+    set_env(monkeypatch, data, configs, "synthetic-v0.9")
+    scripted_llm(monkeypatch, lambda system, user, schema: "{}")  # never a valid schedule
+    assert cli.main() == 2
+    out = data / "synthetic" / "synthetic-v0.9"
+    assert len(json.loads((out / "excluded_users.json").read_text())) == 12
+    assert not (data / "manifests" / "synthetic-v0.9.yaml").exists()
+
+
+def test_pipeline_replays_a_cache_when_the_model_is_offline(tmp_path, monkeypatch):
+    """A rerun of a version with the model down replays its own cache; a new version that
+    reuses that cache (llm.reuse_cache_from) makes no request either."""
+    data, configs = prepare_data_root(tmp_path / "v", n_users=10)
+    set_env(monkeypatch, data, configs, "synthetic-v0.9")
+    requests = scripted_llm(monkeypatch)
+    assert cli.main() == 0 and len(requests) == 10
+    edit_config(
+        configs,
+        "context_generation.yaml",
+        lambda c: c["llm"].update(reuse_cache_from="synthetic-v0.9"),
+    )
+    monkeypatch.setenv("OUTPUT_DATA_VERSION", "synthetic-v1.0")
+    monkeypatch.setattr(LLMClient, "unavailable_reason", lambda self: "down")
+    assert cli.main() == 0 and len(requests) == 10
+    manifest = yaml.safe_load((data / "manifests" / "synthetic-v1.0.yaml").read_text())
+    assert manifest["parameters"]["context_llm_replay_only"] is True
+    assert manifest["stats"]["users_excluded"] == 0
+    old = pd.read_parquet(data / "synthetic/synthetic-v0.9/context_events.parquet")
+    new = pd.read_parquet(data / "synthetic/synthetic-v1.0/context_events.parquet")
+    pd.testing.assert_frame_equal(old, new)

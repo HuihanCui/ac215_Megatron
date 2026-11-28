@@ -307,9 +307,10 @@ services:
       <<: *data-env
       INPUT_DATA_VERSION: ${CANONICAL_DATA_VERSION:-canonical-v0.1}
       OUTPUT_DATA_VERSION: ${SYNTHETIC_DATA_VERSION:-synthetic-v0.1}
-      # LLM for context generation: Ollama on the host by default. If it is not running or the
-      # model is not pulled, the run logs why and uses the seed event library. "off" disables it.
+      # LLM for context generation (required): Ollama on the host by default. If it is not
+      # running or the model is not pulled and nothing is cached, the run stops with exit code 2.
       CONTEXT_LLM_BASE_URL: ${CONTEXT_LLM_BASE_URL:-http://host.docker.internal:11434}
+      CONTEXT_LLM_CONCURRENCY: ${CONTEXT_LLM_CONCURRENCY:-}   # empty = llm.concurrency in the config
     extra_hosts:
       - "host.docker.internal:host-gateway"  # reach an Ollama running on the host
     depends_on:

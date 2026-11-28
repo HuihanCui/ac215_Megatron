@@ -44,7 +44,7 @@ The data-collector verifies every downloaded file against the checksum its publi
 |---|---|---|---|
 | `raw-vN` | raw | synthea-generator + data-collector | Verified source files and Synthea tables |
 | `canonical-vX.Y` | canonical | data-processor | `nethealth.parquet`, `bidsleep.parquet`, `users.parquet` |
-| `synthetic-vX.Y` | synthetic | data-synthesizer | `observations_healthkit.parquet`, `observations_google_health.parquet`, `users.parquet`, `latent_daily.parquet`, `context_events.parquet`, `missingness_events.parquet`, `calibration.json`, `context_library.json`, `llm_cache.jsonl` |
+| `synthetic-vX.Y` | synthetic | data-synthesizer | `observations_healthkit.parquet`, `observations_google_health.parquet`, `users.parquet`, `latent_daily.parquet`, `context_events.parquet`, `missingness_events.parquet`, `device_bias_daily.parquet` (v0.2+), `calibration.json`, `llm_cache.jsonl`, `context_library.json` (up to v0.2), `excluded_users.json` (after v0.2) |
 
 `raw` counts snapshots of external data (`v1`, `v2`, ...). `canonical` and `synthetic` are outputs
 of our own code and configuration, numbered major.minor: a minor step for new content with the
