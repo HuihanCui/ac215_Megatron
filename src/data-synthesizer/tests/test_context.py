@@ -4,7 +4,6 @@ and the pipeline with a scripted LLM. No model is contacted."""
 
 import json
 import threading
-from pathlib import Path
 
 import httpx
 import pandas as pd
@@ -472,11 +471,11 @@ def test_cache_file_stays_open_until_close_and_syncs_periodically(tmp_path, http
     assert len(http.posts) == 3
 
 
-def test_schedule_without_structured_output_and_over_long_answers(monkeypatch):
+def test_schedule_without_structured_output_and_over_long_answers(tmp_path, monkeypatch):
     """Plain JSON mode sends no schema; answers are validated and clipped to max_events."""
     requests = scripted_llm(monkeypatch)
     cfg = {**CFG, "llm": {**CFG["llm"], "structured_output": False}}
-    client = LLMClient("http://llm.test", cfg["llm"], {}, Path("/nonexistent/c.jsonl"))
+    client = LLMClient("http://llm.test", cfg["llm"], {}, tmp_path / "c.jsonl")
     events = context.per_user_schedule(client, cfg, {"age": 30, **FIELDS_SAMPLE}, 30, [])
     assert [e["name"] for e in events] == ["exam_week", "rest_day"]
     assert requests[0][2] is None  # no schema in the request
@@ -489,12 +488,12 @@ def test_schedule_without_structured_output_and_over_long_answers(monkeypatch):
         return json.dumps({"events": items})
 
     scripted_llm(monkeypatch, too_many)
-    fresh = LLMClient("http://llm.test", cfg["llm"], {}, Path("/nonexistent/c.jsonl"))
+    fresh = LLMClient("http://llm.test", cfg["llm"], {}, tmp_path / "c.jsonl")
     events = context.per_user_schedule(fresh, cfg, {"age": 30, **FIELDS_SAMPLE}, 30, [])
     # 30 days: expected 2.0 * 30 / 7 = 8.6 events, cap = ceil(1.5 * 8.6) = 13 (< max_events 15)
     assert len(events) == 13 and [e["start_day"] for e in events] == list(range(13))
 
     scripted_llm(monkeypatch, lambda s, u, sc: json.dumps({"events": "no"}))
-    fresh = LLMClient("http://llm.test", cfg["llm"], {}, Path("/nonexistent/c.jsonl"))
+    fresh = LLMClient("http://llm.test", cfg["llm"], {}, tmp_path / "c.jsonl")
     with pytest.raises(ContextError, match="no events list"):
         context.per_user_schedule(fresh, cfg, {"age": 30, **FIELDS_SAMPLE}, 30, [])
