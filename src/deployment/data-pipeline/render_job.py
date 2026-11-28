@@ -62,6 +62,7 @@ STAGES = {
     },
 }
 ORDER = list(STAGES)
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "host.docker.internal"}
 DEFAULTS = {
     "SYNTHEA_JAVA_OPTIONS": "-Xmx32g",
     "BIDSLEEP_INCLUDE_MOTION": "false",
@@ -104,10 +105,11 @@ def job_env(stage: str, env: dict) -> dict[str, str]:
             values[name] = (env.get(source) or DEFAULTS.get(source) or "").strip()
     if stage == "synthesize":
         url = values["CONTEXT_LLM_BASE_URL"]
-        if not url.startswith("https://"):
+        host = url.split("://", 1)[1].split("/", 1)[0].split(":")[0] if "://" in url else ""
+        if not url.startswith(("https://", "http://")) or not host or host in LOCAL_HOSTS:
             raise ValueError(
-                "CONTEXT_LLM_BASE_URL must be the https URL of the context LLM service "
-                "(src/deployment/context-llm/deploy.sh url)"
+                "CONTEXT_LLM_BASE_URL must be the URL of the context LLM service reachable "
+                "from a Vertex job (src/deployment/context-llm/deploy.sh url or vm.sh url)"
             )
         if not values["CONTEXT_LLM_API_KEY"]:
             raise ValueError("CONTEXT_LLM_API_KEY is required (API_KEY of the context LLM)")

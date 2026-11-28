@@ -79,7 +79,9 @@ def test_machine_disk_and_timeout_have_stage_defaults_and_overrides():
 @pytest.mark.parametrize(
     "stage, change, message",
     [
-        ("synthesize", {"CONTEXT_LLM_BASE_URL": "http://host.docker.internal:11434"}, "https"),
+        ("synthesize", {"CONTEXT_LLM_BASE_URL": "http://host.docker.internal:11434"}, "reachable"),
+        ("synthesize", {"CONTEXT_LLM_BASE_URL": "http://127.0.0.1:8000"}, "reachable"),
+        ("synthesize", {"CONTEXT_LLM_BASE_URL": "llm.example"}, "reachable"),
         ("synthesize", {"CONTEXT_LLM_API_KEY": ""}, "CONTEXT_LLM_API_KEY"),
         ("synthesize", {"SYNTHETIC_DATA_VERSION": "raw-v3"}, "synthetic version"),
         ("process", {"CANONICAL_DATA_VERSION": "canonical-0.2"}, "canonical version"),
@@ -93,6 +95,11 @@ def test_machine_disk_and_timeout_have_stage_defaults_and_overrides():
 def test_render_refuses_missing_or_unsafe_settings(stage, change, message):
     with pytest.raises(ValueError, match=message):
         module.render(stage, {**BASE, **change})
+
+
+def test_vm_endpoint_over_plain_http_is_accepted():
+    _, _, env = _env("synthesize", CONTEXT_LLM_BASE_URL="http://34.1.2.3:8000")
+    assert env["CONTEXT_LLM_BASE_URL"] == "http://34.1.2.3:8000"
 
 
 def test_empty_optional_values_are_dropped_not_sent_empty():

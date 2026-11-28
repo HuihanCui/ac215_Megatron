@@ -26,12 +26,39 @@ running yet. Follow the steps below in order and record what differs.
 | `--max-model-len 8192` | Prompt about 350 tokens, answer at most 3000; the rest of the 24 GB is KV cache for the batch. |
 | Startup probe on `/health`, up to 25 min | The image downloads about 8 GB of weights at start (or reads them from the bucket volume); GPU services may take up to 1800 s to start. |
 
+## Toronto: the same service on a Compute Engine VM (`vm.sh`)
+
+Cloud Run offers GPUs in five regions only (us-central1, us-east4, europe-west1,
+europe-west4, asia-southeast1); Toronto (`northamerica-northeast2`) is not one of them, but
+Compute Engine has L4 GPUs there (`g2-standard-4`, zones a and b). `vm.sh` runs the identical
+vLLM container on such a VM: `create --yes` starts a Deep Learning VM image (NVIDIA driver and
+container toolkit preinstalled) whose startup script `vm-startup.sh` installs Docker Engine
+and runs the container with the same image, model, API key and port, reading them from the
+instance metadata. `url` is `http://<external ip>:8000`; `probe`, `status`, `logs` (serial
+console, no SSH) and `delete --yes` mirror `deploy.sh`. The VM stops itself after `VM_MAX_RUN`
+(12 h) as a guard; a stopped VM still bills its disk, so `delete` it after the run.
+
+Differences from the Cloud Run service: plain HTTP (the bearer key travels unencrypted; the
+key is created for this run and protects only this model endpoint), the weights cache lives
+on the boot disk instead of the bucket, and the Compute Engine quotas `NVIDIA_L4_GPUS` (region)
+and `GPUS_ALL_REGIONS` apply. The data pipeline's `run.sh` takes the URL from `vm.sh url` when
+no Cloud Run service exists. Not run yet as of 2026-11-28.
+
+```bash
+src/deployment/context-llm/vm.sh check          # quotas, image, machine type, network (read-only)
+src/deployment/context-llm/vm.sh create --yes   # firewall rule for port 8000 + the VM
+src/deployment/context-llm/vm.sh logs           # startup progress; repeat until "vLLM container started"
+src/deployment/context-llm/vm.sh probe          # /health and /v1/models with the key (weights: 10-20 min)
+src/deployment/context-llm/vm.sh delete --yes   # after the data version is built
+```
+
 ## Files
 
 | File | Purpose |
 |---|---|
 | `deploy.sh` | `check` (read-only), `account`, `deploy --yes`, `url`, `probe`, `status`, `logs`, `delete --yes` |
-| `context-llm.env.example` | Template for `.local/cloud/context-llm.env` (project, region, model, image, API key, optional bucket) |
+| `context-llm.env.example` | Template for `.local/cloud/context-llm.env` (project, region, model, image, API key, optional bucket, service account, VM settings) |
+| `vm.sh`, `vm-startup.sh` | The same service on a Compute Engine L4 VM (Toronto): `check`, `firewall`, `create --yes`, `url`, `probe`, `status`, `logs`, `delete --yes` |
 
 The client side is `src/data-synthesizer/synthesizer/context.py` (`LLMClient`, backend
 `openai_compatible`) and the check command `uv run context-llm-check` in `src/data-synthesizer/`.

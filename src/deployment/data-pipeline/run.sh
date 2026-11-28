@@ -43,7 +43,9 @@ version_of() {
 # The synthesize stage talks to the context LLM service: URL from deploy.sh, key from its env file.
 llm_endpoint() {
   if [ -z "${CONTEXT_LLM_BASE_URL:-}" ] && [ -f "$LLM_ENV_FILE" ]; then
-    CONTEXT_LLM_BASE_URL="$("$ROOT/src/deployment/context-llm/deploy.sh" url | tail -n 1)"
+    # Cloud Run service first, else the VM (vm.sh); both print the URL as their last line.
+    CONTEXT_LLM_BASE_URL="$("$ROOT/src/deployment/context-llm/deploy.sh" url 2>/dev/null | tail -n 1)"
+    case "$CONTEXT_LLM_BASE_URL" in https://*) ;; *) CONTEXT_LLM_BASE_URL="$("$ROOT/src/deployment/context-llm/vm.sh" url 2>/dev/null | tail -n 1)" ;; esac
   fi
   if [ -z "${CONTEXT_LLM_API_KEY:-}" ] && [ -f "$LLM_ENV_FILE" ]; then
     CONTEXT_LLM_API_KEY="$(sed -n 's/^API_KEY=//p' "$LLM_ENV_FILE" | tr -d '"' | tail -n 1)"
