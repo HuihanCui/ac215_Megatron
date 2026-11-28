@@ -28,9 +28,12 @@ llm:
   # <think> block that is not part of the JSON answer.
   thinking: false
   max_attempts: 5               # per user, on invalid JSON, schema errors or HTTP errors
+  # true: the request carries the event schema and the server constrains generation to it
+  # (one schema for all users, compiled once). false: plain JSON mode, validated in code.
+  structured_output: true
   # Requests in flight at once (CONTEXT_LLM_CONCURRENCY overrides). vLLM batches them on the
-  # GPU (--max-num-seqs 64 in the deployment); a host Ollama should get 8.
-  concurrency: 48
+  # GPU (--max-num-seqs 64 in the deployment, so 64 here); a host Ollama should get 8.
+  concurrency: 64
   # Reuse LLM responses cached by an earlier synthetic version so a rebuild is reproducible
   # without calling the model again. null = no reuse (the version's own llm_cache.jsonl is
   # always reused). synthetic-v0.1/v0.2 answers do not match the v0.3 prompts and cohort.

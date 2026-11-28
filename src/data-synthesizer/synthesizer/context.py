@@ -32,6 +32,7 @@ log = logging.getLogger("context")
 
 FIELDS = ("stress", "workout", "travel", "illness", "subjective_fatigue")
 CACHE_SYNC_EVERY = 500  # answers between two fsyncs of the cache file
+MAX_START_DAY = 365  # schema bound on start_day; the real bound (n_days) is checked in code
 
 
 class ContextError(ValueError):
@@ -205,10 +206,14 @@ def context_json_schema(schema: dict) -> dict:
     }
 
 
-def schedule_json_schema(cfg: dict, n_days: int, max_events: int) -> dict:
+def schedule_json_schema(cfg: dict) -> dict:
+    """One schema for every user, so the server compiles its output grammar once and reuses
+    it (a schema per user made every request compile a new grammar: 36 s per schedule on an
+    L4, observed 2026-11-28). The per-user bounds (start_day < n_days, at most max_events)
+    are enforced by per_user_schedule instead."""
     low, high = cfg["schema"]["duration_days"]
     properties = {
-        "start_day": {"type": "integer", "minimum": 0, "maximum": n_days - 1},
+        "start_day": {"type": "integer", "minimum": 0, "maximum": MAX_START_DAY},
         "name": {"type": "string"},
         "duration_days": {"type": "integer", "minimum": low, "maximum": high},
         "context": context_json_schema(cfg["schema"]),
@@ -221,7 +226,9 @@ def schedule_json_schema(cfg: dict, n_days: int, max_events: int) -> dict:
     }
     return {
         "type": "object",
-        "properties": {"events": {"type": "array", "items": item, "maxItems": max_events}},
+        "properties": {
+            "events": {"type": "array", "items": item, "maxItems": cfg["per_user"]["max_events"]}
+        },
         "required": ["events"],
     }
 
@@ -277,15 +284,18 @@ def per_user_schedule(
         max_events=max_events,
         example_names=", ".join(example_names),
     )
+    # llm.structured_output false sends no schema (plain JSON mode); answers are validated
+    # the same way and invalid ones retried.
+    schema_body = schedule_json_schema(cfg) if cfg["llm"].get("structured_output", True) else None
     error: Exception | None = None
     for attempt in range(cfg["llm"]["max_attempts"]):
         system = prompts["per_user_system"] + (
             "" if attempt == 0 else f"\n(Attempt {attempt + 1}.)"
         )
         try:
-            answer = client.complete_json(
-                system, user, schedule_json_schema(cfg, n_days, max_events)
-            )
+            answer = client.complete_json(system, user, schema_body)
+            if not isinstance(answer.get("events"), list):
+                raise ContextError("answer has no events list")
             events = []
             for item in answer["events"]:
                 start = item["start_day"]
@@ -300,7 +310,8 @@ def per_user_schedule(
                         "source": "llm_per_user",
                     }
                 )
-            return sorted(events, key=lambda e: e["start_day"])
+            # The prompt asks for at most max_events; a longer answer keeps its earliest ones.
+            return sorted(events, key=lambda e: e["start_day"])[:max_events]
         except (ContextError, KeyError, TypeError, httpx.HTTPError) as exc:
             error = exc
     raise ContextError(f"no valid schedule after {cfg['llm']['max_attempts']} attempts: {error}")

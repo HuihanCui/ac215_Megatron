@@ -36,11 +36,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sample", type=int, default=0, help="distinct schedules to time")
     parser.add_argument("--users", type=int, default=50000, help="users in the planned run")
     parser.add_argument("--n-days", type=int, default=60)
+    parser.add_argument(
+        "--no-schema",
+        action="store_true",
+        help="send no JSON schema (plain JSON mode) to measure the cost of structured output",
+    )
     args = parser.parse_args(argv)
     # Outside a container CONFIG_DIR is unset and /configs does not exist: use the repository's.
     if not os.environ.get("CONFIG_DIR") and not Path("/configs").is_dir():
         os.environ["CONFIG_DIR"] = str(Path(__file__).resolve().parents[3] / "configs")
     cfg = load_config("context_generation.yaml")
+    if args.no_schema:
+        cfg["llm"]["structured_output"] = False
     base_url = (os.environ.get("CONTEXT_LLM_BASE_URL") or "").strip()
     if not base_url:
         print("CONTEXT_LLM_BASE_URL is not set", file=sys.stderr)
@@ -57,7 +64,11 @@ def main(argv: list[str] | None = None) -> int:
         if reason:
             print(f"endpoint not usable: {reason}", file=sys.stderr)
             return 1
-        print(f"endpoint ok: {base_url} serves {cfg['llm']['model']} ({cfg['llm']['backend']})")
+        mode = "json schema" if cfg["llm"].get("structured_output", True) else "plain JSON"
+        print(
+            f"endpoint ok: {base_url} serves {cfg['llm']['model']} "
+            f"({cfg['llm']['backend']}, {mode})"
+        )
         examples = [
             context.validate_template(t, cfg["schema"])["name"] for t in cfg["seed_library"]
         ]

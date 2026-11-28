@@ -4,6 +4,7 @@ and the pipeline with a scripted LLM. No model is contacted."""
 
 import json
 import threading
+from pathlib import Path
 
 import httpx
 import pandas as pd
@@ -16,6 +17,13 @@ from synthesizer.context import ContextError, LLMClient
 
 CFG = yaml.safe_load((CONFIGS / "context_generation.yaml").read_text())
 SCHEMA = CFG["schema"]
+FIELDS_SAMPLE = {
+    "sex": "F",
+    "conditions": "none",
+    "medications": "none",
+    "start_weekday": "Monday",
+    "exercise_days_per_week": 2.0,
+}
 GOOD_CONTEXT = {
     "stress": "high",
     "workout": "rest",
@@ -149,12 +157,13 @@ def test_schemas_follow_the_configured_enums_and_bounds():
         "minimum": 0,
         "maximum": 10,
     }
-    schedule = context.schedule_json_schema(CFG, n_days=30, max_events=5)
+    schedule = context.schedule_json_schema(CFG)
     item = schedule["properties"]["events"]["items"]
-    assert (
-        item["properties"]["start_day"]["maximum"] == 29 and item["additionalProperties"] is False
-    )
-    assert schedule["properties"]["events"]["maxItems"] == 5 and schedule["required"] == ["events"]
+    assert item["properties"]["start_day"]["maximum"] == context.MAX_START_DAY
+    assert item["additionalProperties"] is False
+    assert schedule["properties"]["events"]["maxItems"] == CFG["per_user"]["max_events"]
+    assert schedule["required"] == ["events"]
+    assert context.schedule_json_schema(CFG) == schedule  # identical for every user
 
 
 def test_cache_writes_from_many_threads_stay_consistent(tmp_path, http):
@@ -339,7 +348,7 @@ def test_llm_client_factory_handles_off_unreachable_and_replay(tmp_path, monkeyp
     monkeypatch.setattr(LLMClient, "unavailable_reason", lambda self: None)
     client = cli.llm_client(cfg, out)
     assert client.base_url == "http://llm.test" and not client.replay_only
-    assert cli.llm_workers(CFG) == CFG["llm"]["concurrency"] == 48
+    assert cli.llm_workers(CFG) == CFG["llm"]["concurrency"] == 64
     monkeypatch.setenv("CONTEXT_LLM_CONCURRENCY", "48")
     assert cli.llm_workers(CFG) == 48
 
@@ -461,3 +470,31 @@ def test_cache_file_stays_open_until_close_and_syncs_periodically(tmp_path, http
         assert again.complete_json("sys", "u1", None) == {"ok": 1}
         assert again._stream is None  # cached answers open no file
     assert len(http.posts) == 3
+
+
+def test_schedule_without_structured_output_and_over_long_answers(monkeypatch):
+    """Plain JSON mode sends no schema; answers are validated and clipped to max_events."""
+    requests = scripted_llm(monkeypatch)
+    cfg = {**CFG, "llm": {**CFG["llm"], "structured_output": False}}
+    client = LLMClient("http://llm.test", cfg["llm"], {}, Path("/nonexistent/c.jsonl"))
+    events = context.per_user_schedule(client, cfg, {"age": 30, **FIELDS_SAMPLE}, 30, [])
+    assert [e["name"] for e in events] == ["exam_week", "rest_day"]
+    assert requests[0][2] is None  # no schema in the request
+
+    def too_many(system, user, schema):
+        items = [
+            {"start_day": d, "name": f"e{d}", "duration_days": 1, "context": GOOD_CONTEXT}
+            for d in range(20)
+        ]
+        return json.dumps({"events": items})
+
+    scripted_llm(monkeypatch, too_many)
+    fresh = LLMClient("http://llm.test", cfg["llm"], {}, Path("/nonexistent/c.jsonl"))
+    events = context.per_user_schedule(fresh, cfg, {"age": 30, **FIELDS_SAMPLE}, 30, [])
+    # 30 days: expected 2.0 * 30 / 7 = 8.6 events, cap = ceil(1.5 * 8.6) = 13 (< max_events 15)
+    assert len(events) == 13 and [e["start_day"] for e in events] == list(range(13))
+
+    scripted_llm(monkeypatch, lambda s, u, sc: json.dumps({"events": "no"}))
+    fresh = LLMClient("http://llm.test", cfg["llm"], {}, Path("/nonexistent/c.jsonl"))
+    with pytest.raises(ContextError, match="no events list"):
+        context.per_user_schedule(fresh, cfg, {"age": 30, **FIELDS_SAMPLE}, 30, [])

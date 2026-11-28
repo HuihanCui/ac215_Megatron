@@ -154,7 +154,8 @@ def prepare_data_root(root: Path, n_users: int = 10, seed: int = 0) -> tuple[Pat
 def scripted_schedule(system: str, user: str, schema: dict) -> str:
     """A deterministic, valid answer for any schedule request: an exam week on the first two
     days and a rest day on the last day of the user's window (read from the schema)."""
-    n_days = schema["properties"]["events"]["items"]["properties"]["start_day"]["maximum"] + 1
+    # The schema no longer carries the user's window; read n_days from the prompt instead.
+    n_days = int(user.split("covers ")[1].split(" days")[0])
     context = {
         "stress": "high",
         "workout": "rest",
