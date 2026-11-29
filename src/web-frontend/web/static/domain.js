@@ -69,3 +69,9 @@ export function clarificationReply(form, selected, custom) {
   if (custom.trim()) parts.push(`Additional details or correction: ${custom.trim()}`);
   return parts.join('; ');
 }
+
+// Keep the browser beyond the gateway deadline, including the portable CPU deployment.
+export function requestTimeoutMs(config) {
+  const value = config?.request_timeout_ms;
+  return Number.isSafeInteger(value) && value >= 6000 && value <= 1805000 ? value : 155000;
+}

@@ -285,3 +285,38 @@ cover three Node-dependent debug-page tests, two macOS Swift regeneration tests 
 pandas training-parity test. Host/API and dedicated CI commands exercise those other paths;
 the native Swift package separately passed 74 tests. Earlier Docker disk exhaustion and the
 initial ten missing-layout failures are recorded as failures, not hidden by test exclusions.
+
+## MS4 CPU-only bootstrap (2026-11-28)
+
+The standard `make web-demo` uses `compose.web-demo-cpu.yml`. Native-host developer
+inference remains available through `make web-demo-external`. The CPU path does not use
+host Python packages or host Ollama. Its smoke runs inside the web container, checks the
+synthetic identity and accepted reconciliation digest, then requires a real generated
+Step 32 answer with evidence cards. CPU limits are explicit: 600 seconds per model call,
+1200 seconds for the assistant and 1260 seconds for the gateway/smoke transport.
+
+`tests/test_demo_artifacts.py` uses tiny artificial bytes: it verifies segmented assembly,
+retry after interruption, offline reuse, corrupted-cache replacement, rejection of truncated,
+oversized or corrupt responses, path confinement and publishing manifests after blobs.
+It does not download real weights or imply that release URLs are publicly accessible.
+`test_cpu_demo.py` checks the pinned model identities, private CPU service and volume contract.
+Gateway tests verify invalid timeout rejection and preservation of the ordinary 150-second default.
+The local run passed 211 API boundary tests, 48 narrative tests, 134 repository/script tests
+and 53 gateway tests. Anonymous release download is still pending publication approval.
+
+### Browser deadline regression (2026-11-28)
+
+The CPU backend accepted long requests, but the browser still aborted after 155 seconds.
+The earlier HTTP smoke bypassed this browser timer and did not catch the mismatch.
+The gateway now exposes a server-derived `request_timeout_ms` in `/demo-config`, five seconds
+beyond its upstream timeout; `app.js` uses the bounded value through `requestTimeoutMs`.
+Ordinary deployments retain 155 seconds; the CPU entry uses 1265 seconds.
+Gateway tests verify that metadata cannot override the server's chosen deadline.
+The browser regression holds an answer, advances the browser clock by 200 seconds, confirms
+the request is still waiting, and then verifies that the answer renders successfully.
+The isolated suite passed 21 browser tests, 55 gateway tests and 6 JavaScript tests.
+This clock test is synthetic timing, not an inference performance measurement.
+
+A subsequent real Chromium question completed in 182.978 seconds, beyond the old
+155-second cutoff, with a generated Step 32 answer and two evidence cards. The gateway
+reported browser timeout 1265000 ms; no JavaScript errors were observed.

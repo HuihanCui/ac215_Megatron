@@ -170,3 +170,15 @@ until performed; do not fabricate completion.
 - [x] Extend the rolling demo to all eight API metrics with realistic source availability,
   and adapt point selection/source highlighting to the native SwiftUI Overview. Simulator
   build and 75 Swift tests passed; physical-device gesture acceptance remains unverified.
+
+### MS4 fresh-machine follow-up (2026-11-28)
+
+- [x] Replace the default host-Ollama prerequisite with a pinned CPU model container.
+- [x] Implement checksum-verified downloads, model caching and containerized smoke execution.
+- [x] Preserve full Step 32 Writer and accepted reconciliation; no fallback substitution.
+- [x] Finish real CPU model smoke and document its observed performance (192.392 s, generated Step 32 answer and two cards; local artifact mirror).
+- [ ] Obtain course/team approval for existing repository visibility and model release.
+- [ ] Publish the model assets and verify anonymous startup from empty volumes.
+
+The last two items remain a prerequisite for claiming the fresh-clone entry is complete.
+No cloud VM, vLLM migration or Kubernetes stage is included in this follow-up.

@@ -452,3 +452,31 @@ def test_rolling_config_rejects_wrong_identity_before_any_mutation(config, ident
         create_app(config_path=config, local_session=True, transport=httpx.MockTransport(upstream))
     ) as web:
         assert web.get("/demo-config").status_code == 503
+
+
+@pytest.mark.parametrize("timeout", ["0", "1801", "nan", "bad"])
+def test_invalid_upstream_timeout_fails_at_startup(monkeypatch, timeout):
+    monkeypatch.setenv("HEALTHOPS_WEB_API_TIMEOUT_SECONDS", timeout)
+    with pytest.raises(ValueError):
+        create_app()
+
+
+def test_cpu_timeout_is_explicit_and_default_is_unchanged(monkeypatch):
+    monkeypatch.delenv("HEALTHOPS_WEB_API_TIMEOUT_SECONDS", raising=False)
+    with TestClient(create_app()) as client:
+        assert client.app.state.upstream.timeout.read == 150
+    monkeypatch.setenv("HEALTHOPS_WEB_API_TIMEOUT_SECONDS", "1260")
+    with TestClient(create_app()) as client:
+        assert client.app.state.upstream.timeout.read == 1260
+        assert client.app.state.upstream.timeout.connect == 5
+
+
+@pytest.mark.parametrize("timeout,expected", [("150", 155000), ("1260", 1265000)])
+def test_browser_deadline_tracks_gateway_and_cannot_be_overridden_by_metadata(
+    config, monkeypatch, timeout, expected
+):
+    monkeypatch.setenv("HEALTHOPS_WEB_API_TIMEOUT_SECONDS", timeout)
+    saved = json.loads(config.read_text())
+    config.write_text(json.dumps({**saved, "request_timeout_ms": 1}))
+    with client(config, lambda r: httpx.Response(500)) as web:
+        assert web.get("/demo-config").json()["request_timeout_ms"] == expected

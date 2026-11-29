@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     assistant_writer_model_base_url: str | None = None
     assistant_writer_model_backend: str | None = None
     assistant_writer_model_name: str | None = Field(default=None, min_length=1)
-    assistant_narrative_timeout_seconds: float = Field(default=30.0, gt=0, le=60)
+    assistant_narrative_timeout_seconds: float = Field(default=30.0, gt=0, le=1200)
     # Evaluation only: lets a request pin "today" so relative dates are reproducible.
     assistant_allow_today_override: bool = False
 

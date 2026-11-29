@@ -42,6 +42,9 @@ def create_app(
         raise ValueError("Expected a fixed HTTP API origin without credentials or query.")
     if url.path not in {"", "/"} or url.fragment:
         raise ValueError("Expected an API origin without a path or fragment.")
+    upstream_timeout = float(os.getenv("HEALTHOPS_WEB_API_TIMEOUT_SECONDS", "150"))
+    if not 1 <= upstream_timeout <= 1800:
+        raise ValueError("API timeout must be between 1 and 1800 seconds")
     config = Path(config_path or os.getenv("HEALTHOPS_WEB_DEMO_CONFIG", "/demo-state/demo.json"))
     local_session = (
         os.getenv("HEALTHOPS_WEB_LOCAL_SESSION") == "true"
@@ -98,7 +101,7 @@ def create_app(
         # Reuse connections, but never trust ambient HTTP proxy variables for local services.
         async with httpx.AsyncClient(
             base_url=base,
-            timeout=httpx.Timeout(150, connect=5),
+            timeout=httpx.Timeout(upstream_timeout, connect=5),
             transport=transport,
             trust_env=False,
             follow_redirects=False,
@@ -158,6 +161,7 @@ def create_app(
             return {
                 **{key: data[key] for key in PUBLIC_CONFIG_KEYS},
                 "rolling_dates": rolling,
+                "request_timeout_ms": int(upstream_timeout * 1000) + 5000,
                 "local_session": local_session,
                 "public_session": bool(public_origin),
             }

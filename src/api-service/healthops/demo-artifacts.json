@@ -1,0 +1,183 @@
+{
+  "version": 1,
+  "files": [
+    {
+      "path": "ollama/blobs/sha256-05a61d37b08453e59290add468e3bb2f688e23a01e967fecb0e2fa41218cea76",
+      "size": 487,
+      "sha256": "05a61d37b08453e59290add468e3bb2f688e23a01e967fecb0e2fa41218cea76",
+      "parts": [
+        {
+          "url": "https://registry.ollama.ai/v2/library/qwen3/blobs/sha256:05a61d37b08453e59290add468e3bb2f688e23a01e967fecb0e2fa41218cea76",
+          "size": 487,
+          "sha256": "05a61d37b08453e59290add468e3bb2f688e23a01e967fecb0e2fa41218cea76"
+        }
+      ]
+    },
+    {
+      "path": "ollama/blobs/sha256-a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f",
+      "size": 5225374496,
+      "sha256": "a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f",
+      "parts": [
+        {
+          "url": "https://registry.ollama.ai/v2/library/qwen3/blobs/sha256:a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f",
+          "size": 5225374496,
+          "sha256": "a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f"
+        }
+      ]
+    },
+    {
+      "path": "ollama/blobs/sha256-ae370d884f108d16e7cc8fd5259ebc5773a0afa6e078b11f4ed7e39a27e0dfc4",
+      "size": 1723,
+      "sha256": "ae370d884f108d16e7cc8fd5259ebc5773a0afa6e078b11f4ed7e39a27e0dfc4",
+      "parts": [
+        {
+          "url": "https://registry.ollama.ai/v2/library/qwen3/blobs/sha256:ae370d884f108d16e7cc8fd5259ebc5773a0afa6e078b11f4ed7e39a27e0dfc4",
+          "size": 1723,
+          "sha256": "ae370d884f108d16e7cc8fd5259ebc5773a0afa6e078b11f4ed7e39a27e0dfc4"
+        }
+      ]
+    },
+    {
+      "path": "ollama/blobs/sha256-d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12",
+      "size": 11338,
+      "sha256": "d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12",
+      "parts": [
+        {
+          "url": "https://registry.ollama.ai/v2/library/qwen3/blobs/sha256:d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12",
+          "size": 11338,
+          "sha256": "d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12"
+        }
+      ]
+    },
+    {
+      "path": "ollama/blobs/sha256-cff3f395ef3756ab63e58b0ad1b32bb6f802905cae1472e6a12034e4246fbbdb",
+      "size": 120,
+      "sha256": "cff3f395ef3756ab63e58b0ad1b32bb6f802905cae1472e6a12034e4246fbbdb",
+      "parts": [
+        {
+          "url": "https://registry.ollama.ai/v2/library/qwen3/blobs/sha256:cff3f395ef3756ab63e58b0ad1b32bb6f802905cae1472e6a12034e4246fbbdb",
+          "size": 120,
+          "sha256": "cff3f395ef3756ab63e58b0ad1b32bb6f802905cae1472e6a12034e4246fbbdb"
+        }
+      ]
+    },
+    {
+      "path": "ollama/manifests/registry.ollama.ai/library/qwen3/8b",
+      "size": 859,
+      "sha256": "500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+      "parts": [
+        {
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/ollama__manifests__registry.ollama.ai__library__qwen3__8b.part1",
+          "size": 859,
+          "sha256": "500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41"
+        }
+      ]
+    },
+    {
+      "path": "ollama/blobs/sha256-d2187e8e0fcedc92f0613fb38758f48644de46e8d3888fe153b82048545b5ad1",
+      "size": 115,
+      "sha256": "d2187e8e0fcedc92f0613fb38758f48644de46e8d3888fe153b82048545b5ad1",
+      "parts": [
+        {
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/ollama__blobs__sha256-d2187e8e0fcedc92f0613fb38758f48644de46e8d3888fe153b82048545b5ad1.part1",
+          "size": 115,
+          "sha256": "d2187e8e0fcedc92f0613fb38758f48644de46e8d3888fe153b82048545b5ad1"
+        }
+      ]
+    },
+    {
+      "path": "ollama/blobs/sha256-c756f03137ac9cf77e16f9f2da9fe822385c2bebc579f8aa974b20cd597f5b11",
+      "size": 5027783680,
+      "sha256": "c756f03137ac9cf77e16f9f2da9fe822385c2bebc579f8aa974b20cd597f5b11",
+      "parts": [
+        {
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/ollama__blobs__sha256-c756f03137ac9cf77e16f9f2da9fe822385c2bebc579f8aa974b20cd597f5b11.part1",
+          "size": 1800000000,
+          "sha256": "d2546663c05f70d417c078f00158abb7ccd9461a1bc3793bd58867bcaef35e3d"
+        },
+        {
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/ollama__blobs__sha256-c756f03137ac9cf77e16f9f2da9fe822385c2bebc579f8aa974b20cd597f5b11.part2",
+          "size": 1800000000,
+          "sha256": "1e20dbddfd8c8fdf983bbd712cac2fb272b76429d9f58a5c70006438d9687126"
+        },
+        {
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/ollama__blobs__sha256-c756f03137ac9cf77e16f9f2da9fe822385c2bebc579f8aa974b20cd597f5b11.part3",
+          "size": 1427783680,
+          "sha256": "efd6b6fbebaa63c74fdf0c392ec483e1f4d8eacd7516b05e7ad8a8735b2e9a68"
+        }
+      ]
+    },
+    {
+      "path": "ollama/blobs/sha256-979603fc8cc651203f9fe4a729171d162dd273486edacdf50b828282b288d2ec",
+      "size": 52,
+      "sha256": "979603fc8cc651203f9fe4a729171d162dd273486edacdf50b828282b288d2ec",
+      "parts": [
+        {
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/ollama__blobs__sha256-979603fc8cc651203f9fe4a729171d162dd273486edacdf50b828282b288d2ec.part1",
+          "size": 52,
+          "sha256": "979603fc8cc651203f9fe4a729171d162dd273486edacdf50b828282b288d2ec"
+        }
+      ]
+    },
+    {
+      "path": "ollama/manifests/registry.ollama.ai/library/healthops-writer-focused16-step32/q4_K_M",
+      "size": 611,
+      "sha256": "bc05fa43cc211a45dc0e6385f920abde7a2410c0865e35f3dcf8b0725d7d9251",
+      "parts": [
+        {
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/ollama__manifests__registry.ollama.ai__library__healthops-writer-focused16-step32__q4_K_M.part1",
+          "size": 611,
+          "sha256": "bc05fa43cc211a45dc0e6385f920abde7a2410c0865e35f3dcf8b0725d7d9251"
+        }
+      ]
+    },
+    {
+      "path": "reconciliation/transformer.pt",
+      "size": 293338,
+      "sha256": "aa0ade6eaac5c5c8f03a235268442afa66f38e90a630782517727e6c655c5fef",
+      "parts": [
+        {
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/reconciliation__transformer.pt.part1",
+          "size": 293338,
+          "sha256": "aa0ade6eaac5c5c8f03a235268442afa66f38e90a630782517727e6c655c5fef"
+        }
+      ]
+    },
+    {
+      "path": "reconciliation/meta.json",
+      "size": 489,
+      "sha256": "cfda1d3df118e8d545a2f61f13cf1a24c5481b5ae406f82c15595ab1a18b79df",
+      "parts": [
+        {
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/reconciliation__meta.json.part1",
+          "size": 489,
+          "sha256": "cfda1d3df118e8d545a2f61f13cf1a24c5481b5ae406f82c15595ab1a18b79df"
+        }
+      ]
+    },
+    {
+      "path": "reconciliation/evaluation.json",
+      "size": 13126,
+      "sha256": "fba15ec0973b968457d0c0465791bf36de1660b77847257770b424d06de04889",
+      "parts": [
+        {
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/reconciliation__evaluation.json.part1",
+          "size": 13126,
+          "sha256": "fba15ec0973b968457d0c0465791bf36de1660b77847257770b424d06de04889"
+        }
+      ]
+    },
+    {
+      "path": "reconciliation/serving.json",
+      "size": 5859,
+      "sha256": "88f64a7836e50f4d1b0e09d036347d78db490d31360154bafd3bb33d37ad36db",
+      "parts": [
+        {
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/reconciliation__serving.json.part1",
+          "size": 5859,
+          "sha256": "88f64a7836e50f4d1b0e09d036347d78db490d31360154bafd3bb33d37ad36db"
+        }
+      ]
+    }
+  ]
+}

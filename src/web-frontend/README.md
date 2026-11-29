@@ -7,39 +7,42 @@ an allowlist of authenticated API operations; it owns no health database or mode
 
 ## Start and explore
 
-Prerequisites: Docker with Compose running, Python 3, `make`, and the Ollama CLI installed
-on the local machine. The startup target checks Ollama, starts the local daemon if needed,
-and pulls the public `qwen3:8b` routing/tool model if absent. Existing models are reused.
-The default container endpoint is `http://host.docker.internal:11434`; on macOS this uses
-host-native Ollama GPU acceleration rather than CPU-only inference in Docker Desktop.
+The standard MS4 entry runs Ollama **inside Docker on the local CPU**. It does not
+require a host Ollama installation, Python environment, model files, cloud VM or token.
+Prerequisites are Git, `make`, Docker with Compose v2, internet for the initial downloads,
+at least 14 GB available to Docker (16 GB recommended), and about 25 GB free disk space.
+On Windows, run the command in WSL2 with Docker integration. Docker Desktop on macOS/Windows
+uses a local Linux VM backed by the same computer's CPU and RAM; no cloud is involved.
+The startup command checks Docker memory before building. CPU inference can take minutes.
 
-The custom Step 32 Writer is a separately distributed artifact. On this reviewed machine it
-is already installed. On another machine, obtain the verified Ollama export from the team and
-place it under `.local/models/writer-step32/` (or set `WEB_DEMO_WRITER_BUNDLE`). The bundle layout is:
+**Distribution status:** the automatic downloader and pinned release manifest are implemented.
+Publication to the existing repository Release is awaiting team approval and clarification
+of the course pre-submission sharing policy. The repository is still private. Until those release assets are published and anonymously verified, a fresh clone
+cannot complete this entry. Do not present the distribution requirement as already satisfied.
 
-```text
-manifests/registry.ollama.ai/library/healthops-writer-focused16-step32/q4_K_M
-blobs/sha256-<digest>  (every config/layer referenced by the manifest)
-```
+`compose.web-demo-cpu.yml` adds a one-shot `demo-artifacts` job and a private `demo-ollama`
+service. The job downloads the base Qwen3 blobs from the public Ollama registry and the
+Step 32 Writer / accepted reconciliation artifacts from the pinned release URLs in
+`healthops/demo-artifacts.json`. Each segment and complete file is checked with SHA-256;
+Ollama manifests are installed last. Downloads retry up to three times. Successful complete
+files are reused after verification on the next run; an interrupted file restarts its download.
+The two model stores are Docker named volumes, not files to copy manually into the repository.
+No model weights, tokens, account records or training data are included in Git or images.
 
-The startup validates the manifest SHA-256
-`bc05fa43cc211a45dc0e6385f920abde7a2410c0865e35f3dcf8b0725d7d9251` and every blob before importing
-an absent Writer. The Q4_K_M weights digest is
-`c756f03137ac9cf77e16f9f2da9fe822385c2bebc579f8aa974b20cd597f5b11`.
-A missing bundle or mismatched installed Writer fails startup explicitly; base weights are never
-relabeled as Step 32. Model artifacts stay outside Git. Automated distribution of this private
-artifact to a fresh reviewer machine is still a handoff prerequisite, not a completed feature.
-The target never starts a cloud VM. A custom `WEB_DEMO_MODEL_BASE_URL` must already serve both
-models; automated daemon startup/import applies only to the local default endpoint.
+The routing model remains `qwen3:8b`; the Writer remains
+`healthops-writer-focused16-step32:q4_K_M`, with manifest SHA-256
+`bc05fa43cc211a45dc0e6385f920abde7a2410c0865e35f3dcf8b0725d7d9251`.
+Reconciliation remains the accepted checkpoint
+`aa0ade6eaac5c5c8f03a235268442afa66f38e90a630782517727e6c655c5fef`.
+A missing or corrupt artifact fails startup; it never substitutes a base Writer or disables
+reconciliation. The checkpoint's accepted evaluation and serving metadata are also pinned.
 
-The demo also requires the accepted CPU reconciliation bundle at
-`.local/models/reconciliation/` (or `WEB_DEMO_RECONCILE_DIR`), containing `transformer.pt`,
-`meta.json`, `serving.json` and `evaluation.json`. `scripts/prepare_demo_reconciliation.py`
-checks the existing promotion report, policy, training revision and pinned weights SHA
-`aa0ade6eaac5c5c8f03a235268442afa66f38e90a630782517727e6c655c5fef` before startup.
-Obtain the verified bundle from the team's artifact channel; this command does not retrain
-or download it. Compose installs the CPU inference extra and mounts the bundle read-only.
-It is separate from Qwen3 / the Step 32 Writer and needs no GPU or new VM.
+For an existing developer setup with host-native Ollama or another prepared model endpoint,
+use `make web-demo-external`. That explicit alternative retains the old artifact/host setup
+requirements (`scripts/prepare_web_models.py` and `scripts/prepare_demo_reconciliation.py`).
+On Apple Silicon, native Ollama can use Metal and may be much faster than the portable CPU
+entry. `make web-demo-vllm` continues to use the external-server path; this change does not
+provision or migrate vLLM, cloud VMs or Kubernetes.
 
 From the repository root:
 
@@ -82,10 +85,13 @@ backends whose `data_mode` is not `synthetic`.
 `/api/v1/assistant/ask` on the gateway. It requires an answered/complete response, evidence cards,
 `qwen3:8b` routing and a generated Step 32 narrative. A failed smoke makes the command fail while
 leaving the services running for diagnosis. Its credential-free summary is saved to
-`.local/web-demo/smoke.json`. The initial request can take up to 150 seconds.
+`.local/web-demo/smoke.json`. The CPU request has a 20-minute assistant deadline and a 21-minute gateway timeout.
+The browser reads a gateway-derived deadline from `/demo-config` and waits five seconds
+longer (1265 seconds for CPU). These larger limits apply only to the CPU demo; the normal
+API and gateway defaults are unchanged.
 For presentation-only work, explicitly opt out with `WEB_DEMO_SMOKE=false make web-demo`.
-A Writer-free diagnostic run also needs `WEB_DEMO_NARRATIVE_ENABLED=false`; neither opt-out
-counts as a real Step 32 acceptance run. `make web-demo-stop` leaves shared Ollama running.
+Skipping the smoke is not a real-model acceptance run. `make web-demo-stop` stops the
+private demo Ollama container while retaining downloaded models and synthetic history.
 
 ## Service boundaries
 
@@ -96,16 +102,15 @@ counts as a real Step 32 acceptance run. `make web-demo-stop` leaves shared Olla
 | `demo-db` | Dedicated `healthops_web_demo` PostgreSQL database and volume |
 | `demo-migrate` | Existing Alembic revisions against this dedicated database |
 | `demo-init` | Operator-only account creation and synthetic upload through the existing API |
-| Existing Ollama endpoint | Shared model serving; it is not copied into the frontend image |
+| `demo-artifacts` | Existing API image runs pinned downloads into dedicated model volumes |
+| `demo-ollama` | CPU-only base and Step 32 serving, no published host port |
 
 The browser calls `/api/v1/me`, `/api/v1/tools/daily-summary`, and `/api/v1/assistant/ask`.
 The gateway also permits read-only `/api/v1/tools/availability`. All other API paths, including
 uploads and account administration, are blocked. API identity and arithmetic remain server-owned.
-The model endpoint is configurable with `WEB_DEMO_MODEL_BASE_URL`; it must be reachable from
-`demo-api` and expose the existing Ollama contract. A shared model container on the same Docker
-network can be addressed by its service name. Cloud provisioning, a new model container, RAG
-and RAG ingestion are not part of this demo target. The accepted reconciliation checkpoint
-is a verified local prerequisite mounted into the demo API.
+The standard CPU entry fixes both model endpoints to `http://demo-ollama:11434` and mounts
+reconciliation read-only. External endpoint overrides belong to `make web-demo-external`.
+Cloud provisioning, RAG corpus ingestion and personal data ingestion are outside this target.
 
 The profile uses localhost ports 3000 (web) and 8001 (API); its database has no host port.
 It does not start the personal `api`/`db` stack. Use `make web-demo` for first startup: it

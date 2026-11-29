@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { seriesFrom, segments, formatValue, shiftDate, explanationLabel,
-  clarificationReply } from '../web/static/domain.js';
+  clarificationReply, requestTimeoutMs } from '../web/static/domain.js';
 
 test('daily totals take priority; zero, missing and unusable remain distinct', () => {
   const [series] = seriesFrom({ metric_class: 'cumulative', unit: 'count', providers: [{ provider: 'healthkit', days: [
@@ -39,4 +39,11 @@ test('clarification sends only explicit selections and preserves server reply te
   const form = { fields: [{ id: 'metrics', options: [{ id: 'steps', label: 'Steps', reply_text: 'steps' }, { id: 'sleep', label: 'Sleep', reply_text: 'sleep duration' }] }] };
   assert.equal(clarificationReply(form, {}, ''), '');
   assert.equal(clarificationReply(form, { metrics: new Set(['sleep']) }, 'last week'), 'sleep duration; Additional details or correction: last week');
+});
+
+test('request deadline follows deployment configuration with a bounded legacy default', () => {
+  assert.equal(requestTimeoutMs({ request_timeout_ms: 1265000 }), 1265000);
+  assert.equal(requestTimeoutMs({ request_timeout_ms: 155000 }), 155000);
+  for (const value of [undefined, null, 0, -1, 100, 1805001, Infinity, '1265000'])
+    assert.equal(requestTimeoutMs({ request_timeout_ms: value }), 155000);
 });

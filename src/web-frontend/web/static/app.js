@@ -1,5 +1,5 @@
 import { METRICS, providerLabel, shiftDate, seriesFrom, segments, formatValue,
-  explanationLabel, clarificationReply } from './domain.js';
+  explanationLabel, clarificationReply, requestTimeoutMs } from './domain.js';
 
 const $ = id => document.getElementById(id);
 const state = { token: '', user: null, config: null, range: 30, epoch: 0, chartEpoch: 0,
@@ -381,7 +381,7 @@ async function ask(event) {
   user.append(el('small', providerLabel(body.provider))); const answer = el('div', 'Working with your records…', 'answer'); answer.dataset.waiting = 'true';
   turn.append(user, answer); $('turns').append(turn); $('question').value = ''; notice('ask-notice', ''); setBusy(true);
   // Slightly longer than the API's execution deadline and gateway timeout.
-  const timeout = setTimeout(() => controller.abort('timeout'), 155_000);
+  const timeout = setTimeout(() => controller.abort('timeout'), requestTimeoutMs(state.config));
   try {
     const result = await api('/v1/assistant/ask', { body, signal: controller.signal });
     if (epoch !== state.epoch) return;

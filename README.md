@@ -22,7 +22,10 @@ The [MS5 architecture](docs/ms5-architecture.md) traces request, isolation and r
 
 - **Reproducible browser demo:** `make web-demo` initializes only synthetic records, prepares
   the pinned models, starts the gateway/API/database and checks a real Step 32 Writer answer.
-  Model artifacts are distributed separately and never committed. The personal iOS environment
+  The new CPU container entry removes the host Ollama requirement; its public model artifact
+  release is awaiting approval, so fresh-machine distribution is not yet verified. See the
+  [startup prerequisites and status](src/web-frontend/README.md#start-and-explore).
+  Model artifacts are never committed. The personal iOS environment
   remains separate.
 - **Kubernetes:** [deployment instructions](src/deployment/kubernetes/README.md) cover local
   initialization, shared PostgreSQL rate limiting, persistent storage, replica scaling and

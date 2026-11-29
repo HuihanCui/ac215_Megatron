@@ -7,7 +7,19 @@ assertion that the team has submitted the milestone.
 The historical runs below used v1 fixed dates. The current Demo uses a rolling 30-day v2
 window; see [dates and replay](../src/web-frontend/README.md#dates-and-replay).
 
-## Acceptance evidence
+## CPU container entry update (2026-11-28)
+
+The standard `make web-demo` now uses [the CPU overlay](../compose.web-demo-cpu.yml):
+a pinned Ollama image, two cached model volumes, and an artifact initialization job from
+the API image. Host Ollama and manually copied weights are no longer part of this entry.
+The complete Step 32 Writer and accepted reconciliation model remain required; failed
+verification does not enable a substitute. The [local CPU model smoke](evidence/ms4-cpu-bootstrap-20261128.md) passed in 192.392 seconds
+using a temporary local mirror and empty model volumes. Public artifact publication and
+anonymous fresh-volume verification remain pending. See [current prerequisites](../src/web-frontend/README.md#start-and-explore).
+The historical evidence below used native Mac Ollama and must not be interpreted as a
+measurement of the new CPU container entry.
+
+## Historical acceptance evidence
 
 `make web-demo` built the API and browser images, ran migrations, reused the existing synthetic
 account and date manifest, and finished a real model question through the browser gateway.

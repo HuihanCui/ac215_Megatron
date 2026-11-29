@@ -519,3 +519,35 @@ def test_chart_hover_focus_and_source_highlight(page):
     expect(chart.get_by_role("tooltip")).to_have_count(0)
     expect(google).to_have_class("chart-channel google_health")
     expect(apple).to_have_class("chart-channel healthkit")
+
+
+def test_cpu_question_survives_old_browser_timeout(page):
+    from playwright.sync_api import expect
+
+    def config_reply(route):
+        response = route.fetch()
+        route.fulfill(response=response, json={**response.json(), "request_timeout_ms": 1265000})
+
+    page.route("**/demo-config", config_reply)
+    connect(page)
+    page.get_by_role("link", name="Ask your assistant", exact=True).first.click()
+    held = []
+    page.route("**/api/v1/assistant/ask", lambda route: held.append(route))
+    page.clock.install()
+    page.locator("#question").fill("Show my steps from 2026-11-18 to 2026-11-24.")
+    page.get_by_role("button", name="Send question", exact=True).click()
+    expect(page.locator("[data-waiting]")).to_have_count(1)
+    assert len(held) == 1
+    page.clock.fast_forward(200000)
+    expect(page.locator("[data-waiting]")).to_have_count(1)
+    held[0].fulfill(
+        json={
+            "status": "answered",
+            "completion_status": "complete",
+            "answer": "The delayed CPU response arrived.",
+            "cards": [],
+        }
+    )
+    expect(page.locator("[data-waiting]")).to_have_count(0)
+    expect(page.get_by_text("The delayed CPU response arrived.", exact=True)).to_be_visible()
+    expect(page.locator(".answer .error")).to_have_count(0)

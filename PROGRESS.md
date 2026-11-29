@@ -536,3 +536,31 @@ before handoff; no original-tree success is claimed for the timed-out attempt.
   has no stale interactive cards, then releases it and asserts all eight charts and the exact
   expected missing-value count. All 20 browser tests and five JavaScript tests passed locally;
   frontend lint/format also passed. No expected evidence or data assertions were relaxed.
+
+## 2026-11-28: MS4 portable CPU entry
+
+Implemented a default Docker CPU model service, pinned artifact downloader with segmented
+SHA-256 verification/cache reuse, automatic synthetic initialization and a container-executed
+real-model smoke. Retained the native/external developer entry separately. No cloud resources,
+main changes, stash operations, commits or pushes were performed.
+
+The prepared model release now targets the existing repository, following the owner's
+preference. Publication and visibility changes remain unapproved. MS1-MS5 do not explicitly
+require private repositories, but the course homepage prohibits sharing solutions before
+submission; whether that includes this team-selected project needs TF clarification.
+The repository remains private, so fresh-machine anonymous distribution is not yet complete.
+Tests: 211 API boundary, 48 narrative, 134 repository/script and 53 gateway tests passed.
+CPU model verification passed using a loopback-only local artifact mirror and empty
+Docker model volumes: generated Step 32 answer, two cards, accepted reconciliation,
+192.392 seconds API time. This does not establish public release availability.
+See [CPU evidence](docs/evidence/ms4-cpu-bootstrap-20261128.md).
+
+### CPU browser timeout correction
+
+Fixed a missed frontend deadline: the browser still aborted at 155 seconds despite the
+CPU gateway's 1260-second timeout. It now reads a bounded gateway-derived deadline.
+The 200-second delayed-response browser regression passes, alongside all 21 browser,
+55 gateway and 6 JavaScript tests. A real Chromium CPU question also passed in 182.978 seconds: complete answer, generated Step 32 Writer, two cards and no JavaScript errors.
+Read-only remote inspection found 13 new milestone4 commits through `7c90039`; local
+README and app.js edits merge cleanly in a three-way file preview. No merge/commit/push
+was performed, and the existing stash and main remain untouched.

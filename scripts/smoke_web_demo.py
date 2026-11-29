@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.request import ProxyHandler, Request, build_opener
 
-from prepare_demo_reconciliation import CHECKPOINT_SHA
+CHECKPOINT_SHA = "aa0ade6eaac5c5c8f03a235268442afa66f38e90a630782517727e6c655c5fef"
 
 BASE = "http://127.0.0.1:3000"
 WRITER = "healthops-writer-focused16-step32:q4_K_M"
@@ -25,7 +25,9 @@ def request(path, body=None, token=None):
         data=json.dumps(body).encode() if body is not None else None,
         headers=headers,
     )
-    with build_opener(ProxyHandler({})).open(req, timeout=160) as response:
+    with build_opener(ProxyHandler({})).open(
+        req, timeout=float(os.getenv("WEB_DEMO_SMOKE_TIMEOUT", "160"))
+    ) as response:
         return json.load(response)
 
 
@@ -44,7 +46,8 @@ def main():
         raise ValueError("The accepted reconciliation checkpoint did not return an estimate")
     question = f"How did my resting heart rate change from {end - timedelta(days=6)} to {end}?"
     print(
-        "Checking one real-model question through the web gateway (may take up to 150 seconds).",
+        "Checking one real-model question through the web gateway "
+        "(CPU inference can take several minutes).",
         flush=True,
     )
     result = request(
@@ -63,9 +66,13 @@ def main():
         "cards": len(result.get("cards", [])),
         "api_ms": (result.get("timing") or {}).get("total_ms"),
     }
-    output = Path(__file__).resolve().parents[1] / ".local/web-demo"
-    output.mkdir(parents=True, exist_ok=True)
-    (output / "smoke.json").write_text(json.dumps(summary, indent=2) + "\n")
+    output = (
+        Path(os.environ["WEB_DEMO_SMOKE_OUTPUT"])
+        if "WEB_DEMO_SMOKE_OUTPUT" in os.environ
+        else Path(__file__).resolve().parents[1] / ".local/web-demo/smoke.json"
+    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2))
     if not (
         summary["status"] == "answered"

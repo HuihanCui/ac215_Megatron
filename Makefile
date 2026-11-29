@@ -32,8 +32,26 @@ delivery-check:
 
 .PHONY: run data rag app all dvc-track dvc-pull synthetic-import train-smoke train train-vertex pipeline
 
-.PHONY: web-demo web-demo-stop
+.PHONY: web-demo web-demo-stop web-demo-external
+CPU_DEMO = docker compose -f docker-compose.yml -f compose.web-demo-cpu.yml --profile web-demo
+
 web-demo:
+	@memory=$$(docker info --format '{{.MemTotal}}'); \
+	  [ "$$memory" -ge 14000000000 ] || { echo "The full CPU demo needs at least 14 GB assigned to Docker (16 GB recommended). Increase Docker Desktop Resources > Memory, then retry."; exit 1; }
+	mkdir -p src/api-service/.local/web-demo .local/web-demo
+	$(CPU_DEMO) build demo-artifacts demo-migrate demo-api demo-init web-frontend
+	@echo "Preparing and verifying about 10.3 GB of pinned models; first startup may take several minutes."
+	$(CPU_DEMO) up -d --wait demo-api || { $(CPU_DEMO) logs --tail=30 demo-artifacts; exit 1; }
+	$(CPU_DEMO) run --rm --no-deps demo-init
+	$(CPU_DEMO) up -d --no-deps --wait --wait-timeout 90 web-frontend
+	@if [ "$${WEB_DEMO_SMOKE:-true}" = "true" ]; then \
+	  $(CPU_DEMO) exec -T -e WEB_DEMO_SMOKE_OUTPUT=/tmp/demo-smoke.json -e WEB_DEMO_SMOKE_TIMEOUT=1260 web-frontend python - < scripts/smoke_web_demo.py && \
+	  $(CPU_DEMO) cp web-frontend:/tmp/demo-smoke.json .local/web-demo/smoke.json; \
+	fi
+	@echo "CPU demo ready: http://localhost:3000 (no account token needed)."
+
+# Explicit developer entry for already prepared external model servers.
+web-demo-external:
 	python3 scripts/prepare_demo_reconciliation.py
 	@if [ "$${WEB_DEMO_MODEL_BACKEND:-ollama}" = "vllm" ]; then python3 scripts/check_vllm_demo.py; else python3 scripts/prepare_web_models.py; fi
 	mkdir -p src/api-service/.local/web-demo
@@ -49,7 +67,7 @@ web-demo:
 	@if [ "$${WEB_DEMO_SMOKE:-true}" = "true" ]; then python3 scripts/smoke_web_demo.py; fi
 
 web-demo-stop:
-	docker compose --profile web-demo stop web-frontend demo-api demo-db
+	$(CPU_DEMO) stop web-frontend demo-api demo-db demo-ollama
 
 run: data
 
@@ -113,4 +131,4 @@ web-demo-vllm: export WEB_DEMO_MODEL_BASE_URL ?= http://host.docker.internal:800
 web-demo-vllm: export WEB_DEMO_MODEL_NAME ?= Qwen/Qwen3-8B
 web-demo-vllm: export WEB_DEMO_WRITER_BASE_URL ?= http://host.docker.internal:11434
 web-demo-vllm: export WEB_DEMO_WRITER_BACKEND ?= ollama
-web-demo-vllm: web-demo
+web-demo-vllm: web-demo-external
