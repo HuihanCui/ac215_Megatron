@@ -564,3 +564,32 @@ The 200-second delayed-response browser regression passes, alongside all 21 brow
 Read-only remote inspection found 13 new milestone4 commits through `7c90039`; local
 README and app.js edits merge cleanly in a three-way file preview. No merge/commit/push
 was performed, and the existing stash and main remain untouched.
+
+## 2026-11-28: Integrate the CPU entry with the latest milestone4
+
+Committed the reviewed local changes and rebased them onto teammate revision `7c90039`.
+Both the queued date-refresh fix and the gateway-derived browser deadline are retained.
+No textual conflicts occurred. A Desktop filesystem index-write timeout interrupted the
+original checkout rebase; its recovered tree was verified identical to the independent
+local verification checkout before completing the rebase. Main and the original stash
+were preserved. No cloud resource was started.
+
+Post-rebase checks:
+
+- API: 876 tests passed on the host, including pandas parity and native contract checks;
+  coverage 94.77%. The freshly built Docker test image passed 870 tests with six skips for
+  tooling unavailable in that image; the full host run covered those paths.
+- Frontend: 55 gateway tests (98.19% coverage), six JavaScript tests and 21 Chromium tests.
+  The delayed-answer test still waits after 200 simulated seconds and renders the response.
+- Repository: 151 script/policy tests; Python lint/format, JavaScript lint, public-content
+  checks, Compose validation and 141 local Markdown link targets passed.
+- Data processor 27, synthesizer 38, collector nine, Synthea generator six and ML workflow
+  50 tests passed, each above the 70% coverage gate. No cloud jobs were executed.
+- Training: macOS aborted inside native LightGBM, including a single-thread retry.
+  An existing Linux CPU test image ran the current source with networking disabled:
+  167 tests passed, coverage 79.68%. An initial test mount omitted repository-relative
+  contract paths (two failures); preserving the real layout fixed the harness without
+  changing tests or application code. Linux CI remains the locked-install verification.
+
+The CI container-build job now validates the CPU Compose overlay. Public model release
+availability is still unverified and remains an explicit open acceptance item.

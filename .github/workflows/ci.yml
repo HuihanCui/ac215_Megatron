@@ -170,6 +170,7 @@ jobs:
           docker compose config -q
           (cd src && docker compose config -q)
           docker compose --profile web-demo config -q
+          docker compose -f docker-compose.yml -f compose.web-demo-cpu.yml --profile web-demo config -q
           # Placeholder revision validates configuration only; CI does not download weights.
           VLLM_MODEL_REVISION=0000000000000000000000000000000000000000 docker compose -f src/deployment/vllm/compose.yml config -q
           VLLM_MODEL_REVISION=0000000000000000000000000000000000000000 VLLM_BASE_DIR=/tmp/base VLLM_WRITER_DIR=/tmp/adapter docker compose -f src/deployment/vllm/compose.yml -f src/deployment/vllm/compose.lora.yml config -q
