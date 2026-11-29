@@ -162,7 +162,7 @@ case "$cmd" in
         echo "$version has no manifest in the bucket; skipped"; continue
       fi
       mkdir -p "$ROOT/$dir" "$ROOT/data/manifests"
-      run gsutil -m rsync -r "gs://$BUCKET/data/$dir" "$ROOT/$dir"
+      run gsutil -m rsync -r "gs://$BUCKET/$dir" "$ROOT/$dir"
       run gsutil cp "gs://$BUCKET/data/manifests/$version.yaml" "$ROOT/data/manifests/"
     done
     echo "next: make dvc-track, then commit data/manifests/*.yaml and the new .dvc files"
