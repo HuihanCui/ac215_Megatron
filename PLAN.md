@@ -33,6 +33,20 @@ project choices and identifies work that can continue without cloud capacity.
 - [x] Record output checks, precision/cache/concurrency limitations and serving decision.
 - [x] Delete the temporary VM and disk; verify cleanup and preserve the local demo.
 
+### Shared vLLM configuration follow-up (2026-11-29)
+
+- [x] Make the vLLM demo select both BF16 base routing and the Step 32 LoRA Writer.
+- [x] Add an opt-in non-demo API configuration for iOS and preserve shared timing fields.
+- [x] Prevent the Ollama embedder from inheriting a vLLM chat URL; retain explicit embeddings.
+- [x] Verify local contracts, Make exports, Compose resolution and full backend regression.
+- [ ] On a separately authorized GPU session, verify the updated end-to-end synthetic flow
+  and bounded concurrency (baseline one, then two/four as memory permits).
+
+The next test is for functional correctness, memory and concurrent capacity. The owner
+has removed a matched-quantization speed comparison from the immediate scope. BF16 base
+plus the verified Step 32 LoRA remain the selected test artifacts. No new cloud session
+was started for this configuration increment.
+
 ## 2. Audit final acceptance and establish reproducible tests
 
 - [x] Inventory all containers, current test coverage, deployment and ML workflow gaps.

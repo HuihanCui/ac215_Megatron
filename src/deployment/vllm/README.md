@@ -1,4 +1,4 @@
-# Optional vLLM inference
+# Shared vLLM inference for Web and iOS
 
 This deployment recipe runs a pinned third-party inference image. It is not a new
 application container or a cloud provisioning script. The API, deterministic tools,
@@ -8,14 +8,14 @@ synthetic demo database and client authentication remain in their existing servi
 
 The shared adapter and client timing contracts are locally tested. A real L4 run validated
 BF16 Qwen3-8B plus Step 32 LoRA and two synthetic question types. In the serial repeated-prompt
-comparison, Ollama Q4_K_M was faster (8.535 s median versus 15.761 s). Keep Ollama as the
-default. See [the measured configuration and limits](../../../docs/evidence/serving-l4-comparison-20261126.md).
+comparison, Ollama Q4_K_M was faster (8.535 s median versus 15.761 s). Those different
+precisions do not isolate framework performance. See [the measured configuration and limits](../../../docs/evidence/serving-l4-comparison-20261126.md).
 This does not establish broad model quality, concurrency capacity or framework-only speed.
 
 Use a Linux NVIDIA host supported by vLLM 0.32.0, NVIDIA Container Toolkit, Docker Compose,
 and enough VRAM for Qwen3-8B plus its KV cache. The current NVIDIA build requires compute
 capability at least 7.5; the existing V100 (7.0) is not a supported target for this recipe.
-The macOS Ollama demo remains the default. Do not pull the CUDA image onto the Mac for a
+The portable CPU Ollama demo remains the MS4 default. Do not pull the CUDA image onto the Mac for a
 performance comparison. Capacity and context length must be measured on the chosen GPU.
 
 ## Start the base-model server
@@ -40,32 +40,89 @@ Docker's bridge gateway.
 
 ## Connect the synthetic demo
 
-Once the base endpoint is reachable and the verified Step 32 Ollama Writer is installed:
+Once the verified BF16 base and Step 32 LoRA server below is reachable:
 
 ```sh
 make web-demo-vllm
+# If the API container reaches a different private model address:
+# WEB_DEMO_MODEL_BASE_URL=http://private-model-host:8003 make web-demo-vllm
 ```
 
-This target sets the base backend to `vllm`, model name to `Qwen/Qwen3-8B`, and base URL to
-`http://host.docker.internal:8003`. It keeps the Writer on the existing local Ollama endpoint.
-Readiness checks verify served names and the existing Writer digest **before** changing
-containers. Then the existing initializer, account connection and real synthetic smoke
-question run. `make web-demo` restores the default Ollama configuration (unset any explicit
-`WEB_DEMO_*` overrides first). No model is silently substituted.
+Both router and Writer now use vLLM by default. Routing/tool calls select `Qwen/Qwen3-8B`;
+Writer and narrative repair (the editor stage) select
+`healthops-writer-focused16-step32-bf16` on the **same endpoint**. The default is
+`http://host.docker.internal:8003`; a router endpoint override also changes the Writer
+endpoint unless a separate `WEB_DEMO_WRITER_BASE_URL` is explicitly supplied.
+The target never starts a VM or the GPU server itself.
 
-The first increment is intentionally hybrid. To use an independently deployed vLLM Writer,
-set `WEB_DEMO_WRITER_BACKEND=vllm`, `WEB_DEMO_WRITER_BASE_URL`, and
-`WEB_DEMO_WRITER_MODEL_NAME` to its actual served name. The API also accepts the corresponding
-`HEALTHOPS_ASSISTANT_WRITER_MODEL_BACKEND` and `HEALTHOPS_ASSISTANT_WRITER_MODEL_BASE_URL`
-settings for non-demo deployments. Unset API Writer settings inherit the base backend/URL.
+Preflight checks both names through `/v1/models`, and requires the default Step 32 model
+entry to identify the base as its LoRA parent. A missing adapter stops startup before
+changing the demo containers. Model names/parent metadata are not weight integrity checks:
+run `verify_artifacts.py` on the GPU host first. No Ollama Writer bundle is needed for
+this target. The accepted reconciliation bundle is still required locally, because its
+small PyTorch model runs in the API container, independently of vLLM.
 
-Before deploying Step 32 on vLLM, retrieve and verify its original Hugging Face merged
-checkpoint or LoRA adapter, base-model revision, tokenizer and training provenance. The
-current checksum-verified Ollama GGUF artifact does not establish an equivalent vLLM
-checkpoint. A served model name alone is not artifact verification. Do not rename the base
-model as Step 32. Two full 8B replicas require additional VRAM; this recipe does not assume
-they fit together on one L4. A shared-base LoRA deployment needs separate compatibility and
-quality checks before use.
+Initialization and the real-model smoke then run against the isolated synthetic database.
+The smoke requires both configured model names, a generated Writer response and evidence
+cards. It rejects template/fallback answers. `make web-demo` retains the CPU Ollama entry;
+`make web-demo-external` retains explicit developer configurations. The model publication
+prerequisite for a fresh CPU entry remains separate.
+
+## Use the same serving path from the real app
+
+vLLM is selected in the shared FastAPI service, not in JavaScript or Swift. Both clients
+call the existing authenticated `/v1/assistant/ask` contract and receive the same evidence
+and timing fields. The iPhone never downloads or runs vLLM.
+
+The optional [API client overlay](../../../compose.vllm-client.yml) configures the non-demo
+`api` service with the same router and Step 32 names:
+
+```sh
+# Configuration-only inspection is safe without a GPU or database startup:
+docker compose -f docker-compose.yml -f compose.vllm-client.yml config --quiet
+# Later, on the intended app development environment, after reviewing its database target:
+# VLLM_API_BASE_URL=http://private-model-host:8003 docker compose \
+#   -f docker-compose.yml -f compose.vllm-client.yml up -d --build api
+```
+
+This opt-in overlay leaves the database and authentication configuration in place. It
+must not be mistaken for the isolated synthetic demo. No personal-data environment was
+restarted or migrated during the configuration work.
+For host-run API processes, use `HEALTHOPS_ASSISTANT_MODEL_BACKEND=vllm`, the base URL/name,
+`HEALTHOPS_ASSISTANT_WRITER_MODEL_NAME=healthops-writer-focused16-step32-bf16`,
+`HEALTHOPS_ASSISTANT_THINKING=false` and `HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED=true`.
+Unset Writer backend/URL inherit the router backend/URL. The Kubernetes renderer already
+supports the same setup with `--backend vllm --model-name Qwen/Qwen3-8B`, the private
+`--model-url`, and the Step 32 `--writer-model`; rendering is not deployment verification.
+
+Only LLM stages move to this server. Deterministic tools, reconciliation and authentication
+stay in the API. The current RAG embedder uses Ollama's embedding protocol: a vLLM chat
+endpoint is **not** used as its implicit fallback. Set a separate
+`HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL` when reference retrieval is required; that endpoint
+must serve the existing embedding model/protocol. The Compose overlay accepts this as
+`KNOWLEDGE_EMBEDDING_BASE_URL`. Without it, reference retrieval stays
+unconfigured for vLLM, while personal-history tools remain available. Migrating embeddings
+requires a separate compatibility and corpus check, not a change of the chat model name.
+
+## Hardware and concurrency boundaries
+
+vLLM also has CPU backends and an Apple Silicon hardware plugin; a cloud VM is not an
+intrinsic requirement. This repository's pinned CUDA image and BF16 LoRA recipe target
+Linux NVIDIA hardware. A suitable local NVIDIA machine would work too. We have not
+validated the Mac plugin, CPU vLLM or their Step 32 compatibility.
+
+The LoRA overlay retains the previously exercised defaults: context 8192, one active
+sequence and GPU memory utilization 0.90. `VLLM_MAX_MODEL_LEN`, `VLLM_MAX_NUM_SEQS` and
+`VLLM_GPU_MEMORY_UTILIZATION` expose these limits for the next authorized GPU test.
+Start with the baseline, then test sequence limits 2 and 4 under concurrent synthetic
+requests while measuring memory, errors, queue time and latency. These are planned
+experiments, not verified capacity. No quantized-model comparison is required for this step.
+
+API admission limits and vLLM scheduling are separate: the ordinary API currently admits
+two assistant requests per process, while vLLM schedules model calls within its own limit.
+Increasing Kubernetes API replicas does not add GPU capacity. Neither vLLM nor Kubernetes
+alone proves better latency or sustainable throughput; an actual concurrent workload is
+needed. Multiple replicas must retain the existing shared rate-limit and identity controls.
 
 ## Request timing
 
@@ -88,8 +145,7 @@ Aggregate Prometheus histograms must not be assigned to individual concurrent re
 
 Compare backends only after matching checkpoint, quantization, thinking, prompt/output
 lengths and concurrency. Record cold/warm runs, sample count, per-stage times and p50/p95;
-measure the Writer separately from routing. The current hybrid target cannot establish a
-full-stack vLLM speedup.
+measure the Writer separately from routing. A successful dual-model smoke establishes functionality, not throughput.
 
 ## Validation and sources
 
@@ -132,7 +188,7 @@ identities, checks exact model names, and rejects fallback/incomplete answers:
 python3 scripts/benchmark_model_serving.py   --credentials src/api-service/.local/web-demo/credentials.json   --end-date 2026-11-24   --expected-model Qwen/Qwen3-8B   --expected-writer healthops-writer-focused16-step32-bf16   --label vllm-l4-bf16-lora   --output .local/serving-benchmark/vllm.json
 ```
 
-Use the demo manifest's actual frozen end date. The default sends two warmup questions
+Use the demo manifest's current end date. The default sends two warmup questions
 and six measured questions, records token counts and model-server metrics through the
 shared API timing report, and keeps results local. Its small-sample median/min/max are
 diagnostic only. It records evidence-card hashes for cross-run inspection, not a complete
@@ -151,3 +207,14 @@ A separately authorized temporary L4 completed the comparison. Both backends gen
 complete Step 32 answers and matching evidence cards in all six measured requests.
 The report records cold-start failures, model identities, precision/context differences
 and why the result does not justify changing the default serving backend.
+
+## Configuration increment verified on 2026-11-29
+
+Both vLLM names are now defaults in the Web target, and the non-demo API has an opt-in
+Compose overlay. Local protocol tests simulate router, Writer and editor HTTP calls and
+check returned server timing. Make-export tests verify endpoint propagation; preflight
+tests reject absent/misregistered adapters. These checks do not load GPU model weights.
+The earlier L4 evidence applies to its recorded configuration only. A fresh GPU test of
+this increment and concurrent requests remains outstanding; no VM was started.
+
+- [vLLM CPU and Apple Silicon options](https://docs.vllm.ai/en/latest/getting_started/installation/cpu/index.html)

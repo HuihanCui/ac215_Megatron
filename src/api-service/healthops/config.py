@@ -23,11 +23,12 @@ class Settings(BaseSettings):
     assistant_rate_limit_backend: Literal["memory", "postgres"] = "memory"
 
     # Assistant (single-turn question answering). Disabled unless a model endpoint is set.
-    # Any OpenAI-compatible chat endpoint; local Ollama now, vLLM later. Switching servers
+    # Ollama and vLLM chat endpoints share the client-facing API. Switching servers
     # requires rerunning the protocol tests and the evaluation, not only changing these values.
     assistant_model_base_url: str | None = None
     # "ollama": native /api/chat with verified reasoning control (assistant_thinking honoured).
     # "openai_compatible": any OpenAI-style endpoint; assistant_thinking must stay unset.
+    # "vllm": OpenAI-style chat with Qwen thinking controls and per-request metrics.
     assistant_model_backend: str = "ollama"
     assistant_model_name: str = "qwen3:8b"
     assistant_model_timeout_seconds: float = Field(default=120.0, gt=0)
@@ -73,7 +74,7 @@ class Settings(BaseSettings):
     # model unless an embedding URL is set. The model name is stored per chunk; changing it
     # means re-ingesting.
     knowledge_embedding_model: str = "nomic-embed-text"
-    knowledge_embedding_base_url: str | None = None  # defaults to assistant_model_base_url
+    knowledge_embedding_base_url: str | None = None  # inherits chat URL only for Ollama
     knowledge_embedding_dimensions: int = 768
     knowledge_top_k: int = 3
     # Cosine similarity below this is "no reference". Probed locally with nomic-embed-text:
@@ -82,7 +83,10 @@ class Settings(BaseSettings):
 
     @property
     def knowledge_embedding_url(self) -> str | None:
-        return self.knowledge_embedding_base_url or self.assistant_model_base_url
+        if self.knowledge_embedding_base_url:
+            return self.knowledge_embedding_base_url
+        # The embedder uses Ollama /api/embed, not the vLLM chat protocol.
+        return self.assistant_model_base_url if self.assistant_model_backend == "ollama" else None
 
     @property
     def google_health_configured(self) -> bool:

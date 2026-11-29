@@ -593,3 +593,29 @@ Post-rebase checks:
 
 The CI container-build job now validates the CPU Compose overlay. Public model release
 availability is still unverified and remains an explicit open acceptance item.
+
+## 2026-11-29: Shared router and Step 32 vLLM configuration
+
+The vLLM Web target now defaults both LLM backends to vLLM: Qwen3-8B for routing/tool
+selection and the registered Step 32 LoRA for Writer/editor. Writer URL follows router
+URL overrides. Preflight checks names and the default adapter's parent metadata; the
+existing GPU-host checksum verifier remains required for actual weight identity.
+The non-demo API has an opt-in `compose.vllm-client.yml` configuration for iOS or other
+clients. No active app/database deployment was changed. The Ollama embedding URL now
+inherits the chat URL only for an Ollama backend, avoiding invalid embedding calls to
+vLLM; a separately configured embedding endpoint remains supported. Reconciliation stays
+in its existing PyTorch service path.
+
+The BF16 LoRA recipe retains its prior defaults while exposing context, sequence count
+and memory-utilization settings for a later concurrent test. Missing host model directories
+are no longer implicitly created. No quantized comparison is required for the next stage.
+
+Verification: 880 API tests passed (94.78% coverage); Docker integration passed 874 with
+six tooling-dependent skips covered by the host run. Combined vLLM protocol and repository
+tests passed 174 cases. These include a mocked three-stage HTTP/timing path, actual Make
+export evaluation without startup, rejection of missing adapter lineage, and synthetic
+smoke responses that reject base-only Writer/fallback results. Both Compose defaults and
+private endpoint overrides resolved correctly; a four-sequence override retained BF16.
+Lint, format, public-content checks, local Markdown targets and whitespace checks passed.
+The existing Web demo remains ready. No GPU server, VM, new cloud resource, commit or push
+was started; a fresh authorized GPU run remains outstanding.

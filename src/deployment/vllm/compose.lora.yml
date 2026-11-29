@@ -7,10 +7,14 @@ services:
         source: ${VLLM_BASE_DIR:?Set the verified base snapshot directory}
         target: /models/base
         read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${VLLM_WRITER_DIR:?Set the verified Step 32 adapter directory}
         target: /models/writer-step32
         read_only: true
+        bind:
+          create_host_path: false
     command:
       - /models/base
       - --served-model-name
@@ -34,8 +38,8 @@ services:
       - --enable-per-request-metrics
       - --no-enable-log-requests
       - --max-model-len
-      - "8192"
+      - "${VLLM_MAX_MODEL_LEN:-8192}"
       - --max-num-seqs
-      - "1"
+      - "${VLLM_MAX_NUM_SEQS:-1}"
       - --gpu-memory-utilization
-      - "0.90"
+      - "${VLLM_GPU_MEMORY_UTILIZATION:-0.90}"

@@ -13,7 +13,7 @@
 #   make dvc-pull   fetch the datasets that the committed .dvc pointers describe
 
 # The commit (with -dirty when there are uncommitted changes) is written into every manifest.
-ifneq ($(filter web-demo web-demo-vllm delivery-check,$(MAKECMDGOALS)),)
+ifneq ($(filter web-demo web-demo-external web-demo-vllm delivery-check,$(MAKECMDGOALS)),)
 # These targets do not produce dataset manifests; avoid scanning synced worktrees.
 GIT_COMMIT := $(shell git --git-dir=.git rev-parse --short HEAD 2>/dev/null || echo unknown)
 else
@@ -129,6 +129,7 @@ dvc-pull:
 web-demo-vllm: export WEB_DEMO_MODEL_BACKEND = vllm
 web-demo-vllm: export WEB_DEMO_MODEL_BASE_URL ?= http://host.docker.internal:8003
 web-demo-vllm: export WEB_DEMO_MODEL_NAME ?= Qwen/Qwen3-8B
-web-demo-vllm: export WEB_DEMO_WRITER_BASE_URL ?= http://host.docker.internal:11434
-web-demo-vllm: export WEB_DEMO_WRITER_BACKEND ?= ollama
+web-demo-vllm: export WEB_DEMO_WRITER_BASE_URL ?= $(WEB_DEMO_MODEL_BASE_URL)
+web-demo-vllm: export WEB_DEMO_WRITER_BACKEND = vllm
+web-demo-vllm: export WEB_DEMO_WRITER_MODEL_NAME ?= healthops-writer-focused16-step32-bf16
 web-demo-vllm: web-demo-external

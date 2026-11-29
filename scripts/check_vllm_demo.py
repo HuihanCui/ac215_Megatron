@@ -9,11 +9,17 @@ def host_url(url):
     return url.replace("http://host.docker.internal:", "http://127.0.0.1:").rstrip("/")
 
 
-def require_model(base, model, backend):
+VLLM_WRITER = "healthops-writer-focused16-step32-bf16"
+
+
+def require_model(base, model, backend, *, parent=None):
     if backend == "vllm":
         payload = request_json(host_url(base), "/v1/models")
-        if model not in {item.get("id") for item in payload.get("data", [])}:
+        matches = [item for item in payload.get("data", []) if item.get("id") == model]
+        if not matches:
             raise ValueError("Configured vLLM model is not served by this endpoint")
+        if parent is not None and matches[0].get("parent") != parent:
+            raise ValueError("Step 32 must be registered as a LoRA of the configured base")
     elif backend == "ollama":
         payload = request_json(host_url(base), "/api/tags")
         matches = [item for item in payload.get("models", []) if item.get("name") == model]
@@ -26,15 +32,17 @@ def require_model(base, model, backend):
 
 
 def main():
+    base = os.environ.get("WEB_DEMO_MODEL_BASE_URL", "http://host.docker.internal:8003")
+    model = os.environ.get("WEB_DEMO_MODEL_NAME", "Qwen/Qwen3-8B")
+    writer = os.environ.get("WEB_DEMO_WRITER_MODEL_NAME", VLLM_WRITER)
+    if model == writer:
+        raise ValueError("Router and Step 32 Writer must have distinct served names")
+    require_model(base, model, "vllm")
     require_model(
-        os.environ.get("WEB_DEMO_MODEL_BASE_URL", "http://host.docker.internal:8003"),
-        os.environ.get("WEB_DEMO_MODEL_NAME", "Qwen/Qwen3-8B"),
-        "vllm",
-    )
-    require_model(
-        os.environ.get("WEB_DEMO_WRITER_BASE_URL", "http://host.docker.internal:11434"),
-        os.environ.get("WEB_DEMO_WRITER_MODEL_NAME", WRITER),
-        os.environ.get("WEB_DEMO_WRITER_BACKEND", "ollama"),
+        os.environ.get("WEB_DEMO_WRITER_BASE_URL", base),
+        writer,
+        os.environ.get("WEB_DEMO_WRITER_BACKEND", "vllm"),
+        parent=model if writer == VLLM_WRITER else None,
     )
     print("Model endpoint names verified. The real synthetic question will verify inference.")
 

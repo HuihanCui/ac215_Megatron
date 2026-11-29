@@ -125,3 +125,70 @@ def test_factory_rejects_unknown_writer_backend():
     )
     with pytest.raises(ValueError, match="unknown assistant_writer_model_backend"):
         build_assistant(settings, None, None)
+
+
+def test_shared_vllm_for_router_writer_and_editor():
+    settings = Settings(
+        _env_file=None,
+        assistant_model_base_url="http://vllm.test:8000",
+        assistant_model_backend="vllm",
+        assistant_model_name="Qwen/Qwen3-8B",
+        assistant_writer_model_name="healthops-writer-focused16-step32-bf16",
+        assistant_narrative_enabled=True,
+        assistant_thinking=False,
+    )
+    assistant = build_assistant(settings, None, None)
+    assert isinstance(assistant.model, VLLMChatModel)
+    assert isinstance(assistant.writer_model, VLLMChatModel)
+    assert settings.assistant_narrative_enabled
+    assert settings.knowledge_embedding_url is None
+    seen = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        seen.append(body["model"])
+        assert body["chat_template_kwargs"]["enable_thinking"] is False
+        assert request.url.host == "vllm.test"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "Synthetic answer"}}],
+                "metrics": {
+                    "queue_time_ms": 3,
+                    "time_to_first_token_ms": 10,
+                    "generation_time_ms": 20,
+                },
+            },
+        )
+
+    assistant.model._transport = httpx.MockTransport(handler)
+    assistant.writer_model._transport = httpx.MockTransport(handler)
+
+    async def run():
+        with request_timing() as recorder:
+            for role, model in [
+                ("router", assistant.model),
+                ("writer", assistant.writer_model),
+                ("editor", assistant.writer_model),
+            ]:
+                await model_call(model, [{"role": "user", "content": "Synthetic steps"}], [], role)
+            return recorder.report()
+
+    report = asyncio.run(run())
+    assert seen == [
+        "Qwen/Qwen3-8B",
+        "healthops-writer-focused16-step32-bf16",
+        "healthops-writer-focused16-step32-bf16",
+    ]
+    assert len(report.spans) == 3
+    assert all(span.queue_ms == 3 and span.generation_ms == 20 for span in report.spans)
+
+
+@pytest.mark.parametrize("backend", ["vllm", "openai_compatible", "ollama"])
+def test_embeddings_never_assume_vllm_supports_ollama_protocol(backend):
+    settings = Settings(
+        _env_file=None, assistant_model_backend=backend, assistant_model_base_url="http://chat.test"
+    )
+    assert settings.knowledge_embedding_url == ("http://chat.test" if backend == "ollama" else None)
+    settings.knowledge_embedding_base_url = "http://embed.test"
+    assert settings.knowledge_embedding_url == "http://embed.test"

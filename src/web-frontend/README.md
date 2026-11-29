@@ -42,7 +42,9 @@ use `make web-demo-external`. That explicit alternative retains the old artifact
 requirements (`scripts/prepare_web_models.py` and `scripts/prepare_demo_reconciliation.py`).
 On Apple Silicon, native Ollama can use Metal and may be much faster than the portable CPU
 entry. `make web-demo-vllm` continues to use the external-server path; this change does not
-provision or migrate vLLM, cloud VMs or Kubernetes.
+provision cloud VMs or Kubernetes. The vLLM target now selects both the router and
+Step 32 LoRA Writer on the same prepared vLLM server; it does not need an Ollama Writer.
+See the [shared Web/iOS vLLM configuration](../deployment/vllm/README.md).
 
 From the repository root:
 
