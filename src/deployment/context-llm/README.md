@@ -7,10 +7,11 @@ constrained output. The service exists only while a version is generated and is 
 afterwards. Nothing here is provisioned automatically: `deploy.sh` prints every command and
 refuses the billable ones without `--yes`.
 
-Status: written from the Cloud Run and vLLM documentation on 2026-11-28. First run attempted
-the same day: every `gcloud run deploy` in the project failed with a bare 503 until the service
-got its own service account (see the table); the vLLM container itself has not been observed
-running yet. Follow the steps below in order and record what differs.
+Status: the Cloud Run path was attempted on 2026-11-28 and stopped at the project's missing
+GPU quota (see the table); the service was then run on a Compute Engine L4 VM in Toronto with
+`vm.sh` (below) and generated the 50,000 schedules of `synthetic-v0.3`: Ready 10 minutes after
+`create`, about 1 valid schedule per second at 64 requests in flight, 0 failures. Details and
+measurements: [docs/evidence/data-pipeline-cloud-20261128.md](../../../docs/evidence/data-pipeline-cloud-20261128.md).
 
 ## Why this shape
 
@@ -42,7 +43,8 @@ Differences from the Cloud Run service: plain HTTP (the bearer key travels unenc
 key is created for this run and protects only this model endpoint), the weights cache lives
 on the boot disk instead of the bucket, and the Compute Engine quotas `NVIDIA_L4_GPUS` (region)
 and `GPUS_ALL_REGIONS` apply. The data pipeline's `run.sh` takes the URL from `vm.sh url` when
-no Cloud Run service exists. Not run yet as of 2026-11-28.
+no Cloud Run service exists. Run on 2026-11-28/29 for `synthetic-v0.3`; the VM stop was set to
+36 h for the 17-hour job.
 
 ```bash
 src/deployment/context-llm/vm.sh check          # quotas, image, machine type, network (read-only)

@@ -115,6 +115,7 @@ def prompt_fields(user: pd.Series) -> dict:
 
 def main() -> int:
     setup_logging()
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per LLM request is too noisy
     input_version, output_version = env_versions("data-synthesizer", "canonical", "synthetic")
     canonical_manifest = read_manifest(input_version)
     raw_version = canonical_manifest["input"]["version"]

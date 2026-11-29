@@ -6,9 +6,9 @@ AI custom jobs that read and write the team bucket. The synthesize stage talks t
 LLM service of [context-llm](../context-llm/README.md). Nothing here is provisioned
 automatically: `run.sh` prints every command and refuses the billable ones without `--yes`.
 
-Status: written from the Vertex AI and Cloud Build documentation and the existing training job
-(`src/model-training/vertex/submit.sh`) on 2026-11-28; **no run has happened yet**. The first run
-should follow the steps below in order and record what differs.
+Status: first run on 2026-11-28/29 built `raw-v2`, `canonical-v0.2` and `synthetic-v0.3`
+(50,000 users) exactly through the steps below; times, fixes and findings are in
+[docs/evidence/data-pipeline-cloud-20261128.md](../../../docs/evidence/data-pipeline-cloud-20261128.md).
 
 ## Why this shape
 
@@ -91,17 +91,15 @@ days without a value per provider and metric, planned missingness events per use
 layer (Fitbit resting heart rate: observation minus latent minus recorded bias is zero-mean
 noise). The offline bias regression tests are `src/data-synthesizer/tests/test_device_bias.py`.
 
-## What is not verified yet
+## Observed on the first run (2026-11-28/29)
 
-- That the service images run unchanged under Vertex (they run as root there; locally Compose
-  maps the host user) and that a 50,000-patient Synthea run fits the 32 GB heap and 200 GB disk
-  (5000 patients took several minutes locally; the time for 50,000 is unknown).
-- Write behaviour of parquet and CSV files on the `/gcs` mount (Cloud Storage FUSE stages writes
-  on the boot disk and uploads on close); the training job only ever wrote small files there.
-- The run time of the synthesize stage: the LLM part is what `context-llm-check --sample`
-  measures; the generation after it took about 2.5 minutes per 5000 users locally.
-- Costs: n1-highmem-8 is about half a dollar per hour; the four stages together should stay
-  under a few dollars plus the GPU service's hours. Read the prices in the console before the run.
+- The four service images ran unchanged under Vertex; parquet and CSV writes to the `/gcs`
+  mount needed no change. Synthea for 50,000 patients: 68 minutes on n1-highmem-8 with a 32 GB
+  heap; collect 5 minutes; process 4 minutes; synthesize 16 h 55 min at 64 requests in flight
+  against one L4 (the LLM step is the whole cost; generation after it is minutes).
+- `fetch` + `make dvc-track` + `report` need about 15 GB of disk: a temporary e2-standard-8 VM
+  in the bucket's region did it in under an hour; Cloud Shell (5 GB) cannot.
 - A failed synthesize job keeps its partial outputs in the bucket; a resubmit of the same version
   replays the cached LLM answers (`llm_cache.jsonl`) and regenerates the rest. If the manifest was
-  written, the version is finished and a resubmit does nothing.
+  written, the version is finished and a resubmit does nothing. (Not exercised: the run
+  succeeded first time.)

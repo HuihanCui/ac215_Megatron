@@ -541,7 +541,8 @@ Sources and licences, the canonical schema, version naming and what each manifes
 (`raw-v2`, `canonical-v0.2`, `synthetic-v0.3`) runs the same four containers as Vertex AI custom
 jobs on the team bucket, with the context LLM served by vLLM on a Cloud Run L4
 ([src/deployment/data-pipeline](src/deployment/data-pipeline/README.md),
-[src/deployment/context-llm](src/deployment/context-llm/README.md)); neither has been run yet.
+[src/deployment/context-llm](src/deployment/context-llm/README.md)); first run 2026-11-28/29, recorded in
+[docs/evidence/data-pipeline-cloud-20261128.md](docs/evidence/data-pipeline-cloud-20261128.md).
 
 ## Reference library (RAG)
 

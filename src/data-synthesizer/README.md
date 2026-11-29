@@ -62,7 +62,8 @@ event library sampled for most users and 500 personal schedules for paired users
 2026-10-19, `qwen3:4b` through Ollama: all 500 schedules valid, 38 library templates, about
 2.5 minutes for the 5000 users after the LLM step; counts in `data/manifests/synthetic-v0.1.yaml`).
 The library path was removed for the next version: `configs/baseline.yaml` now sets 50,000
-users and every user gets a personal schedule; no run of that configuration has been observed yet.
+users and every user gets a personal schedule: `synthetic-v0.3` (2026-11-29, vLLM on an L4, 0 users
+excluded, about 17 hours for the 50,000 schedules; [checks](../../docs/evidence/synthetic-v0.3-checks.md)).
 
 Checks of a finished version (`report.py`): `uv run synthetic-report --version synthetic-v0.3
 --data-root ../../data --baseline ../../data/manifests/synthetic-v0.2.yaml --out checks.md`
