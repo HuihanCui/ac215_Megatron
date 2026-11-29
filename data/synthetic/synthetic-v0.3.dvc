@@ -1,0 +1,7 @@
+outs:
+- md5: e3869289b4e24b48438fe23c721678ad.dir
+  size: 6219285217
+  nfiles: 10
+  hash: md5
+  path: synthetic-v0.3
+  desc: "Hybrid synthetic cohort: calibrated baselines, longitudinal trajectories, LLM context, Synthea profiles, Apple Watch and Fitbit observation models with systematic device bias (priors), realistic missingness. (manifest data/manifests/synthetic-v0.3.yaml sha256 17b29c9cba890596dd7b5c3c0c0333d29b02cf6512b4f09509f3839ff4abef3e)"
