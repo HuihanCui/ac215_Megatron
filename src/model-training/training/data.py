@@ -24,6 +24,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import os
+import shutil
+import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -43,6 +49,41 @@ SOURCE = {
 STRESS = ("low", "medium", "high")
 WORKOUT = ("none", "rest", "moderate", "hard")
 HISTORY_WINDOWS = (7, 14, 30)
+VERSION_FILES = (
+    "users.parquet",
+    "latent_daily.parquet",
+    "observations_healthkit.parquet",
+    "observations_google_health.parquet",
+    "device_bias_daily.parquet",
+)
+# Folders under this prefix are a Cloud Storage mount (Vertex AI jobs): parquet readers seek
+# inside the files, and every seek is a new request to the bucket, so a version is first copied
+# to local disk in one sequential read. Observed 2026-11-29: reading synthetic-v0.3 through the
+# mount took 24 min in the bucket's region and over 70 min from another region, for 200 users.
+STAGE_PREFIX = os.environ.get("TRAIN_STAGE_PREFIX", "/gcs/")
+log = logging.getLogger("healthops-train")
+
+
+@contextmanager
+def staged(folder: Path):
+    """The version folder itself, or a local copy of its files while under STAGE_PREFIX."""
+    folder = Path(folder)
+    if not str(folder).startswith(STAGE_PREFIX):
+        yield folder
+        return
+    with tempfile.TemporaryDirectory(prefix="healthops-version-") as scratch:
+        started = time.time()
+        copied = 0
+        for name in VERSION_FILES:
+            shutil.copyfile(folder / name, Path(scratch) / name)
+            copied += (Path(scratch) / name).stat().st_size
+        log.info(
+            "staged %s (%.1f GB) to local disk in %.0fs",
+            folder,
+            copied / 1e9,
+            time.time() - started,
+        )
+        yield Path(scratch)
 
 
 def version_dir(data_root: Path, version: str) -> Path:
@@ -155,7 +196,11 @@ def build_daily(
 ) -> pd.DataFrame:
     """One row per user-day with readings, truth, bias and context. `users_limit` keeps a random
     subset of users (all cohorts) for smoke tests."""
-    folder = version_dir(data_root, version)
+    with staged(version_dir(data_root, version)) as folder:
+        return _build_daily(folder, users_limit, seed)
+
+
+def _build_daily(folder: Path, users_limit: int | None, seed: int) -> pd.DataFrame:
     users = pd.read_parquet(folder / "users.parquet")
     if users_limit and users_limit < len(users):
         users = users.sample(users_limit, random_state=seed).sort_values("user_id")

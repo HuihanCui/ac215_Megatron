@@ -497,3 +497,27 @@ def test_champion_is_reloaded_and_scored_on_new_validation_users(daily, tmp_path
     (bundle / "meta.json").write_text("{}")
     with pytest.raises(ValueError, match="checksum"):
         re_evaluate(bundle, prepared)
+
+
+def test_bucket_mounted_version_is_staged_to_local_disk(cohort, monkeypatch, caplog):
+    """A version under the mount prefix is copied to a temporary folder before it is read, the
+    table is identical, and nothing is left behind (prepare on Vertex, 2026-11-29)."""
+    root, version = cohort
+    direct = data.build_daily(root, version)
+    monkeypatch.setattr(data, "STAGE_PREFIX", str(root))
+    seen = {}
+    original = data._build_daily
+
+    def spy(folder, users_limit, seed):
+        seen["folder"] = Path(folder)
+        seen["files"] = sorted(p.name for p in Path(folder).iterdir())
+        return original(folder, users_limit, seed)
+
+    monkeypatch.setattr(data, "_build_daily", spy)
+    with caplog.at_level("INFO", logger="healthops-train"):
+        staged = data.build_daily(root, version)
+    assert not str(seen["folder"]).startswith(str(root))  # read from the local copy
+    assert seen["files"] == sorted(data.VERSION_FILES)
+    assert not seen["folder"].exists()  # temporary folder removed afterwards
+    assert "staged" in caplog.text and "to local disk" in caplog.text
+    pd.testing.assert_frame_equal(direct, staged)
