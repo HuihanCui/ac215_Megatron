@@ -110,6 +110,18 @@ incident of the first full run: [docs/evidence/pipeline-window-comparison.md](..
 Smoke runs the same day: `20261107T195526Z` (CPU, `us-east4`), `20261107T200632Z` and
 `20261107T223548Z` (GPU, Toronto).
 
+## Observed run on synthetic-v0.3 (2026-11-29)
+
+Run `20261129T221845Z` in `northamerica-northeast2`, image `681a9c0-cu132`, all 50,000 users,
+window 14: prepare 8 min on `n1-highmem-16` (the version is first copied to local disk, see
+model-training), train 41 min on `g2-standard-8` + L4, compare 2 min; the gate accepted the
+candidate against the re-evaluated champion (new MAE 12.30 min / 938 steps / 1.17 bpm versus
+12.69 / 957 / 1.19 on the same validation users). The gate step inside the pipeline crashed
+because the champion folder of 2026-11-07 has no `serving.json`; `--champion-bundle` must point
+at a bundle folder with `serving.json`, `meta.json` and `transformer.pt` (one was assembled at
+`gs://<bucket>/pipelines/champions/20261107T231608Z-w14/`), and the gate was rerun alone.
+Details: [docs/evidence/retrain-synthetic-v0.3-20261129.md](../../docs/evidence/retrain-synthetic-v0.3-20261129.md).
+
 ## Monitoring and logs
 
 - **Pipeline run**: Vertex AI → Pipelines → Runs (`https://console.cloud.google.com/vertex-ai/pipelines/runs?project=ac215-project-509705`).
