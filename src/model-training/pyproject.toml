@@ -24,6 +24,7 @@ dev = [
 healthops-train = "training.train:main"
 healthops-compare = "training.compare:main"
 healthops-promote = "training.promotion:main"
+healthops-holdout = "training.holdout:main"
 healthops-writer-data = "writer_dpo.data:main"
 healthops-writer-train = "writer_dpo.launch:main"
 
