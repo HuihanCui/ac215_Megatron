@@ -66,6 +66,8 @@ services:
     environment:
       <<: *demo-environment
       HEALTHOPS_DEMO_ROLLING_DATES: "true"
+      # Embeddings are separate from the router/Writer chat backend (including vLLM).
+      HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL: ${WEB_DEMO_EMBEDDING_BASE_URL:-http://host.docker.internal:11434}
       HEALTHOPS_RECONCILE_MODEL_DIR: /models/reconcile
       OMP_NUM_THREADS: "1"
       HEALTHOPS_ASSISTANT_MODEL_BASE_URL: ${WEB_DEMO_MODEL_BASE_URL:-http://host.docker.internal:11434}
@@ -266,6 +268,27 @@ services:
     command: ["sh", "-c", "python scripts/knowledge/fetch_sources.py && python scripts/knowledge/ingest.py"]
     depends_on:
       migrate:
+        condition: service_completed_successfully
+
+  # Explicit synthetic-only RAG ingestion; never use the ordinary rag-ingest for the Demo.
+  demo-rag-ingest:
+    build: ./src/api-service
+    profiles: ["demo-rag"]
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      <<: *demo-environment
+      HEALTHOPS_KNOWLEDGE_DIR: /knowledge
+      HEALTHOPS_KNOWLEDGE_RAW_DIR: /knowledge-raw/raw
+      HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL: ${WEB_DEMO_EMBEDDING_BASE_URL:-http://host.docker.internal:11434}
+      HEALTHOPS_KNOWLEDGE_REPO_URL: https://github.com/HuihanCui/ac215_Megatron/blob/milestone4
+    volumes:
+      - ./knowledge:/knowledge:ro
+      - ./src/api-service/.local/knowledge:/knowledge-raw
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["sh", "-c", "python scripts/knowledge/fetch_sources.py && python scripts/knowledge/ingest.py --synthetic-demo"]
+    depends_on:
+      demo-migrate:
         condition: service_completed_successfully
 
   # ---------------------------------------------------------------------------------------

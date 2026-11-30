@@ -211,6 +211,8 @@ def answer_source_warnings(evidence: list[dict[str, Any]]) -> list[str]:
 
 def quotable(text: str, limit: int) -> str:
     """The longest prefix within `limit` that ends at a sentence boundary, else a hard cut."""
+    if limit <= 0:
+        return ""
     if len(text) <= limit:
         return text
     cut = text[:limit]
@@ -218,7 +220,8 @@ def quotable(text: str, limit: int) -> str:
         index = cut.rfind(mark)
         if index >= limit // 3:
             return cut[: index + 1]
-    return cut.rstrip() + "..."
+    suffix = "." * min(3, limit)
+    return cut[: limit - len(suffix)].rstrip() + suffix
 
 
 def _reference_cards(evidence_id: str, result: dict[str, Any]) -> list[Card]:

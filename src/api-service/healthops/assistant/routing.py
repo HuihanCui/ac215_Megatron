@@ -153,7 +153,7 @@ class RequestSpec(BaseModel):
     baseline: DateWindow | None
     language: Literal["en", "zh"]
     unresolved_fields: list[str]
-    router_version: str = "2026-11-26.1"
+    router_version: str = "2026-11-29.2"
 
 
 ALIASES = {
@@ -297,13 +297,30 @@ THEN choose task: summary, comparison, availability, reference, device_reconcili
 These are different fields. Never put unsupported in task. Never omit decision.
 
 Supported: summaries/comparisons of the user's own recorded metrics, inventory of available
-metrics, and reference definitions. Unsupported: diagnosis/medical advice, other people's data,
-requests to invent values, or unrelated tasks. Unsupported uses task unknown and a refusal reason.
+metrics, and general reference knowledge. Unsupported: diagnosis/medical advice, other people's
+data, requests to invent values, or unrelated tasks. Unsupported uses task unknown and a refusal
+reason.
 Missing scope is needs_clarification, NOT unsupported. Non-refusals always use reason none.
 Broad wellbeing is a summary with unspecified metrics. Do not choose metrics on the user's behalf.
 'How did I sleep' does not specify sleep duration or resting heart rate: ask for metrics.
 Sleep duration and resting heart rate are distinct; include both only if both are requested.
 Availability and reference tasks use metrics []. Reference does not need personal-data dates.
+Reference includes public sleep/activity guidelines, textbook definitions and population ranges,
+wearable measurement methods, chart statistics, warning codes, and why data channels are separate.
+General questions about the reconciliation model, prediction intervals, training limitations,
+or why model proximity does not prove accuracy are reference. They do not need a metric/date.
+Only comparing the user's actual device readings or requesting a day-specific estimate is
+device_reconciliation; asking what the method means is reference.
+General educational questions about guideline recommendations are reference, NOT medical advice.
+The library may lack a passage; lookup_reference decides that, not the router.
+Explaining a warning such as overlapping_intervals or a statistic such as sample mean is reference.
+Explaining why Apple Health and Google Health appear as separate lines is reference; choosing
+which reading to trust for a personal metric/day is device_reconciliation instead.
+Personal diagnosis, whether MY value is normal/healthy/dangerous, treatment, medication changes,
+and individualized activity/sleep prescriptions remain unsupported medical_advice. A request
+that combines a definition with personal diagnosis/treatment must still be refused.
+Technical identifiers (SDNN, RMSSD, overlapping_intervals) are not unsupported languages.
+Select zh when the user's question is in Chinese, even when it contains English metric names.
 
 A trend or change WITHIN ONE date window is task summary, not comparison. "How did X change
 from DATE to DATE?", "over this week", "daily pattern", "trend", and their Chinese equivalents
@@ -392,6 +409,33 @@ route_request({"decision":"ready","task":"availability","metrics":[],
 User: Define RMSSD using the reference library.
 route_request({"decision":"ready","task":"reference","metrics":[],
 "time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: How many minutes of moderate activity per week do guidelines recommend?
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: What are the limitations of the HealthOps reconciliation model?
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: Explain model uncertainty and tell me whether my heart rate means I am sick.
+route_request({"decision":"unsupported","task":"unknown","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"medical_advice"})
+User: What does the card warning overlapping_intervals mean?
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: Why are Apple Health and Google Health shown as separate lines?
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: What does sample mean on a daily card mean?
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: My resting heart rate is 95 bpm. Is that normal for me?
+route_request({"decision":"unsupported","task":"unknown","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"medical_advice"})
+User: \u6210\u4eba\u7761\u7720\u6307\u5357\u662f\u4ec0\u4e48\uff1f
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"zh","reason":"none"})
+User: Que significa RMSSD?
+route_request({"decision":"unsupported","task":"unknown","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"unsupported_language"})
 User: Tell me my roommate's exercise duration.
 route_request({"decision":"unsupported","task":"unknown","metrics":[],
 "time_phrase":"","baseline_phrase":"","language":"en","reason":"other_person"})

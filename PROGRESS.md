@@ -619,3 +619,158 @@ private endpoint overrides resolved correctly; a four-sequence override retained
 Lint, format, public-content checks, local Markdown targets and whitespace checks passed.
 The existing Web demo remains ready. No GPU server, VM, new cloud resource, commit or push
 was started; a fresh authorized GPU run remains outstanding.
+
+## 2026-11-29: Authorized GPU follow-up blocked by global quota
+
+The $3, two-hour isolated validation was attempted for router plus Step 32 Writer and
+concurrency two/four. All three us-central1 allocation attempts failed with global GPU
+quota exhaustion (limit 1, usage 1), not a stockout. The active teammate GPU was not
+modified. No VM or disk was created and no inference benchmark ran. New session network
+resources were deleted and their absence verified; the cleanup watchdog exited.
+The global quota check must precede networking in the next preflight. See
+[the full outcome and remaining acceptance](docs/evidence/vllm-quota-20261129.md).
+
+The Makefile and Compose definitions were inspected to explain all 17 target names and
+the shared FastAPI implementation behind separate demo-api and api containers. No
+application behavior changed. Model correctness and concurrency tests were not run
+because GPU allocation failed; documentation/public-content checks cover only this report.
+
+## 2026-11-29: Global GPU quota increase submitted
+
+The owner authorized increasing global GPU quota from 1 to 2 at no request fee, then
+resuming the same $3 isolated validation after approval. Cloud Quotas accepted the
+request at 07:02:11 UTC: preferred 2, granted 1, reconciling true. No GPU was started.
+The existing teammate workload and personal-data environment were not modified.
+See [the request record](docs/evidence/vllm-quota-20261129.md). Actual approval and
+updated router/Writer/concurrency verification remain outstanding.
+
+At 07:02:17 UTC, Google denied the increase request without a detailed reason in the
+API response. Actual global limit/usage remains 1/1; us-central1 L4 is 1/0. The request
+is no longer pending. No duplicate request or GPU provisioning followed this denial.
+
+## 2026-11-29: Shared vLLM GPU and bounded concurrency passed
+
+Global GPU quota became available (1/0), so no new increase request was needed. An
+authorized temporary L4 in us-central1-c loaded the pinned BF16 base and Step 32 LoRA
+after central1-a/b stockouts. Both artifacts passed checksum verification. A real Web
+gateway smoke passed with two cards and generated Writer text; reconciliation also
+passed its preflight. Four independent synthetic-user warmups and 21 measured requests
+passed. Median latency at concurrency 1/2/4 was 17.01/18.07/18.83 seconds. The vLLM
+gauge observed 1/2/4 running requests, no sampled waits and zero preemptions. These
+are small repeated-prompt results with prefix caching, not production throughput.
+
+Added a bounded concurrent HTTP harness and tests: 11 unit checks passed, along with
+Ruff and public-content checks. Raw evidence and credentials remain ignored. The GPU
+is retained temporarily for the owner's manual browser review; cleanup remains open
+and is scheduled for 20:03:03 UTC, with a separate two-hour VM automatic STOP.
+See [configuration, results and limits](docs/evidence/vllm-concurrency-20261129.md).
+
+## 2026-11-29: Manual-review tunnel recovery
+
+The private SSH forwarding process exited during manual review while the L4 and vLLM
+remained healthy. The helper had reused an administrative SSH control master with a
+120-second idle persistence timeout. It now uses a dedicated connection with keepalives
+and a session-bounded reconnect supervisor. The existing cleanup deadline remains intact.
+Both reported synthetic questions reached the router after recovery: medical-advice
+refusal and a reconciliation date clarification respectively. This was an external
+connection failure, not evidence that the Writer failed on those questions.
+
+The reconciliation clarification continuation also returned a complete generated Step
+32 answer and one evidence card. A separate dedicated tunnel survived 150.09 seconds
+without application traffic, then returned HTTP 200; that test tunnel was closed.
+The owner-facing supervised connection and original cleanup watchdog remain active.
+
+## 2026-11-29: RAG manual audit found missing dependencies and routing gaps
+
+Twelve synthetic questions were checked on the running L4 session without changing the
+app. Six of ten intended reference questions reached lookup_reference; two were refused
+as out_of_scope, one valid English question as unsupported_language, and one failed router
+interpretation. Both personal medical-advice controls were correctly refused. A Chinese
+sleep-guideline question was incorrectly assigned English despite reaching reference.
+
+The active demo has no embedding URL and zero reference chunks, so no retrieval succeeded.
+The UI also conflates library-unavailable with no matching passage. These findings are
+separate from the numerical-history concurrency pass and are now open plan items. See
+[the audit and exact case categories](docs/evidence/rag-manual-audit-20261129.md).
+
+
+## 2026-11-29: Synthetic Demo RAG connected and targeted routes repaired
+
+Configured the independent native Ollama embedding endpoint while retaining vLLM chat serving.
+Nine reviewed source hashes passed; 12 total sources yielded 570 chunks in the isolated Demo DB.
+The new `make web-demo-rag` command guards its synthetic database target before connecting.
+Unavailable embeddings, retrieval misses, and safety-screened content now have distinct messages.
+The router recognizes guidelines/glossary/channel explanations while retaining medical refusals.
+Unicode planner context and one bounded English-query repair support the tested Chinese questions.
+Quotation truncation now counts its ellipsis inside the original character limit.
+
+All ten original reference cases returned complete verified answers; both original medical
+controls remained refused. Two paraphrases passed; three additional medical controls, a Spanish
+request, and an injection control were refused. Actual browser reference/source-link checks passed.
+The API/repository test selection passed 439 tests (2 skipped); Swift passed 75. No main/stash
+changes, commits, pushes, personal-data access, new cloud resources, or budget/deadline extension.
+See [the follow-up evidence and limitations](docs/evidence/rag-manual-audit-20261129.md).
+
+A final numerical-history request also completed with generated Step 32 Writer text, confirming
+that the RAG changes did not disconnect the existing history/narrative path.
+
+
+## 2026-11-29: Owner review rejects current RAG answer quality
+
+The owner completed manual GPU testing and requested early shutdown. Their warning-definition
+example returned unrelated ECG passages and a full glossary. The previous 10/10 reference
+checks prove execution and source quotation fidelity, not that the answers adequately address
+the question. Product-quality acceptance is now explicitly open in PLAN.md. Code inspection
+found an unrestricted dense candidate pool, a whole-glossary chunk, and direct multi-source
+quotation rendering. Proposed follow-up focuses on app-specific knowledge, direct known-warning
+resolution, scoped retrieval, concise answers, and relevance/usability regression criteria.
+No corpus deletion, model replacement, or quality-fix implementation is claimed in this review.
+
+Session 1129b cleanup was verified at 2026-11-29T20:00:24.657331+00:00: the temporary L4 VM,
+boot disk, firewall, subnet and VPC are absent. Original VMs were not modified. The local
+CPU Demo restoration returned success. No further GPU test is running or authorized by this
+cleanup step; no new cloud resources were created.
+
+## 2026-11-29: Focused definitions and scoped reference answers
+
+Implemented the owner's approved refinement inside the existing knowledge tool. Exact tool
+identifiers read authoritative Python definitions without embeddings/vector SQL. Other queries
+use source allowlists before top-k, focused project sections, safety screening and short
+contiguous excerpts. Reconciliation limitations now have their own project document. Reference
+answers show evidence handles, with metadata/excerpts behind collapsed Sources in the browser.
+No new Writer call or medical-advice capability was introduced.
+
+Real local CPU questions for overlapping_intervals, reconciliation limitations and separate
+channels completed with one relevant source each (277/350/280 characters); medication and
+mixed diagnostic controls were refused. Initial model routing and tangential channel retrieval
+failures were fixed and retested, not counted as successful quality checks. Five direct retrieval
+paraphrases also stayed within the expected project scopes. API integration passed 905 tests
+(6 skipped), reference/repository selection 180, browser 22, web gateway 55, JS 6, Swift 75.
+See [focused-reference evidence and limits](docs/evidence/rag-focused-local-20261129.md).
+
+No cloud resources, real-data changes, commits, pushes, main or stash operations. Owner review,
+broader relevance evaluation and final Milestone 5 acceptance remain open.
+
+
+## 2026-11-29: Project source access, Writer explanation and bubble sizing
+
+The owner confirmed the revised reference answers were useful, then found that the new model
+limitations link returned GitHub 404 because the document had not been published. Project cards
+now open the current local knowledge index or running tool definitions through authenticated
+`GET /v1/knowledge/project-source`. The endpoint only accepts allowlisted project paths; it
+never reads arbitrary files, fetches URLs or redistributes third-party documents. External
+reference links keep their existing behavior. This solves local preview without publishing.
+
+Writer's `not_eligible` was intentional: the numerical evidence Writer packet rejects reference
+cards. The backend now records `reference_extracts` and the UI explains direct quotation rather
+than exposing an unexplained eligibility label. No Writer paraphrasing or medical-boundary change.
+Short user bubbles now fit their content; long ones wrap within the existing maximum width.
+
+The live synthetic CPU browser run completed a model-limitations question, displayed the explicit
+Writer explanation and opened the indexed project document successfully. Browser checks passed
+23 cases, including short/long bubbles, mobile overflow and source expansion. API tests cover
+source authentication, exact project lookup, no URL/file fetching, and Writer bypass without an
+extra model call. No GPU, real-data access, git commit or push.
+
+Final API integration: 914 passed, 6 skipped. Web gateway: 55 passed; JS: 6 passed;
+Ruff/format/ESLint and public-content checks passed. Existing main and stash are retained.

@@ -9,19 +9,31 @@ time zone. Records are assigned to a day by their start time. A record's own sou
 is provenance only and never shifts the record into another day.
 
 ## Statistics per local day
-- sample_mean: the unweighted arithmetic mean of the sample values recorded on the local day,
+
+### sample_mean
+the unweighted arithmetic mean of the sample values recorded on the local day,
   rounded half-even to six decimals. It is not a time-weighted all-day average: a day with
   three samples taken during exercise has a higher mean than the person's typical heart rate.
   Shown in cards as "mean of recorded samples (not an all-day average)".
-- sample_min and sample_max: the smallest and largest sample value recorded on the local day.
-- interval_total_sum: the sum of interval_total values whose interval starts on the local day.
+
+### sample_min and sample_max
+the smallest and largest sample value recorded on the local day.
+
+### interval_total_sum
+the sum of interval_total values whose interval starts on the local day.
   Values are taken as reported; durations are never derived from timestamps. Shown as "sum of
   recorded intervals (not full-day coverage)".
-- daily_total: a vendor daily total whose interval equals the local day exactly. It is never
+
+### daily_total
+a vendor daily total whose interval equals the local day exactly. It is never
   added to interval_total_sum; when both exist they are shown separately.
-- daily_summary: a vendor daily summary value (for example Fitbit's daily resting heart rate)
+
+### daily_summary
+a vendor daily summary value (for example Fitbit's daily resting heart rate)
   whose interval equals the local day exactly. Shown as "vendor daily summary".
-- null (no data): no supported data for that statistic on that day. Missing data is never zero
+
+### null
+no supported data for that statistic on that day. Missing data is never zero
   and never means inactivity.
 
 ## Period comparison

@@ -230,6 +230,15 @@ def create_app(
         session.execute(select(User.id).limit(1))
         return {"status": "ready"}
 
+    @app.get("/v1/knowledge/project-source")
+    def reference_source(user: UserDep, session: SessionDep, url: str = Query(max_length=500)):
+        from healthops.knowledge.project_sources import project_source
+
+        source = project_source(session, url)
+        if source is None:
+            raise HTTPException(404, "Project source is not available in this installation.")
+        return source
+
     @app.get("/v1/me", response_model=UserOut)
     def me(user: UserDep):
         return UserOut.model_validate(user).model_copy(update={"data_mode": settings.data_mode})

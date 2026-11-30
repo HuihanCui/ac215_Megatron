@@ -275,8 +275,27 @@ function renderCard(card) {
     node.append(el('p', card.difference != null ? `Difference: ${card.difference} ${card.unit || ''}${card.direction ? ` (${card.direction})` : ''}` : 'Difference unavailable: one period has no value.'));
   } else if (card.kind === 'availability') node.append(table(['Source', 'Metric', 'Days with records'], (card.series || []).map(s => [providerLabel(s.provider), s.metric?.replaceAll('_', ' '), s.local_days_with_records])));
   else if (card.kind === 'reference') {
+    node.append(el('p', card.evidence_id ? `[${card.evidence_id}] Source excerpt` : 'Source excerpt', 'muted'));
     node.append(el('p', card.text), el('p', [card.publisher, card.section, card.license].filter(Boolean).join(' · '), 'muted'));
-    try { const url = new URL(card.source_url); if (['http:', 'https:'].includes(url.protocol)) {
+    const projectSource = /^https:\/\/github\.com\/HuihanCui\/ac215_Megatron\/blob\/[^/]+\/(knowledge\/own\/|src\/api-service\/healthops\/tools\/)/.test(card.source_url || '');
+    if (projectSource) {
+      const button = el('button', 'View project source');
+      const source = el('div'); source.hidden = true;
+      button.addEventListener('click', async () => {
+        if (source.dataset.loaded) { source.hidden = !source.hidden; return; }
+        button.disabled = true;
+        try {
+          const document = await api(`/v1/knowledge/project-source?url=${encodeURIComponent(card.source_url)}`);
+          source.replaceChildren();
+          source.append(el('h3', document.title), el('p', document.origin, 'muted'), el('p', document.path, 'muted'));
+          for (const section of document.sections) source.append(el('h3', section.heading), el('p', section.text));
+          source.hidden = false; source.dataset.loaded = 'true';
+        } catch (error) {
+          source.replaceChildren(el('p', error.message, 'error')); source.hidden = false;
+        } finally { button.disabled = false; }
+      });
+      node.append(button, source);
+    } else try { const url = new URL(card.source_url); if (['http:', 'https:'].includes(url.protocol)) {
       const link = el('a', 'Open source'); link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer'; node.append(link);
     } } catch { /* An invalid source URL is shown as non-link text only. */ }
     node.append(el('p', 'Reference material, not an assessment of your values.', 'muted'));
@@ -352,7 +371,9 @@ function renderAnswer(response, target) {
   target.append(el('p', explanationLabel(response), 'answer-meta'));
   if (response.completion_status === 'incomplete') target.append(el('p', 'Some requested information was not covered.', 'warning'));
   if (response.cards?.length) {
-    const details = el('details'); details.append(el('summary', `Evidence and sources (${response.cards.length})`));
+    const referencesOnly = response.cards.every(card => card.kind === 'reference');
+    const details = el('details', null, 'answer-sources');
+    details.append(el('summary', `${referencesOnly ? 'Sources' : 'Evidence and sources'} (${response.cards.length})`));
     response.cards.forEach(card => details.append(renderCard(card))); target.append(details);
   }
   const details = el('details'); details.append(el('summary', 'Answer details'), el('p', `Data status: ${(response.status || 'unknown').replaceAll('_', ' ')}`));
@@ -361,7 +382,14 @@ function renderAnswer(response, target) {
     const label = response.narrative_status === 'generated' ? 'Answer writer' : 'Configured writer';
     details.append(el('p', `${label}: ${response.narrative_model.name}`, 'muted'));
   }
-  if (response.narrative_status) details.append(el('p', `Writer status: ${response.narrative_status.replaceAll('_', ' ')}`, 'muted'));
+  if (response.narrative_status) {
+    const referenceOnly = response.cards?.length && response.cards.every(card => card.kind === 'reference');
+    const status = response.narrative_status === 'not_eligible'
+      ? (referenceOnly ? 'Not used — this answer quotes source material directly.' : 'Not used for this answer type.')
+      : response.narrative_status.replaceAll('_', ' ');
+    const label = response.narrative_status === 'not_eligible' ? 'Writer' : 'Writer status';
+    details.append(el('p', `${label}: ${status}`, 'muted'));
+  }
   if (response.disclaimer) details.append(el('p', response.disclaimer, 'muted'));
   target.append(details);
 }

@@ -248,3 +248,82 @@ unsupported metrics, requests to invent records and medical judgements retain th
 The real local November 25 replay completed with a reconciliation card and a generated Step 32
 answer. Scripted browser tests separately verify the collapsed controls and point highlighting;
 these UI tests do not measure model quality.
+
+
+## Synthetic Demo reference library
+
+Chat and embedding services have separate settings. With the vLLM router and Step 32 Writer,
+set `WEB_DEMO_EMBEDDING_BASE_URL` to an Ollama endpoint serving `nomic-embed-text` (768 dimensions).
+The default is `http://host.docker.internal:11434`; it is not the vLLM chat port.
+The currently tested Mac setup uses an existing native Ollama embedding model. This optional
+RAG setup is separate from the CPU-only `make web-demo` model installer; a fresh installation
+must also provide the embedding service/model before running this ingestion command.
+
+From the repository root, with Docker running and that embedding model available:
+
+```bash
+make web-demo-rag
+```
+
+This downloads only the reviewed sources listed in `knowledge/sources.yaml`, verifies their
+SHA-256 hashes, and ingests them plus the project-owned notes into **demo-db / healthops_web_demo**.
+The ingestion command rejects non-synthetic mode or a different database target before connecting.
+Downloaded third-party texts remain ignored under `src/api-service/.local/knowledge/`.
+Reruns atomically replace each source's chunks. Do not use `make rag` for this isolated Demo:
+that older target belongs to the separate development API/database.
+When changing the embedding endpoint, recreate the Demo API with the same endpoint setting.
+
+Try these questions in a new conversation:
+
+- `What is the difference between SDNN and RMSSD?`
+- `How much sleep do public guidelines recommend for adults?`
+- `What does the card warning overlapping_intervals mean?`
+- `Why are Apple Health and Google Health shown as separate lines?`
+
+Successful retrieval produces **reference** evidence cards with source links and quotations.
+The reference path intentionally uses server-verified quotations, not the narrative Writer.
+General guidelines are supported; personal diagnosis, treatment and medication advice remain
+refused. Chinese questions are routed as Chinese; retrieval uses English search terms for the
+current English corpus. An untranslated query gets at most one argument-repair turn before
+retrieval. Quotations remain in the source language. Missing embeddings produce a library-unavailable message, distinct from a successful
+search with no matching passage. Source screening and quotation limits remain enforced.
+
+
+### Focused reference answers
+
+The existing `lookup_reference` tool resolves known warning identifiers directly from the
+same Python definitions used by data tools. This path needs no embedding service or vector
+index, but the ordinary assistant router and planner still run. Unknown warning identifiers
+produce a controlled no-definition response rather than a textbook substitute.
+
+Other questions retrieve only from a topic-specific source allowlist, applied in SQL before
+nearest-neighbor selection. Product channel questions use project guidance; reconciliation
+questions use the experimental model documentation. Vendor definitions and selected public
+sleep/activity/heart references have separate scopes. Project guidance is split into short
+sections. The tool screens full chunks, chooses short contiguous excerpts, and returns at most
+two sources within a total 600-character excerpt budget and each source's existing quote cap.
+
+The answer shows excerpts and evidence identifiers. **Sources** is collapsed by default and
+contains titles, publisher, links, excerpts and qualifications. Reference text remains
+extractive; it is not generated or paraphrased by Step 32 Writer. Personal medical requests
+remain refused, including a reference question combined with a request for diagnosis.
+
+Local observations and remaining limits: [focused reference verification](../../docs/evidence/rag-focused-local-20261129.md).
+
+
+### Project source viewing and Writer details
+
+Project references use **View project source** to show the current installation's indexed
+project document, or the definitions used by its running API. This authenticated operation
+accepts only known project paths and never fetches a supplied URL or arbitrary local file.
+It does not require the new document to have been pushed to GitHub. Third-party references
+retain their external source links. An unavailable project document produces an explicit error.
+The displayed index is the current installation, not an immutable historical document archive.
+
+Reference answers deliberately quote evidence directly. Their API `not_eligible` Writer state
+now includes `reference_extracts`; the browser explains that Writer was not used because the
+answer quotes source material. This does not imply a disconnected or failed Step 32 model.
+Generated/fallback Writer states for numerical answers keep their existing labels.
+
+User message bubbles fit their content, remain right-aligned, and wrap at the previous desktop
+maximum width (92% of the turn); mobile bubbles can use the available width.

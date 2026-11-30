@@ -498,3 +498,30 @@ def test_final_editor_tool_calls_are_not_executed():
     assert response.narrative_reason == "unexpected_tool_call"
     assert [r.name for r in response.tool_calls] == ["daily_summary", "state_findings"]
     assert len(model.requests) == 4
+
+
+def test_reference_excerpts_skip_writer_with_an_explicit_reason():
+    from test_assistant_fixtures import REFERENCE_RESULT
+
+    model = ScriptedChatModel(
+        [
+            ModelTurn(tool_calls=[call("lookup_reference", query="SDNN versus RMSSD")]),
+            ModelTurn(tool_calls=[call("state_findings", findings=["reference e1.r1"])]),
+        ]
+    )
+    assistant = Assistant(
+        model,
+        FakeToolbox({"lookup_reference": REFERENCE_RESULT}),
+        AssistantSettings(narrative_enabled=True),
+    )
+    response = asyncio.run(
+        assistant.ask(
+            AskRequest(question="What is the difference between SDNN and RMSSD?", timezone=NY),
+            USER,
+        )
+    )
+    assert response.status == "answered"
+    assert response.narrative_status == "not_eligible"
+    assert response.narrative_reason == "reference_extracts"
+    assert len(model.requests) == 2  # No unverified Writer paraphrase of the source.
+    assert "[e1.r1]" in response.answer

@@ -214,7 +214,72 @@ Both vLLM names are now defaults in the Web target, and the non-demo API has an 
 Compose overlay. Local protocol tests simulate router, Writer and editor HTTP calls and
 check returned server timing. Make-export tests verify endpoint propagation; preflight
 tests reject absent/misregistered adapters. These checks do not load GPU model weights.
-The earlier L4 evidence applies to its recorded configuration only. A fresh GPU test of
-this increment and concurrent requests remains outstanding; no VM was started.
+The earlier L4 evidence applies to its recorded configuration only. These local checks
+did not start a VM. A subsequent separately authorized GPU run passed the shared path
+and concurrency 1/2/4; see [the measured results and limits](../../../docs/evidence/vllm-concurrency-20261129.md).
 
 - [vLLM CPU and Apple Silicon options](https://docs.vllm.ai/en/latest/getting_started/installation/cpu/index.html)
+
+## Bounded multi-user validation
+
+`scripts/benchmark_model_concurrency.py` validates concurrency one, two and four against
+an already running loopback synthetic API. Provision four distinct synthetic users in
+that isolated database and keep each credential file under `.local/`. The script checks
+`/v1/me` for synthetic mode and distinct identity before sending any inference request.
+It performs one warmup per user, then releases each measured batch through a thread
+barrier. Errors remain in the report and cause a nonzero exit after measurement.
+
+```sh
+python3 scripts/benchmark_model_concurrency.py \
+  --api-url http://127.0.0.1:8001 \
+  --credentials .local/benchmark/user-0.json .local/benchmark/user-1.json \
+    .local/benchmark/user-2.json .local/benchmark/user-3.json \
+  --question 'Show my steps over the past 7 days.' \
+  --expected-model Qwen/Qwen3-8B \
+  --expected-writer healthops-writer-focused16-step32-bf16 \
+  --concurrency 1 2 4 --repeats 3 \
+  --output .local/benchmark/concurrency.json
+```
+
+Set `HEALTHOPS_ASSISTANT_MAX_CONCURRENCY=4` only on the isolated test API and choose
+`VLLM_MAX_NUM_SEQS=4` on the authorized GPU server if memory permits. These are separate
+admission limits. A four-client test against an API capped at two measures that queue,
+not unrestricted four-request model capacity. Preserve the normal application defaults.
+
+Reports include accepted/failed counts, client latency, per-batch wall time, completed
+answers per second and the API/model-server timing payload. Exact base/Writer names,
+complete status, generated narrative and evidence cards are required for acceptance.
+Server timing is retained when returned; it is not fabricated when absent. A client
+barrier proves concurrent requests, not simultaneous GPU kernels. Repeated prompts may
+benefit from prefix caching. This small test does not establish production capacity,
+tail-latency guarantees or semantic correctness for all questions.
+
+Run the load-generator checks without cloud access:
+
+```sh
+uv run --directory src/api-service pytest -q \
+  ../../scripts/tests/test_model_concurrency.py \
+  ../../scripts/tests/test_model_serving_benchmark.py
+```
+
+## Keep a manual-test tunnel alive
+
+A local browser demo may stay healthy while its external model tunnel is gone. Check
+both the gateway readiness endpoint and the model's loopback `/health` endpoint before
+classifying a failed question as a routing or Writer failure.
+
+For an existing, authorized GPU VM, run a dedicated foreground connection in a terminal
+that remains open (set `VM`, `PROJECT` and `ZONE` to the intended test instance):
+
+```sh
+gcloud compute ssh "$VM" --project "$PROJECT" --zone "$ZONE" --tunnel-through-iap -- \
+  -N -T -S none -o ControlMaster=no -o ExitOnForwardFailure=yes \
+  -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+  -L 127.0.0.1:8003:127.0.0.1:8003
+```
+
+Do not attach this forwarding-only connection to a short-lived administrative SSH
+control master with an idle `ControlPersist` timeout. Dedicated forwarding, SSH keepalives
+and a session-bounded reconnect supervisor serve different purposes: keepalives detect a
+broken connection, while a supervisor can restart it. Any supervisor must stop at the
+approved cleanup deadline and must never create or restart the VM itself.

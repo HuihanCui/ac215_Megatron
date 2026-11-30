@@ -518,7 +518,13 @@ class Assistant:
                         "hint": "Fix the arguments and call once more.",
                     }
                 elif outcome.record.status == "error":
-                    state.finish("tool_error", "A tool failed while reading the history.")
+                    state.finish(
+                        "tool_error",
+                        "The reference library is temporarily unavailable. "
+                        "Please try again shortly."
+                        if call.name == "lookup_reference"
+                        else "A tool failed while reading the history.",
+                    )
                     return {"route": "end"}
                 elif outcome.record.status == "rejected":
                     payload = {"error": outcome.record.error}
@@ -540,6 +546,20 @@ class Assistant:
                         and (state.request_spec is None or state.request_spec.intent == "reference")
                     ):
                         state.explanation_status = "not_applicable"
+                        if "knowledge_base_unavailable" in outcome.result.get("warnings", []):
+                            state.finish(
+                                "tool_error",
+                                "The reference library is temporarily unavailable. "
+                                "Please try again shortly.",
+                            )
+                            return {"route": "end"}
+                        if "unknown_project_definition" in outcome.result.get("warnings", []):
+                            state.finish(
+                                "insufficient_data",
+                                "That warning code is not defined in "
+                                "the project glossary. Check the code shown on the card.",
+                            )
+                            return {"route": "end"}
                         state.finish(
                             "insufficient_data",
                             "Reference content was withheld by the safety screen; "
@@ -673,7 +693,11 @@ class Assistant:
                 facts = narrative.packet(cards, str(state.semantics.today))
             except ValueError:
                 state.narrative_status = "not_eligible"
-                state.narrative_reason = "unsupported_card_kind"
+                state.narrative_reason = (
+                    "reference_extracts"
+                    if cards and all(c.kind == "reference" for c in cards)
+                    else "unsupported_card_kind"
+                )
                 return {"route": "end"}
             payload = narrative.messages(context or request.question, facts, language)
             if request_size(payload) > self.settings.model_context_budget_chars:

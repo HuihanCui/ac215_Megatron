@@ -3,6 +3,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 from healthops.assistant.cards import build_cards, quotable
 from healthops.assistant.claims import Claim, FindingsParams, render_explanation, verify_claim
 from healthops.knowledge.ingest import SHORT_QUOTE_CHARS, SourceSpec, own_document_specs
@@ -130,8 +132,9 @@ def test_reference_cards_and_claims_quote_only_the_allowed_span():
     assert len(cards) == 1 and cards[0].kind == "reference" and cards[0].evidence_id == "e1.r1"
     assert len(cards[0].text) <= 300 and cards[0].text.endswith(".")
     ok = verify_claim(Claim(type="reference", evidence_id="e1.r1"), cards)
-    assert ok.valid and ok.sentence.startswith('How Much Sleep Is Enough? (NHLBI, Adults) says: "')
-    assert "not an assessment of your own values" in ok.sentence
+    assert ok.valid and ok.sentence == f"{cards[0].text} [e1.r1]"
+    assert "Source:" not in ok.sentence and "https://" not in ok.sentence
+    assert cards[0].source_url == "https://example.test/sleep"
     # Wrong claim types against a reference card, and reference claims against data cards, fail.
     assert not verify_claim(
         Claim(type="value_on_date", evidence_id="e1.r1", date="2026-10-01"), cards
@@ -149,3 +152,11 @@ def test_reference_claim_needs_a_reference_card():
     cards = build_cards([{"tool": "daily_summary", "arguments": {}, "result": SUMMARY}])
     bad = verify_claim(Claim(type="reference", evidence_id="e1.healthkit"), cards)
     assert not bad.valid and "reference card" in bad.reason
+
+
+@pytest.mark.parametrize("limit", [0, 1, 2, 3, 40, 300, 1800])
+def test_hard_cut_includes_ellipsis_in_quotation_limit(limit):
+    text = "Unbroken reference fragment " * 100
+    excerpt = quotable(text, limit)
+    assert len(excerpt) <= limit
+    assert quotable(excerpt, limit) == excerpt

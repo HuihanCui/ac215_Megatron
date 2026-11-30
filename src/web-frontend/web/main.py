@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 ALLOWED = {
     ("GET", "v1/me"),
+    ("GET", "v1/knowledge/project-source"),
     ("GET", "v1/tools/availability"),
     ("GET", "v1/tools/daily-summary"),
     ("GET", "v1/tools/reconcile"),

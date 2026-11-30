@@ -538,3 +538,21 @@ def test_fifteen_day_clarification_has_matching_executor_dates():
     assert "Past 15 days: 2026-10-22 to 2026-11-05" in describe(semantics)
     assert "past_15_days" in semantics.definitions
     assert "resolved ISO dates are authoritative" in SYSTEM_PROMPT
+
+
+def test_confirmed_dialogue_preserves_unicode_for_tool_planning():
+    question = "\u6210\u4eba\u7761\u7720\u6307\u5357"
+    routed, model, _ = app(
+        [
+            decision(intent="reference", language="zh"),
+            ModelTurn(
+                tool_calls=[call("decline_request", category="out_of_scope", detail="test exit")]
+            ),
+        ]
+    )
+    asyncio.run(routed.ask(request(question), USER))
+    # The planner receives the original question, not escaped Unicode code points.
+    messages = model.requests[1][0]
+    user_content = next(m["content"] for m in messages if m["role"] == "user")
+    assert question in user_content
+    assert "\\u6210" not in user_content

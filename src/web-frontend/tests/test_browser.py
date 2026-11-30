@@ -551,3 +551,114 @@ def test_cpu_question_survives_old_browser_timeout(page):
     expect(page.locator("[data-waiting]")).to_have_count(0)
     expect(page.get_by_text("The delayed CPU response arrived.", exact=True)).to_be_visible()
     expect(page.locator(".answer .error")).to_have_count(0)
+
+
+def test_reference_answer_is_brief_and_sources_start_collapsed(page):
+    from playwright.sync_api import expect
+
+    connect(page)
+    page.route(
+        "**/api/v1/assistant/ask",
+        lambda route: route.fulfill(
+            json={
+                "status": "answered",
+                "completion_status": "complete",
+                "explanation_status": "verified",
+                "answer": (
+                    "Intervals from the same channel overlap; no reliable total exists. [e1.r1]"
+                ),
+                "cards": [
+                    {
+                        "kind": "reference",
+                        "evidence_id": "e1.r1",
+                        "title": "Overlapping intervals",
+                        "text": (
+                            "Intervals from the same channel overlap; no reliable total exists."
+                        ),
+                        "source_url": "https://example.test/glossary",
+                        "publisher": "HealthOps project",
+                    }
+                ],
+            }
+        ),
+    )
+    page.get_by_role("link", name="Ask your assistant", exact=True).first.click()
+    page.get_by_label("Ask a question or add a detail").fill(
+        "What does overlapping_intervals mean?"
+    )
+    page.get_by_role("button", name="Send question", exact=True).click()
+    expect(page.locator(".answer-text")).to_contain_text("[e1.r1]")
+    expect(page.locator(".answer-sources")).not_to_have_attribute("open", "")
+    expect(page.get_by_role("link", name="Open source")).not_to_be_visible()
+    page.get_by_text("Sources (1)", exact=True).click()
+    expect(page.get_by_role("link", name="Open source")).to_have_attribute(
+        "href", "https://example.test/glossary"
+    )
+    expect(page.get_by_text("[e1.r1] Source excerpt", exact=True)).to_be_visible()
+    assert "https://" not in page.locator(".answer-text").inner_text()
+    screenshot(page, "focused-reference")
+
+
+def test_project_source_writer_explanation_and_content_sized_bubbles(page):
+    from playwright.sync_api import expect
+
+    connect(page)
+    page.route(
+        "**/api/v1/assistant/ask",
+        lambda route: route.fulfill(
+            json={
+                "status": "answered",
+                "answer": "An estimate is not ground truth. [e1.r1]",
+                "narrative_status": "not_eligible",
+                "narrative_reason": "reference_extracts",
+                "cards": [
+                    {
+                        "kind": "reference",
+                        "evidence_id": "e1.r1",
+                        "title": "Model limits",
+                        "text": "An estimate is not ground truth.",
+                        "source_url": "https://github.com/HuihanCui/ac215_Megatron/blob/milestone4/knowledge/own/reconciliation.md",
+                    }
+                ],
+            }
+        ),
+    )
+    page.route(
+        "**/api/v1/knowledge/project-source?*",
+        lambda route: route.fulfill(
+            json={
+                "title": "Model limits",
+                "origin": "Project document in this installation's knowledge index",
+                "path": "knowledge/own/reconciliation.md",
+                "sections": [
+                    {"heading": "Limits", "text": "Synthetic models are not ground truth."}
+                ],
+            }
+        ),
+    )
+    page.get_by_role("link", name="Ask your assistant", exact=True).first.click()
+    field = page.get_by_label("Ask a question or add a detail")
+    field.fill("Thank you")
+    page.get_by_role("button", name="Send question", exact=True).click()
+    expect(page.locator(".answer-text")).to_contain_text("ground truth")
+    short = page.locator(".user-question").first.bounding_box()
+    parent = page.locator(".turn").first.bounding_box()
+    assert short["width"] < parent["width"] * 0.5
+    page.get_by_text("Answer details", exact=True).click()
+    expect(
+        page.get_by_text("Writer: Not used — this answer quotes source material directly.")
+    ).to_be_visible()
+    expect(page.get_by_text("not eligible", exact=False)).to_have_count(0)
+    page.get_by_text("Sources (1)", exact=True).click()
+    expect(page.get_by_role("link", name="Open source")).to_have_count(0)
+    page.get_by_role("button", name="View project source").click()
+    expect(page.get_by_text("Synthetic models are not ground truth.", exact=True)).to_be_visible()
+    field.fill("Long question " * 150)
+    page.get_by_role("button", name="Send question", exact=True).click()
+    expect(page.locator(".user-question")).to_have_count(2)
+    long = page.locator(".user-question").last.bounding_box()
+    assert long["width"] <= parent["width"] * 0.93
+    assert long["height"] > short["height"]
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    screenshot(page, "project-source-and-bubbles")

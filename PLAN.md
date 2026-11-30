@@ -39,13 +39,23 @@ project choices and identifies work that can continue without cloud capacity.
 - [x] Add an opt-in non-demo API configuration for iOS and preserve shared timing fields.
 - [x] Prevent the Ollama embedder from inheriting a vLLM chat URL; retain explicit embeddings.
 - [x] Verify local contracts, Make exports, Compose resolution and full backend regression.
-- [ ] On a separately authorized GPU session, verify the updated end-to-end synthetic flow
+- [x] On a separately authorized GPU session, verify the updated end-to-end synthetic flow
   and bounded concurrency (baseline one, then two/four as memory permits).
+  Evidence: [21/21 measured requests passed](docs/evidence/vllm-concurrency-20261129.md).
+- [x] Finish the owner's manual GPU Demo review and verify cleanup of session 1129b.
+  Cleanup completed after the owner requested early shutdown; RAG answer-quality issues
+  from that review remain open in the dedicated follow-up below.
 
 The next test is for functional correctness, memory and concurrent capacity. The owner
 has removed a matched-quantization speed comparison from the immediate scope. BF16 base
 plus the verified Step 32 LoRA remain the selected test artifacts. No new cloud session
-was started for this configuration increment.
+was started for this configuration increment. A subsequent owner-approved $3 session
+was attempted on 2026-11-29 but blocked by project-wide GPU quota (limit 1, usage 1).
+All new resources were cleaned up; the follow-up remains unchecked. See
+[the quota and cleanup evidence](docs/evidence/vllm-quota-20261129.md).
+The owner subsequently authorized requesting global quota 2 and resuming within the
+same $3 budget after approval. Google denied this request on 2026-11-29; global
+quota remains 1. Actual global and regional capacity must be checked before provisioning.
 
 ## 2. Audit final acceptance and establish reproducible tests
 
@@ -68,6 +78,40 @@ was started for this configuration increment.
   transaction/isolation and browser tests passed; `make web-demo` completed a real Step 32
   answer for November 20-26 after upgrading the existing account, now using the v3 eight-metric
   generator. The date axis refreshes through the authenticated API even with read-only manifests.
+
+### RAG demonstration follow-up (2026-11-29)
+
+The [manual audit](docs/evidence/rag-manual-audit-20261129.md) found missing embedding
+configuration, an empty demo reference index and four failed reference routes. This
+is separate from the successful numerical-history/Writer concurrency validation. The follow-up
+implementation and targeted live checks are recorded in the same evidence report; multilingual
+generalization and retrieval relevance beyond those cases remain unmeasured.
+
+- [x] Connect a separate embedding endpoint and ingest reviewed sources into the synthetic demo.
+- [x] Distinguish unavailable knowledge dependencies from a valid retrieval with no matches.
+- [x] Correct the observed reference-route/language failures while preserving medical boundaries.
+- [x] Verify real retrieved reference cards, citations and quotation limits in the browser.
+
+### RAG answer quality: owner review failed (2026-11-29)
+
+The owner observed an overlapping_intervals answer containing unrelated ECG textbook passages
+and the entire warning glossary. Previous checks established routing, retrieval execution and
+quotation fidelity, not sufficient relevance or usability. RAG product acceptance remains open.
+
+- [x] Define a focused scope around HealthOps data interpretation, provider definitions and
+  experimental-model limitations; keep general health education secondary.
+- [x] Resolve known warning identifiers directly from the authoritative glossary, outside
+  broad medical-vector search; retain provenance and unknown-code handling.
+- [x] Split project guidance into focused sections and constrain retrieval by topic/source;
+  evaluate relevance and rejection of tangential passages on paraphrases, not only exact queries.
+- [x] Produce a short direct answer with relevant evidence; collapse source excerpts and avoid
+  repeating the same source/disclaimer for every passage. Preserve quotation and medical boundaries.
+- [x] Require answer relevance, useful brevity, and absence of unrelated ECG content in the
+  screenshot regression, alongside citation fidelity and medical-refusal controls.
+
+Implementation and targeted local acceptance are recorded in
+[the focused-reference evidence](docs/evidence/rag-focused-local-20261129.md).
+Owner review of the revised experience and broad multilingual relevance remain pending.
 
 ## 3. Kubernetes deployment
 
@@ -196,3 +240,11 @@ until performed; do not fabricate completion.
 
 The last two items remain a prerequisite for claiming the fresh-clone entry is complete.
 No cloud VM, vLLM migration or Kubernetes stage is included in this follow-up.
+
+
+### Reference presentation follow-up (2026-11-29)
+
+- [x] Replace unpublished project GitHub navigation with an authenticated local source viewer.
+- [x] Explain intentional Writer bypass for source excerpts without weakening quotation checks.
+- [x] Size short user bubbles to their content and wrap long text on desktop and mobile.
+- [x] Verify real synthetic CPU reference QA, local document viewing and browser layout.

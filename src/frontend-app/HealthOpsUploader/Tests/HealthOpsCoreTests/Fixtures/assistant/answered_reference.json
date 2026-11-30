@@ -1,5 +1,5 @@
 {
-  "answer": "Data channels and why HRV values are not comparable across them (HealthOps project, HRV definitions differ by channel) says: \"Apple Health reports heart rate variability as SDNN: the standard deviation of the intervals between heartbeats. Fitbit reports RMSSD: the root mean square of successive differences between heartbeat intervals.\" Source: https://example.test/knowledge/own/channels-and-hrv.md. This is general reference material, not an assessment of your own values.",
+  "answer": "Apple Health reports heart rate variability as SDNN: the standard deviation of the intervals between heartbeats. Fitbit reports RMSSD: the root mean square of successive differences between heartbeat intervals. [e1.r1]",
   "cards": [
     {
       "baseline": null,
@@ -41,7 +41,7 @@
       },
       "raw": null,
       "reason": null,
-      "sentence": "Data channels and why HRV values are not comparable across them (HealthOps project, HRV definitions differ by channel) says: \"Apple Health reports heart rate variability as SDNN: the standard deviation of the intervals between heartbeats. Fitbit reports RMSSD: the root mean square of successive differences between heartbeat intervals.\" Source: https://example.test/knowledge/own/channels-and-hrv.md. This is general reference material, not an assessment of your own values.",
+      "sentence": "Apple Health reports heart rate variability as SDNN: the standard deviation of the intervals between heartbeats. Fitbit reports RMSSD: the root mean square of successive differences between heartbeat intervals. [e1.r1]",
       "valid": true
     }
   ],
@@ -55,7 +55,8 @@
   "evidence": [
     {
       "arguments": {
-        "query": "SDNN versus RMSSD"
+        "query": "SDNN versus RMSSD",
+        "scope": "auto"
       },
       "result": {
         "definitions": {},
@@ -153,7 +154,8 @@
   "tool_calls": [
     {
       "arguments": {
-        "query": "SDNN versus RMSSD"
+        "query": "SDNN versus RMSSD",
+        "scope": "auto"
       },
       "duration_ms": 0,
       "error": null,

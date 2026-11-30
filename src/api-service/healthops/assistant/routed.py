@@ -153,7 +153,10 @@ class RoutedAssistant:
         async def execute(state):
             nonlocal response
             effective = request.model_copy(update={"today": None})
-            context = json.dumps({"user_dialogue": messages, "confirmed_request": state["spec"]})
+            context = json.dumps(
+                {"user_dialogue": messages, "confirmed_request": state["spec"]},
+                ensure_ascii=False,
+            )
             response = await core.ask(
                 effective,
                 user_id,

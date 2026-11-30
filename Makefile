@@ -133,3 +133,9 @@ web-demo-vllm: export WEB_DEMO_WRITER_BASE_URL ?= $(WEB_DEMO_MODEL_BASE_URL)
 web-demo-vllm: export WEB_DEMO_WRITER_BACKEND = vllm
 web-demo-vllm: export WEB_DEMO_WRITER_MODEL_NAME ?= healthops-writer-focused16-step32-bf16
 web-demo-vllm: web-demo-external
+
+.PHONY: web-demo-rag
+# Requires nomic-embed-text at WEB_DEMO_EMBEDDING_BASE_URL; never targets the personal DB.
+web-demo-rag:
+	mkdir -p src/api-service/.local/knowledge
+	docker compose --profile web-demo --profile demo-rag run --rm --build demo-rag-ingest
