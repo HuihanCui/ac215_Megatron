@@ -184,7 +184,9 @@ ALIASES = {
 def normalized_time_phrase(phrase: str) -> str:
     """Normalize surface wording only; never infer a missing date range."""
     phrase = phrase.strip().rstrip(".!?。！？").strip()
-    return re.sub(r"^the\s+", "", phrase, flags=re.IGNORECASE)
+    return re.sub(
+        r"^(?:(?:over|during|in|for)\s+(?:the\s+)?|the\s+)", "", phrase, flags=re.IGNORECASE
+    )
 
 
 def quoted_window(phrase: str) -> WindowProposal | None:
@@ -446,17 +448,27 @@ route_request({"decision":"unsupported","task":"unknown","metrics":[],
 
 
 def structured_summary(messages, semantics):
-    """Recognize the exact metric-list form. Free text uses normal intake."""
+    """Recognize fully specified metric lists and the supported starter questions."""
     if len(messages) != 1:
         return None
     text = messages[0]["content"].strip()
     match = re.fullmatch(r"([a-z_]+(?:, *[a-z_]+)*); *(past (?:7|15|30) days)", text)
-    if not match:
-        return None
-    names = [name.strip() for name in match[1].split(",")]
+    if match:
+        names = [name.strip() for name in match[1].split(",")]
+        phrase = match[2]
+    else:
+        starters = {
+            "how did my resting heart rate change": ["resting_heart_rate"],
+            "how have my sleep duration and steps varied": ["sleep_duration", "steps"],
+            "was my hrv rmssd related to my sleep duration": ["hrv_rmssd", "sleep_duration"],
+        }
+        question = re.fullmatch(r"(.+?) over the (past (?:7|15|30) days)\??", text.lower())
+        if not question or question[1] not in starters:
+            return None
+        names, phrase = starters[question[1]], question[2]
     if len(names) > 8 or any(name not in METRIC_ALIASES for name in names):
         return None
-    window = resolve_window(quoted_window(match[2]), [text], semantics, 93)
+    window = resolve_window(quoted_window(phrase), [text], semantics, 93)
     if not window:
         return None
     return RequestSpec(

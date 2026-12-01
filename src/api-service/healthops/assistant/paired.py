@@ -31,7 +31,7 @@ def pair_cards(cards):
                 dict(date=h.date, hours=float(s.value) / 3600, ms=float(h.value)) for h, s in rows
             ]
             coefficient = None
-            if len(points) >= 7 and len({(h.kind, s.kind) for h, s in rows}) == 1:
+            if len(points) >= 3 and len({(h.kind, s.kind) for h, s in rows}) == 1:
                 try:
                     coefficient = round(
                         correlation([p["hours"] for p in points], [p["ms"] for p in points]), 2
@@ -120,25 +120,34 @@ async def explain_pairs(core, state):
     for series in pairs:
         count = len(series["points"])
         r = series["r"]
-        detail = (
-            "insufficient comparable variation or coverage"
-            if r is None
-            else (
-                (
-                    "shorter sleep tended to coincide with lower HRV"
-                    if r > 0
-                    else "shorter sleep tended to coincide with higher HRV"
-                    if r < 0
-                    else "no linear association"
-                )
-                + f" (Pearson r = {r:.2f})"
+        provider = series["provider"].replace("_", " ").title()
+        label = f"{provider} {series['metric'].upper().replace('_', ' ')}"
+        if not count:
+            detail = "there were no dates with both measurements"
+        elif r is None:
+            points = series["points"]
+            hours = [point["hours"] for point in points]
+            ms = [point["ms"] for point in points]
+            detail = (
+                f"sleep ranged from {min(hours):.1f} to {max(hours):.1f} hours and "
+                f"HRV from {min(ms):g} to {max(ms):g} ms. "
+                "These observations do not support a correlation estimate"
             )
-        )
-        if count < 7:
-            detail = "at least 7 paired days are required to estimate the association"
-        summaries.append(f"{series['provider']} {series['metric']}: {count} paired days, {detail}.")
+        else:
+            if abs(r) < 0.2:
+                pattern = "there was little apparent linear relationship"
+            elif r > 0:
+                pattern = "longer sleep tended to coincide with higher HRV"
+            else:
+                pattern = "longer sleep tended to coincide with lower HRV"
+            detail = f"{pattern} (Pearson r = {r:.2f})"
+            if count < 7:
+                detail += (
+                    ". With so few observations, one day can change this pattern substantially"
+                )
+        summaries.append(f"Across {count} paired days in your {label} records, {detail}.")
     state.answer = " ".join(summaries) or "No comparable same-source sleep and HRV records."
-    state.answer += " Pairing uses local calendar dates. These observations cannot establish cause."
+    state.answer += " These observations cannot establish cause."
     if state.request_spec.baseline:
         baseline = [
             c
@@ -147,8 +156,7 @@ async def explain_pairs(core, state):
         ]
         for card in baseline:
             state.answer += f" {card.provider} {card.metric} versus baseline: {card.direction}."
-    else:
-        state.answer += " A change from your usual HRV requires a separate baseline."
+
     with span("wikipedia_lookup"):
         await load_wikipedia(state.paired_analysis)
     if not pairs:
@@ -200,21 +208,28 @@ async def explain_pairs(core, state):
             middleware=[
                 DomainToolsOnly(max(0, min(core.settings.max_tool_calls, 6) - len(state.records)))
             ],
-            system_prompt="Inspect pairs. Select a definition or review if useful.",
+            system_prompt=(
+                "Write the answer by copying the supplied verified findings verbatim. "
+                "Optionally introduce them with: Here is what your paired records show. "
+                "Select a definition or review if useful."
+            ),
         )
         with span("paired_agent"):
             async with asyncio.timeout(12):
-                await agent.ainvoke(
+                result = await agent.ainvoke(
                     {
                         "messages": [
                             {
                                 "role": "user",
-                                "content": "Explain the sleep and HRV association.",
+                                "content": state.answer,
                             }
                         ]
                     },
                     config={"recursion_limit": 6},
                 )
+        draft = result["messages"][-1].text.strip()
+        if draft in {state.answer, "Here is what your paired records show. " + state.answer}:
+            state.answer = draft
         state.paired_analysis["agent_status"] = "completed"
     except Exception as exc:
         state.paired_analysis["agent_status"] = "unavailable"

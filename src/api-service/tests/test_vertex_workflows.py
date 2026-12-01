@@ -97,3 +97,28 @@ def test_agent_uses_only_scoped_tools(monkeypatch):
     asyncio.run(paired.explain_pairs(core, state))
     assert state.paired_analysis["agent_status"] == "completed"
     assert "+1" in state.answer or "1.00" in state.answer
+
+
+def test_starter_questions_resolve_window_without_a_model():
+    from datetime import date
+
+    from healthops.assistant.routing import structured_summary
+    from healthops.assistant.time_semantics import resolve
+
+    semantics = resolve("America/New_York", date(2026, 12, 1))
+    for question, days in (
+        ("How did my resting heart rate change over the past 7 days?", 7),
+        ("How have my sleep duration and steps varied over the past 15 days?", 15),
+        ("Was my HRV RMSSD related to my sleep duration over the past 30 days?", 30),
+    ):
+        spec = structured_summary([{"role": "user", "content": question}], semantics)
+        assert (spec.window.end_date - spec.window.start_date).days + 1 == days
+        assert not spec.unresolved_fields
+
+
+def test_sparse_pairs_estimate_only_with_observed_variation():
+    sleep = series("sleep_duration", [3600, None, 7200, None, 10800], "s")
+    for values, expected in (([23, 99, 24, 99, 25], 1), ([23] * 5, None)):
+        (result,) = pair_cards([series("hrv_rmssd", values, "ms"), sleep])
+        assert len(result["points"]) == 3
+        assert result["r"] == expected
