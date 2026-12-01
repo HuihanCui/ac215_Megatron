@@ -32,7 +32,7 @@ from healthops.knowledge.store import count_by_source  # noqa: E402
 
 # Link shown on reference cards for the project's own notes.
 REPO_URL = os.environ.get(
-    "HEALTHOPS_KNOWLEDGE_REPO_URL", "https://github.com/HuihanCui/ac215_Megatron/blob/milestone2"
+    "HEALTHOPS_KNOWLEDGE_REPO_URL", "https://github.com/HuihanCui/ac215_Megatron/blob/new-agent-workflow"
 )
 
 

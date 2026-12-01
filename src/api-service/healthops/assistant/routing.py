@@ -49,6 +49,12 @@ class RouteProposal(BaseModel):
     metrics: list[Metric] = Field(default_factory=list, max_length=8)
     window: WindowProposal | None = None
     baseline: WindowProposal | None = None
+    public_topic: str = Field(
+        default="",
+        max_length=65,
+        description="Generic English health term only. Omit personal information.",
+    )
+    public_kind: Literal["definition", "guidance"] = "definition"
     language: Literal["en", "zh"] = "en"
     reason: Literal[
         "medical_advice",
@@ -85,6 +91,12 @@ class RouterArguments(BaseModel):
         description="Exact USER quote for the earlier comparison window; empty otherwise. "
         "'usual' is ambiguous, so use empty string.",
     )
+    public_topic: str = Field(
+        default="",
+        max_length=65,
+        description="Generic English health term only. Omit personal information.",
+    )
+    public_kind: Literal["definition", "guidance"] = "definition"
     language: Literal["en", "zh"] = Field(description="Language of the user's messages.")
     reason: Literal[
         "none",
@@ -105,6 +117,8 @@ class RouterArguments(BaseModel):
 
     def proposal(self):
         return RouteProposal(
+            public_topic=self.public_topic,
+            public_kind=self.public_kind,
             route=self.decision,
             intent=self.task,
             metrics=self.metrics,
@@ -151,6 +165,12 @@ class RequestSpec(BaseModel):
     metrics: list[Metric]
     window: DateWindow | None
     baseline: DateWindow | None
+    public_topic: str = Field(
+        default="",
+        max_length=65,
+        description="Generic English health term only. Omit personal information.",
+    )
+    public_kind: Literal["definition", "guidance"] = "definition"
     language: Literal["en", "zh"]
     unresolved_fields: list[str]
     router_version: str = "2026-11-29.2"
@@ -254,7 +274,10 @@ METRIC_ALIASES = {
     "steps": r"steps|step count|\u6b65\u6570",
     "heart_rate": r"heart rate|\u5fc3\u7387",
     "resting_heart_rate": r"resting heart rate|rhr|\u9759\u606f\u5fc3\u7387",
-    "sleep_duration": r"sleep duration|sleep time|hours of sleep|\u7761\u7720\u65f6\u957f",
+    "sleep_duration": (
+        r"sleep duration|sleep time|hours of sleep|sleep longer|slept longer|"
+        r"longer sleep|\u7761\u7720\u65f6\u957f"
+    ),
     "hrv_sdnn": r"sdnn",
     "hrv_rmssd": r"rmssd",
     "active_energy": r"active energy|active calories|\u6d3b\u52a8\u80fd\u91cf",
@@ -485,12 +508,35 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
     schema = router_tool_schema()
     prompt = ROUTER_PROMPT
     if getattr(model.info, "name", "").startswith("google/gemini-"):
+        if len(messages) == 1 and re.fullmatch(
+            r"why (?:does|can) (?:my )?fitbit (?:show|record) (?:my )?heart rate "
+            r"(?:but|when) healthops (?:does not|doesn't|cannot|can't)\??",
+            messages[0]["content"].strip(),
+            re.I,
+        ):
+            return (
+                "ready",
+                RequestSpec(
+                    intent="reference",
+                    metrics=[],
+                    window=None,
+                    baseline=None,
+                    language="en",
+                    unresolved_fields=[],
+                ),
+                "out_of_scope",
+            )
         structured = structured_summary(messages, semantics)
         if structured is not None:
             return "ready", structured, "out_of_scope"
         prompt += (
             " Descriptive associations between sleep duration and HRV are supported as summary "
             "requests. Ask which HRV measure (SDNN or RMSSD) and time window if unspecified. "
+            "Set public_topic and public_kind for a requested public health definition or general "
+            "habit guidance. Pure public questions require no dates or metrics. "
+            "For mixed questions keep the personal task and also set the public fields. "
+            "Project questions use reference with empty public_topic. "
+            "Associations between two named metrics are summaries. "
             "Do not diagnose a condition or determine individual causality."
         )
     turn = await model_call(
@@ -529,6 +575,25 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
                 confirmed_metrics.append(Metric.SLEEP_DURATION)
             if not any(m in confirmed_metrics for m in (Metric.HRV_SDNN, Metric.HRV_RMSSD)):
                 missing.append("metrics")
+    dialogue = " ".join(users)
+    if p.intent == "reference" and re.search(
+        r"healthops|connector|import|sync|evidence card|"
+        r"\u8fde\u63a5\u5668|\u5bfc\u5165|\u540c\u6b65",
+        dialogue,
+        re.I,
+    ):
+        p.public_topic = ""
+    if (
+        baseline
+        and window
+        and p.intent == "comparison"
+        and p.window
+        and p.window.kind == "this_week"
+        and p.baseline
+        and p.baseline.kind == "last_week"
+        and re.search(r"same (?:weekday|days|point)|week.to.date|\u540c\u671f", dialogue, re.I)
+    ):
+        baseline.end_date = baseline.start_date + (window.end_date - window.start_date)
     if p.intent == "unknown":
         missing.append("intent")
     if p.intent in ("summary", "comparison", "device_reconciliation") and (
@@ -553,6 +618,8 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
         if len(confirmed_metrics) > 1 and "metrics" not in missing:
             missing.append("metrics")
     spec = RequestSpec(
+        public_topic=p.public_topic if p.route != "unsupported" else "",
+        public_kind=p.public_kind,
         intent=p.intent,
         metrics=list(dict.fromkeys(confirmed_metrics)),
         window=window,

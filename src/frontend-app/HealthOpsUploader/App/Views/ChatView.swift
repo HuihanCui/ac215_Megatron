@@ -211,6 +211,9 @@ struct AnswerView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .accessibilityLabel("HealthOps: \(response.answer)")
+            if let source = response.publicReference, let url = source.sourceURL {
+                Link(source.title ?? "Public source", destination: url)
+            }
             if response.status != .needsClarification {
                 // Keep provenance visible without leading with internal status chips.
                 Text(explanationText).font(.caption2)

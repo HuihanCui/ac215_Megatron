@@ -265,7 +265,7 @@ services:
       - ./src/api-service/.local/knowledge:/knowledge-raw  # third-party texts (never committed)
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    command: ["sh", "-c", "python scripts/knowledge/fetch_sources.py && python scripts/knowledge/ingest.py"]
+    command: ["python", "scripts/knowledge/ingest.py", "--only", "own"]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -280,13 +280,13 @@ services:
       HEALTHOPS_KNOWLEDGE_DIR: /knowledge
       HEALTHOPS_KNOWLEDGE_RAW_DIR: /knowledge-raw/raw
       HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL: ${WEB_DEMO_EMBEDDING_BASE_URL:-http://host.docker.internal:11434}
-      HEALTHOPS_KNOWLEDGE_REPO_URL: https://github.com/HuihanCui/ac215_Megatron/blob/milestone4
+      HEALTHOPS_KNOWLEDGE_REPO_URL: https://github.com/HuihanCui/ac215_Megatron/blob/new-agent-workflow
     volumes:
       - ./knowledge:/knowledge:ro
       - ./src/api-service/.local/knowledge:/knowledge-raw
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    command: ["sh", "-c", "python scripts/knowledge/fetch_sources.py && python scripts/knowledge/ingest.py --synthetic-demo"]
+    command: ["python", "scripts/knowledge/ingest.py", "--only", "own", "--synthetic-demo"]
     depends_on:
       demo-migrate:
         condition: service_completed_successfully

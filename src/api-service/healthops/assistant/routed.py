@@ -111,6 +111,9 @@ class RoutedAssistant:
             finally:
                 core._gate.release()
             spec_json = spec.model_dump(mode="json")
+            if not spec.public_topic:
+                spec_json.pop("public_kind", None)
+                spec_json.pop("public_topic", None)
             if decision == "needs_clarification":
                 if rounds >= 3:
                     await save(False)
@@ -157,13 +160,13 @@ class RoutedAssistant:
                 {"user_dialogue": messages, "confirmed_request": state["spec"]},
                 ensure_ascii=False,
             )
-            response = await core.ask(
-                effective,
-                user_id,
-                today=semantics.today,
-                context=context,
-                request_spec=RequestSpec.model_validate(state["spec"]),
-            )
+            spec = RequestSpec.model_validate(state["spec"])
+            if spec.intent == "reference" and spec.public_topic:
+                response = reply("answered", "", "ready", state["spec"])
+            else:
+                response = await core.ask(
+                    effective, user_id, today=semantics.today, context=context, request_spec=spec
+                )
             response.routing_status = "ready"
             response.request_spec = state["spec"]
             return {}
@@ -179,7 +182,8 @@ class RoutedAssistant:
         )
         graph.add_edge("execute", END)
         try:
-            async with asyncio.timeout(core.settings.deadline_seconds):
+            deadline = asyncio.get_running_loop().time() + core.settings.deadline_seconds
+            async with asyncio.timeout_at(deadline):
                 if len(json.dumps(messages)) > min(
                     16000, core.settings.model_context_budget_chars // 2
                 ):
@@ -199,4 +203,38 @@ class RoutedAssistant:
                 "The request exceeded its time budget. Please start a new question.",
             )
         assert response is not None
+        spec = response.request_spec or {}
+        if spec.get("public_topic") and response.status in {
+            "answered",
+            "insufficient_data",
+            "needs_clarification",
+        }:
+            from healthops.assistant.public_knowledge import lookup, search_wikipedia
+
+            with span("public_knowledge"):
+                try:
+                    async with asyncio.timeout_at(deadline):
+                        source = (
+                            await search_wikipedia(spec["public_topic"])
+                            if spec["public_kind"] == "definition"
+                            else await lookup(spec["public_topic"], "guidance")
+                        )
+                except TimeoutError:
+                    source = {"kind": spec["public_kind"], "status": "unavailable"}
+            response.public_reference = source
+            if source["status"] == "used":
+                text = f"{source['title']}: {source['excerpt']} ({source['url']})"
+            elif source["status"] == "unavailable":
+                text = "The public source could not be reached."
+            else:
+                text = "No supporting public passage was found for this question."
+            response.answer = (response.answer + "\n\n" + text).strip()
+            if source["status"] != "used" and spec["intent"] != "reference":
+                response.completion_status = "incomplete"
+            if response.status == "answered" and spec["intent"] == "reference":
+                response.completion_status = (
+                    "complete" if source["status"] == "used" else "incomplete"
+                )
+                if source["status"] != "used":
+                    response.status = "insufficient_data"
         return response

@@ -81,6 +81,16 @@ def test_ingest_search_and_tool(engine, tmp_path, embedder):
             ),
             embedder,
         )
+        ingest_source(
+            session,
+            spec(
+                tmp_path,
+                "own-healthops-guide",
+                "Heart rate connector coverage. " * 5,
+                "short verbatim quotation only",
+            ),
+            embedder,
+        )
         assert stored == 1
         counts = count_by_source(session)
         assert counts["sleep-doc"] == 1 and counts["openstax-ap2e-19-4"] == 1
@@ -93,7 +103,7 @@ def test_ingest_search_and_tool(engine, tmp_path, embedder):
         result = lookup_reference_tool(
             session, None, ReferenceLookupParams(query="heart rate"), context
         )
-        assert [r.source_id for r in result.references] == ["openstax-ap2e-19-4"]
+        assert [r.source_id for r in result.references] == ["own-healthops-guide"]
         assert (
             len(result.references[0].text) <= 300 and result.references[0].quote_limit_chars == 300
         )

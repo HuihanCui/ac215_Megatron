@@ -30,7 +30,7 @@ def test_same_source_pairs_keep_zero_and_drop_missing():
     sleep = series("sleep_duration", [0, 2, 3, 4, 5, 6, 7, 8], "s")
     (result,) = pair_cards([hrv, sleep])
     assert len(result["points"]) == 7
-    assert result["points"][0]["ms"] == 0
+    assert result["points"][0]["y"] == 0
     assert result["r"] == 1
     sleep.provider = "healthkit"
     assert pair_cards([hrv, sleep]) == []
@@ -63,15 +63,9 @@ def test_agent_uses_only_scoped_tools(monkeypatch):
         def bind_tools(self, tools, **kwargs):
             assert {t.name for t in tools} == {
                 "paired_records",
-                "hrv_reference",
-                "research_reference",
             }
             return self
 
-    async def wiki(analysis):
-        analysis["wikipedia_status"] = "unavailable"
-
-    monkeypatch.setattr(paired, "load_wikipedia", wiki)
     fake = Model(
         responses=[
             AIMessage(content="", tool_calls=[dict(name="paired_records", args={}, id="test")]),
@@ -122,3 +116,90 @@ def test_sparse_pairs_estimate_only_with_observed_variation():
         (result,) = pair_cards([series("hrv_rmssd", values, "ms"), sleep])
         assert len(result["points"]) == 3
         assert result["r"] == expected
+
+
+def test_next_day_pairing_preserves_both_dates_and_excludes_duplicates():
+    sleep = series("sleep_duration", [3600, 0, None, 7200], "s")
+    steps = series("steps", [500, 100, 200, 300], "count")
+    steps.rows.append(steps.rows[1])
+    (result,) = pair_cards([steps, sleep], next_day=True)
+    assert result["x_metric"] == "sleep_duration"
+    assert result["x_days"] == 3
+    assert result["points"] == [dict(date="2026-11-02", y_date="2026-11-03", x=0, y=200)]
+    assert result["r"] is None
+
+
+def test_pairing_does_not_mix_sources_or_fill_disjoint_days():
+    first = series("steps", [None, 10], "count")
+    second = series("heart_rate", [60, None], "bpm")
+    (result,) = pair_cards([first, second])
+    assert result["points"] == []
+    second.provider = "healthkit"
+    assert pair_cards([first, second]) == []
+
+
+def test_public_lookup_uses_only_generic_topic_and_returns_resolved_source(monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from healthops.assistant import public_knowledge as public
+
+    seen = []
+
+    def reply(request):
+        seen.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "query": {
+                    "pages": {
+                        "1": {
+                            "title": "Circadian rhythm",
+                            "extract": "A circadian rhythm repeats roughly daily.",
+                        }
+                    }
+                }
+            },
+        )
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        public.httpx,
+        "AsyncClient",
+        lambda **kwargs: client(transport=httpx.MockTransport(reply), **kwargs),
+    )
+    public.CACHE.clear()
+    assert asyncio.run(public.search_wikipedia("my steps 8000"))["status"] == "no_match"
+    assert not seen
+    source = asyncio.run(public.search_wikipedia("circadian rhythm"))
+    assert source["url"] == "https://en.wikipedia.org/wiki/Circadian_rhythm"
+    assert source["status"] == "used"
+    assert seen[0].url.params["gsrsearch"] == "circadian rhythm"
+    assert asyncio.run(public.search_wikipedia("circadian rhythm")) == source
+    assert len(seen) == 1
+    public.CACHE.clear()
+
+
+def test_guidance_needs_live_support_and_network_failures_are_distinct(monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from healthops.assistant import public_knowledge as public
+
+    status = 200
+
+    def reply(request):
+        assert str(request.url) == public.SLEEP
+        return httpx.Response(status, text="<html>Unrelated passage</html>")
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        public.httpx,
+        "AsyncClient",
+        lambda **kwargs: client(transport=httpx.MockTransport(reply), **kwargs),
+    )
+    assert asyncio.run(public.lookup("sleep hygiene", "guidance"))["status"] == "no_match"
+    status = 429
+    assert asyncio.run(public.lookup("sleep hygiene", "guidance"))["status"] == "unavailable"

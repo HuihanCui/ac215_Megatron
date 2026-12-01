@@ -4,8 +4,8 @@
 PROMPT_VERSION = "2026-11-29.2"
 
 DISCLAIMER = (
-    "This assistant summarizes the user's own recorded data using deterministic tools. It is "
-    "not medical advice, not a diagnosis and not a clinically validated assessment."
+    "Explore your records and find sourced guidance on everyday health habits. "
+    "Individual diagnosis and treatment decisions require clinical evaluation."
 )
 
 SYSTEM_PROMPT = """You answer questions about one person's own health history using only the \
@@ -42,7 +42,7 @@ window and current is the LATER window.
 daily_summary for one period, availability for "what data do I have" questions.
 10. Use lookup_reference for questions about what a metric or warning means, how two channels \
 or definitions differ (for example SDNN versus RMSSD), what the reconciliation model can or
-cannot establish, or what public guidelines recommend. \
+cannot establish, or which records the connectors import. \
 A reference is background only: never combine it with the person's values into a judgement \
 such as "normal", "low" or "healthy"; questions asking for that judgement are medical advice \
 and must be declined.

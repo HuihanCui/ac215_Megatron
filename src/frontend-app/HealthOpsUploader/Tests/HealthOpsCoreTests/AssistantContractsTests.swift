@@ -95,7 +95,7 @@ final class AssistantContractsTests: XCTestCase {
         XCTAssertTrue(card.sourceURL?.hasPrefix("https://") == true)
         XCTAssertTrue(response.answer.contains("[e1.r1]"))
         XCTAssertFalse(response.answer.contains("https://"))
-        XCTAssertTrue(response.disclaimer.contains("not medical advice"))
+        XCTAssertTrue(response.disclaimer.contains("everyday health habits"))
     }
 
     func testUnparseableFindingDecodesWithNilClaim() throws {

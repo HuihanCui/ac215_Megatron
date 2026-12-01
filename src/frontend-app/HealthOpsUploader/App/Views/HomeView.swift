@@ -65,7 +65,7 @@ struct HomeView: View {
                     }
                 }
                 if let loadedAt = home.loadedAt {
-                    Text("Values are per local day (\(TimeZone.current.identifier)), computed by the server. Loaded \(loadedAt.formatted(date: .omitted, time: .shortened)). Not medical advice.")
+                    Text("Values are per local day (\(TimeZone.current.identifier)), computed by the server. Loaded \(loadedAt.formatted(date: .omitted, time: .shortened)).")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }

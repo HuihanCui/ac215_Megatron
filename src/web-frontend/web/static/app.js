@@ -410,35 +410,51 @@ function evidenceCharts(cards, target) {
 function pairedPlot(series) {
   const section = el('section');
   section.append(el('h4', providerLabel(series.provider) + ' · ' + series.metric));
-  const points = series.points || [];
+  const points = (series.points || []).map(p => ({...p,x:p.x ?? p.hours,y:p.y ?? p.ms}));
+  const xlabel = (series.x_metric || "Sleep duration") + " (" + (series.x_unit || "h") + ")";
+  const ylabel = (series.y_metric || "HRV") + " (" + (series.y_unit || "ms") + ")";
   if (!points.length) return section;
   const node = svg('svg', {viewBox:'0 0 600 210', class:'plot paired-plot', role:'img',
-    'aria-label':'Sleep duration in hours versus HRV in milliseconds; one point per paired day'});
+    'aria-label':xlabel+' versus '+ylabel});
   const bounds = values => {
     const min = Math.min(...values), max = Math.max(...values);
     const pad = Math.max((max - min) * 0.15, 0.2);
     return [Math.max(0,min-pad), max+pad];
   };
-  const [xmin,xmax] = bounds(points.map(p => p.hours));
-  const [ymin,ymax] = bounds(points.map(p => p.ms));
+  const [xmin,xmax] = bounds(points.map(p => p.x));
+  const [ymin,ymax] = bounds(points.map(p => p.y));
   for (let i = 0; i <= 4; i++) {
     const fraction = i/4, x = 64+490*fraction, y = 156-125*fraction;
     node.append(svg('line',{x1:64,x2:554,y1:y,y2:y,class:'grid'}),
       svg('text',{x:52,y:y+3,'text-anchor':'end'},(ymin+(ymax-ymin)*fraction).toFixed(1)),
       svg('text',{x,y:176,'text-anchor':'middle'},(xmin+(xmax-xmin)*fraction).toFixed(1)));
   }
-  node.append(svg('text',{x:10,y:16},'HRV (ms)'),svg('text',{x:310,y:198,'text-anchor':'middle'},'Sleep duration (hours)'));
+  node.append(svg('text',{x:10,y:16},ylabel),svg('text',{x:310,y:198,'text-anchor':'middle'},xlabel));
   for (const p of points) {
-    const label = p.date+' · '+p.hours.toFixed(2)+' h · '+p.ms+' ms';
-    const dot = svg('circle',{cx:64+490*(p.hours-xmin)/(xmax-xmin),cy:156-125*(p.ms-ymin)/(ymax-ymin),
+    const label = p.date+' · '+xlabel+' '+p.x.toFixed(2)+' · '+(p.y_date || p.date)+' · '+ylabel+' '+p.y;
+    const dot = svg('circle',{cx:64+490*(p.x-xmin)/(xmax-xmin),cy:156-125*(p.y-ymin)/(ymax-ymin),
       r:3.5,fill:'#157575',tabindex:0,'aria-label':label});
     dot.append(svg('title',{},label)); node.append(dot);
   }
-  section.append(node); return section;
+  const details = el('details');
+  details.append(el('summary', 'Paired observations'));
+  const table = el('table'), header = el('tr');
+  for (const heading of ['Date', xlabel, 'Date', ylabel]) header.append(el('th', heading));
+  table.append(header);
+  for (const point of points) {
+    const row = el('tr');
+    for (const value of [point.date,point.x,point.y_date || point.date,point.y]) row.append(el('td',String(value)));
+    table.append(row);
+  }
+  details.append(table); section.append(node, details); return section;
 }
 
 function renderAnswer(response, target) {
   target.replaceChildren(el('p', response.answer || 'No answer was returned.', 'answer-text'));
+  const publicSource = response.public_reference;
+  if (publicSource?.status === 'used' && /^https:\/\/(en\.wikipedia\.org\/wiki\/|www\.cdc\.gov\/)/.test(publicSource.url)) {
+    const link = el('a', publicSource.title); link.href = publicSource.url; target.append(link);
+  }
   if (response.status === 'needs_clarification') { target.append(clarification(response)); return; }
   target.append(el('p', explanationLabel(response), 'answer-meta'));
   if (response.completion_status === 'incomplete') target.append(el('p', 'Some requested information was not covered.', 'warning'));
@@ -449,7 +465,7 @@ function renderAnswer(response, target) {
       if (response.paired_analysis.definition) target.append(el("p",response.paired_analysis.definition));
       const link = el("a", "Background: heart rate variability (Wikipedia)"); link.href = response.paired_analysis.reference; target.append(link);
     }
-    if (response.paired_analysis && !response.paired_analysis.reference) {
+    if (response.paired_analysis?.wikipedia_status && !response.paired_analysis.reference) {
       const status = response.paired_analysis.wikipedia_status;
       target.append(el('p',status === 'unavailable' ? 'Wikipedia lookup unavailable.' :
         status === 'no_extract' ? 'Wikipedia returned no matching definition.' :

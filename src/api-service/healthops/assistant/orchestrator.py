@@ -276,6 +276,13 @@ class Assistant:
                     if (
                         self.settings.vertex_project
                         and request_spec
+                        and request_spec.intent == "reference"
+                        and request_spec.language == "en"
+                    ):
+                        await short_path.project_reference(self, request, user_id, state)
+                    elif (
+                        self.settings.vertex_project
+                        and request_spec
                         and request_spec.window
                         and not request_spec.unresolved_fields
                         and not state.channel_named
@@ -286,8 +293,7 @@ class Assistant:
                         if (
                             state.status is None
                             and short_path.relationship(context or request.question)
-                            and "sleep_duration" in request_spec.metrics
-                            and any(m in request_spec.metrics for m in ("hrv_sdnn", "hrv_rmssd"))
+                            and len(request_spec.metrics) == 2
                         ):
                             from healthops.assistant.paired import explain_pairs
 
@@ -297,7 +303,9 @@ class Assistant:
                                 )
                                 await short_path.execute(self, request, user_id, state, current)
                             if state.status is None:
-                                await explain_pairs(self, state)
+                                await explain_pairs(
+                                    self, state, short_path.next_day(context or request.question)
+                                )
                     else:
                         await self._run(request, user_id, state, deadline, context)
                 finally:

@@ -11,8 +11,19 @@ from healthops.assistant.presentation import provider_name
 from healthops.timing import span
 
 
-def relationship(question):
+def next_day(question):
     return bool(
+        re.search(
+            r"next day|following day|previous night|night before|"
+            r"\u524d\u4e00\u665a|\u6b21\u65e5|\u7b2c\u4e8c\u5929",
+            question,
+            re.I,
+        )
+    )
+
+
+def relationship(question):
+    return next_day(question) or bool(
         re.search(
             r"relat|associat|correlat|linked|connect|cause|due to|affect|influence|"
             r"\u6709\u5173|\u76f8\u5173|\u56e0\u4e3a",
@@ -123,3 +134,32 @@ async def execute(core, request, user_id, state, spec):
             daily_sentence(c) if c.kind == "daily_table" else claim.sentence
             for c, claim in zip(cards[previous_cards:], state.claims[previous_cards:])
         )
+
+
+async def project_reference(core, request, user_id, state):
+    """Render checked project excerpts without a second model planning pass."""
+    query = request.question[:300]
+    result = await core.toolbox.execute(
+        "lookup_reference",
+        json.dumps({"query": query}),
+        user_id,
+        state.semantics.timezone,
+        request.provider,
+    )
+    state.records.append(result.record)
+    if result.record.status != "ok":
+        state.finish("tool_error", "Project documentation could not be queried.")
+        return
+    state.evidence.append(
+        dict(tool="lookup_reference", arguments=result.record.arguments, result=result.result)
+    )
+    cards = build_cards(state.evidence)
+    state.claims = [
+        verify_claim(Claim(type="reference", evidence_id=c.evidence_id), cards)
+        for c in cards
+        if c.kind == "reference"
+    ]
+    excerpts = [c.sentence for c in state.claims if c.valid]
+    state.usable_data.append(bool(excerpts))
+    state.answer = next(iter(excerpts), "") or "No supporting project documentation was found."
+    state.explanation_status = "verified" if excerpts else "not_applicable"

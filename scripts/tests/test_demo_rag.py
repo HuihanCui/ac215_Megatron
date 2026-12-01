@@ -18,7 +18,13 @@ def test_demo_rag_service_does_not_inherit_the_personal_database():
     assert "@demo-db:5432/healthops_web_demo" in env["HEALTHOPS_DATABASE_URL"]
     assert "--synthetic-demo" in ingest["command"][-1]
     assert set(ingest["depends_on"]) == {"demo-migrate"}
-    assert "fetch_sources.py &&" in ingest["command"][-1]
+    assert ingest["command"] == [
+        "python",
+        "scripts/knowledge/ingest.py",
+        "--only",
+        "own",
+        "--synthetic-demo",
+    ]
     assert (
         env["HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL"]
         == services["demo-api"]["environment"]["HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL"]

@@ -224,7 +224,21 @@ public struct TimingSpan: Decodable, Equatable, Sendable {
     }
 }
 
+public struct PublicReference: Decodable, Equatable, Sendable {
+    public var status: String
+    public var title: String?
+    public var url: String?
+
+    public var sourceURL: URL? {
+        guard status == "used", let url, let source = URL(string: url),
+              source.scheme == "https", source.user == nil, source.password == nil,
+              ["en.wikipedia.org", "www.cdc.gov"].contains(source.host ?? "") else { return nil }
+        return source
+    }
+}
+
 public struct AskResponse: Decodable, Equatable, Sendable {
+    public var publicReference: PublicReference?
     public var timing: RequestTiming?
     /// Monotonic client request/decoding duration, never sent to the server.
     public var clientDurationMS: Double? = nil
@@ -242,6 +256,7 @@ public struct AskResponse: Decodable, Equatable, Sendable {
     public var disclaimer: String
 
     enum CodingKeys: String, CodingKey {
+        case publicReference = "public_reference"
         case timing
         case status, explanationStatus = "explanation_status", answer, claims, cards, disclaimer
         case narrativeStatus = "narrative_status", narrativeReason = "narrative_reason"
@@ -251,6 +266,7 @@ public struct AskResponse: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        publicReference = try c.decodeIfPresent(PublicReference.self, forKey: .publicReference)
         timing = try c.decodeIfPresent(RequestTiming.self, forKey: .timing)
         clarification = try c.decodeIfPresent(ClarificationForm.self, forKey: .clarification)
         conversationExpiresAt = try c.decodeIfPresent(String.self, forKey: .conversationExpiresAt)

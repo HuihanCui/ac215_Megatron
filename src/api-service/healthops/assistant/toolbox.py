@@ -125,9 +125,7 @@ def lookup_reference_tool(
     from healthops.knowledge.store import search
 
     definitions = {
-        "reference": "A passage from a licence-checked public source or this project's own "
-        "documentation. It describes definitions and public guidelines only; it is not an "
-        "assessment of the user's values."
+        "reference": "An excerpt from HealthOps project documentation or tool definitions."
     }
     from healthops.assistant.reference_safety import BLOCKED, reference_allowed
     from healthops.knowledge.resolution import (

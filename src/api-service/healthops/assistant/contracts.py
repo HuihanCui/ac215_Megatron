@@ -159,6 +159,7 @@ class ClarificationForm(BaseModel):
 
 
 class AskResponse(BaseModel):
+    public_reference: dict[str, str] | None = Field(default=None, exclude_if=lambda v: v is None)
     paired_analysis: dict[str, Any] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

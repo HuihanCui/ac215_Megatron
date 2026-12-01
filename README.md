@@ -1,4 +1,7 @@
 # HealthOps
+
+Explore your records and find sourced guidance on everyday health habits. HealthOps uses project documentation for connector questions, Wikipedia for public concepts, and CDC passages for general sleep and activity habits.
+
 Harvard APCOMP215 Course Project
 
 HealthOps answers questions about a person's own wearable data (Apple Watch through HealthKit,
@@ -552,23 +555,16 @@ flowchart LR
   O[knowledge/own/*.md<br/>project notes] --> C
   F --> R[(src/api-service/.local/knowledge/raw<br/>never committed)] --> C[text.py<br/>HTML / PDF / Markdown / JSON extraction,<br/>chunks 400-1800 chars at sentence boundaries]
   C --> E[embeddings.py<br/>nomic-embed-text 768-d via Ollama /api/embed] --> V[(pgvector<br/>reference_chunks, HNSW cosine)]
-  Q[question] --> T[lookup_reference tool<br/>top 3, cosine >= 0.55] --> V
+  Q[question] --> T[lookup_reference tool<br/>project source filter before ranking] --> V
   T --> K[reference cards] --> A[verified answer:<br/>verbatim quote within the source's limit + link]
 ```
 
-Nine licence-checked public sources plus three project notes are fetched by manifest with
-sha256 verification, chunked at sentence boundaries, embedded with `nomic-embed-text` and stored
-in pgvector (PostgreSQL 17, HNSW cosine index). The assistant's `lookup_reference` tool returns
-the top passages above a similarity threshold; answers quote them verbatim within each source's
-quotation limit and are labelled as general reference material, never as an assessment of the
-person's values. Third-party texts are never committed; [knowledge/README.md](knowledge/README.md)
-lists every source with its licence and limit.
-
-`make rag` (= `docker compose --profile rag run --rm --build rag-ingest`) prints one line per
-source and the totals. Why pgvector and not a separate vector database: the corpus is small
-(12 sources, 570 chunks), users, tokens and health records already live in PostgreSQL, it is one
-container less to secure and back up, and migrations and the Docker test suite cover the vector
-table like any other table.
+The active lookup searches project-owned documentation. The source filter is applied in
+PostgreSQL before nearest-neighbor ranking, including on installations with legacy public
+documents. Existing public chunks remain readable through historical citations.
+Run `make rag` to index the project Markdown files. For Vertex deployments configure
+`HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL` for the embedding service independently of the chat
+model. The historical manifest and its fetcher remain available for reproducing prior evaluations.
 
 ## Application at run time
 

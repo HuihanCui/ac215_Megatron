@@ -10,7 +10,11 @@ type quotes them verbatim within each source's quotation limit. Verified locally
 complete retrieval example are in `src/api-service/examples/` (`rag-ingest-run.log`,
 `reference-lookup.synthetic.json`).
 
-## What the corpus is for
+## Current assistant retrieval
+
+The active project lookup filters source IDs in SQL before ranking. Use the own-document ingest for a fresh installation. Previously indexed external snapshots remain available for historical citations. Public concepts and everyday sleep guidance use on-demand retrieval.
+
+## Original corpus scope
 
 The assistant answers questions about one person's own recorded data with deterministic tools.
 The knowledge base adds *reference background* that the model may cite verbatim: what a metric
