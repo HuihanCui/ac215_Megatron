@@ -23,6 +23,7 @@ class ToolCallRequest:
     id: str
     name: str
     arguments_json: str
+    extra_content: dict[str, Any] | None = None
 
 
 @dataclass
@@ -86,6 +87,7 @@ class OpenAICompatibleChatModel:
                 "leave assistant_thinking unset"
             )
         self._base_url = base_url.rstrip("/")
+        self._completion_url = f"{self._base_url}/v1/chat/completions"
         self._model = model
         self._timeout = model_timeout(timeout_seconds, connect_timeout_seconds)
         self._extra_body = extra_body or {}
@@ -116,7 +118,9 @@ class OpenAICompatibleChatModel:
             async with httpx.AsyncClient(
                 timeout=self._timeout, transport=self._transport
             ) as client:
-                response = await client.post(f"{self._base_url}/v1/chat/completions", json=body)
+                response = await client.post(
+                    self._completion_url, json=body, headers=await self.request_headers()
+                )
         except (httpx.ConnectTimeout, httpx.ConnectError) as exc:
             raise ModelConnectionError(f"model server unreachable: {type(exc).__name__}") from exc
         except httpx.HTTPError as exc:
@@ -128,6 +132,9 @@ class OpenAICompatibleChatModel:
         except ValueError as exc:
             raise ModelError("model server returned a non-JSON body") from exc
         return self.parse_response(payload)
+
+    async def request_headers(self) -> dict[str, str]:
+        return {}
 
     def parse_response(self, payload: Any) -> ModelTurn:
         return parse_chat_completion(payload)
@@ -196,6 +203,7 @@ def parse_chat_completion(payload: Any) -> ModelTurn:
                 id=str(call.get("id") or f"call-{index}"),
                 name=function["name"],
                 arguments_json=arguments,
+                extra_content=call.get("extra_content"),
             )
         )
     usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}

@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     # "openai_compatible": any OpenAI-style endpoint; assistant_thinking must stay unset.
     # "vllm": OpenAI-style chat with Qwen thinking controls and per-request metrics.
     assistant_model_backend: str = "ollama"
+    vertex_project: str | None = None
+    vertex_location: str = Field(default="global", pattern=r"^[a-z][a-z0-9-]*$")
     assistant_model_name: str = "qwen3:8b"
     assistant_model_timeout_seconds: float = Field(default=120.0, gt=0)
     assistant_model_connect_timeout_seconds: float = Field(default=5.0, gt=0, le=30)

@@ -75,13 +75,23 @@ def build_assistant(
     """The assistant exists only when a model endpoint is configured or a model is injected."""
     writer_model = None
     if chat_model is None:
-        if not settings.assistant_model_base_url:
+        if not settings.assistant_model_base_url and settings.assistant_model_backend != "vertex":
             return None
         adapters = {
             "ollama": OllamaChatModel,
             "openai_compatible": OpenAICompatibleChatModel,
             "vllm": VLLMChatModel,
         }
+        if "vertex" in (settings.assistant_model_backend, settings.assistant_writer_model_backend):
+            from functools import partial
+
+            from healthops.assistant.vertex import VertexChatModel
+
+            if settings.data_mode != "synthetic" or not settings.vertex_project:
+                raise ValueError("Vertex requires synthetic data mode and a vertex_project")
+            adapters["vertex"] = partial(
+                VertexChatModel, project=settings.vertex_project, location=settings.vertex_location
+            )
         adapter = adapters.get(settings.assistant_model_backend)
         if adapter is None:
             raise ValueError(

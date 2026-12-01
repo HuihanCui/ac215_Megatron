@@ -357,6 +357,7 @@ class Assistant:
                             "id": c.id,
                             "type": "function",
                             "function": {"name": c.name, "arguments": c.arguments_json},
+                            **({"extra_content": c.extra_content} if c.extra_content else {}),
                         }
                         for c in turn.tool_calls
                     ],
