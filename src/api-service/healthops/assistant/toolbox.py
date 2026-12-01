@@ -173,6 +173,8 @@ def lookup_reference_tool(
             warnings=["knowledge_base_unavailable"],
             definitions=definitions,
         )
+    from healthops.knowledge.project_sources import DOCUMENTS
+
     scope = resolve_scope(params.query, params.scope)
     hits = search(
         session,
@@ -180,7 +182,8 @@ def lookup_reference_tool(
         max(knowledge.top_k, 8),
         knowledge.min_similarity,
         knowledge.embedder.model,
-        SCOPES[scope],
+        tuple(s for s in SCOPES[scope] if s in DOCUMENTS.values())
+        + (() if scope == "reconciliation" else ("own-healthops-guide",)),
     )
     # Scope is enforced in SQL, before top-k. Screen full chunks before selecting excerpts.
     references, warnings, seen = [], [], set()
@@ -425,8 +428,8 @@ def build_registry(
         ),
         ToolSpec(
             name="lookup_reference",
-            description="Look up definitions and public guidelines in the reference library "
-            "(what a metric means, how SDNN and RMSSD differ, what activity or sleep guidelines "
+            description="Look up HealthOps implementation and connector definitions "
+            "(what a recorded metric means, how the connectors report HRV, what project docs "
             "recommend, what a card warning means). Returns quotable passages with sources. "
             "Known warning identifiers resolve directly to project definitions without embeddings. "
             "Other queries search only the selected topic's sources. Preserve warning codes. "

@@ -10,6 +10,7 @@ REPOSITORY_PATH = "/HuihanCui/ac215_Megatron/blob/"
 DOCUMENTS = {
     f"knowledge/own/{name}.md": f"own-{name}"
     for name in (
+        "healthops-guide",
         "channels-and-hrv",
         "statistical-definitions",
         "warnings-glossary",
