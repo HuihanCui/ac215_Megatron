@@ -445,10 +445,44 @@ route_request({"decision":"unsupported","task":"unknown","metrics":[],
 """
 
 
+def structured_summary(messages, semantics):
+    """Recognize the exact metric-list form. Free text uses normal intake."""
+    if len(messages) != 1:
+        return None
+    text = messages[0]["content"].strip()
+    match = re.fullmatch(r"([a-z_]+(?:, *[a-z_]+)*); *(past (?:7|15|30) days)", text)
+    if not match:
+        return None
+    names = [name.strip() for name in match[1].split(",")]
+    if len(names) > 8 or any(name not in METRIC_ALIASES for name in names):
+        return None
+    window = resolve_window(quoted_window(match[2]), [text], semantics, 93)
+    if not window:
+        return None
+    return RequestSpec(
+        intent="summary",
+        metrics=list(dict.fromkeys(names)),
+        window=window,
+        baseline=None,
+        language="en",
+        unresolved_fields=[],
+    )
+
+
 async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics):
     schema = router_tool_schema()
+    prompt = ROUTER_PROMPT
+    if getattr(model.info, "name", "").startswith("google/gemini-"):
+        structured = structured_summary(messages, semantics)
+        if structured is not None:
+            return "ready", structured, "out_of_scope"
+        prompt += (
+            " Descriptive associations between sleep duration and HRV are supported as summary "
+            "requests. Ask which HRV measure (SDNN or RMSSD) and time window if unspecified. "
+            "Do not diagnose a condition or determine individual causality."
+        )
     turn = await model_call(
-        model, [{"role": "system", "content": ROUTER_PROMPT}, *messages], [schema], "router"
+        model, [{"role": "system", "content": prompt}, *messages], [schema], "router"
     )
     if len(turn.tool_calls) != 1 or turn.tool_calls[0].name != "route_request":
         raise ModelError("Router did not return one structured decision.")
@@ -470,6 +504,19 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
         )
     ]
     missing = []
+    if getattr(model.info, "name", "").startswith("google/gemini-"):
+        from healthops.assistant.short_path import relationship
+
+        dialogue = " ".join(users)
+        sleep = re.search(r"sleep|slept|\u7761", dialogue, re.I)
+        hrv = re.search(
+            r"hrv|heart rate variability|rmssd|sdnn|\u5fc3\u7387\u53d8\u5f02", dialogue, re.I
+        )
+        if sleep and hrv and relationship(dialogue) and p.route != "unsupported":
+            if Metric.SLEEP_DURATION not in confirmed_metrics:
+                confirmed_metrics.append(Metric.SLEEP_DURATION)
+            if not any(m in confirmed_metrics for m in (Metric.HRV_SDNN, Metric.HRV_RMSSD)):
+                missing.append("metrics")
     if p.intent == "unknown":
         missing.append("intent")
     if p.intent in ("summary", "comparison", "device_reconciliation") and (
@@ -499,7 +546,7 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
         window=window,
         baseline=baseline,
         language=p.language,
-        unresolved_fields=missing,
+        unresolved_fields=list(dict.fromkeys(missing)),
     )
     decision = (
         "unsupported" if p.route == "unsupported" else "needs_clarification" if missing else "ready"

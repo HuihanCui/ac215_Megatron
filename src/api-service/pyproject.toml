@@ -21,6 +21,8 @@ dependencies = [
   "langgraph>=1.0,<2",
   "langsmith>=0.14,<1",
   "google-auth[requests]>=2.35,<3",
+  "deepagents<1",
+  "langchain-google-genai>=4,<5",
 ]
 
 [project.optional-dependencies]

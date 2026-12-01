@@ -141,6 +141,10 @@ def build_assistant(
         chat_model,
         Toolbox(session_factory, knowledge=knowledge, predictor=predictor),
         AssistantSettings(
+            vertex_project=settings.vertex_project
+            if settings.assistant_model_backend == "vertex"
+            else None,
+            vertex_location=settings.vertex_location,
             max_tool_calls=settings.assistant_max_tool_calls,
             max_model_turns=settings.assistant_max_model_turns,
             deadline_seconds=settings.assistant_deadline_seconds,

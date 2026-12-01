@@ -1,0 +1,85 @@
+from types import SimpleNamespace
+
+from healthops.assistant.paired import pair_cards
+from healthops.assistant.short_path import daily_sentence
+
+
+def series(metric, values, unit):
+    rows = [
+        SimpleNamespace(
+            date=f"2026-11-{day:02d}",
+            value=value,
+            display=f"{value} {unit}",
+            quality="none" if value is None else "value",
+            kind="daily_summary",
+        )
+        for day, value in enumerate(values, 1)
+    ]
+    return SimpleNamespace(
+        kind="daily_table",
+        metric=metric,
+        provider="google_health",
+        unit=unit,
+        rows=rows,
+        evidence_id=metric,
+    )
+
+
+def test_same_source_pairs_keep_zero_and_drop_missing():
+    hrv = series("hrv_rmssd", [0, 2, 3, None, 5, 6, 7, 8], "ms")
+    sleep = series("sleep_duration", [0, 2, 3, 4, 5, 6, 7, 8], "s")
+    (result,) = pair_cards([hrv, sleep])
+    assert len(result["points"]) == 7
+    assert result["points"][0]["ms"] == 0
+    assert result["r"] == 1
+    sleep.provider = "healthkit"
+    assert pair_cards([hrv, sleep]) == []
+
+
+def test_daily_summary_uses_actual_endpoints():
+    card = series("resting_heart_rate", [None, "52", "65", "59"], "bpm")
+    assert "52 bpm (2026-11-02) to 59 bpm (2026-11-04), change +7 bpm" in daily_sentence(card)
+
+
+def test_agent_uses_only_scoped_tools(monkeypatch):
+    import asyncio
+
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from langchain_core.messages import AIMessage
+
+    from healthops.assistant import paired
+
+    class Model(FakeMessagesListChatModel):
+        def bind_tools(self, tools, **kwargs):
+            assert {t.name for t in tools} == {
+                "paired_records",
+                "hrv_reference",
+                "research_reference",
+            }
+            return self
+
+    fake = Model(
+        responses=[
+            AIMessage(content="", tool_calls=[dict(name="paired_records", args={}, id="test")]),
+            AIMessage(content="done"),
+        ]
+    )
+    monkeypatch.setattr(paired, "ChatGoogleGenerativeAI", lambda **kw: fake)
+    monkeypatch.setattr(
+        paired,
+        "build_cards",
+        lambda _: [
+            series("hrv_rmssd", list(range(8)), "ms"),
+            series("sleep_duration", list(range(8)), "s"),
+        ],
+    )
+    core = SimpleNamespace(
+        settings=SimpleNamespace(
+            max_tool_calls=6, vertex_project="local", vertex_location="global"
+        ),
+        model=SimpleNamespace(info=SimpleNamespace(name="test")),
+    )
+    state = SimpleNamespace(evidence=[], records=[], request_spec=SimpleNamespace(baseline=None))
+    asyncio.run(paired.explain_pairs(core, state))
+    assert state.paired_analysis["agent_status"] == "completed"
+    assert "+1" in state.answer or "1.00" in state.answer

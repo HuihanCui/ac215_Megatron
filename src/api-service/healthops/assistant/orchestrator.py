@@ -66,6 +66,8 @@ class AssistantSettings:
     allow_today_override: bool = False
     narrative_enabled: bool = False
     narrative_timeout_seconds: float = 30.0
+    vertex_project: str | None = None
+    vertex_location: str = "global"
 
 
 class TodayOverrideNotAllowed(Exception):
@@ -269,7 +271,35 @@ class Assistant:
                 with span("execution_queue"):
                     await self._gate.acquire()
                 try:
-                    await self._run(request, user_id, state, deadline, context)
+                    from healthops.assistant import short_path
+
+                    if (
+                        self.settings.vertex_project
+                        and request_spec
+                        and request_spec.window
+                        and not request_spec.unresolved_fields
+                        and not state.channel_named
+                        and request_spec.intent in {"summary", "availability", "comparison"}
+                        and (request_spec.intent != "comparison" or request_spec.baseline)
+                    ):
+                        await short_path.execute(self, request, user_id, state, request_spec)
+                        if (
+                            state.status is None
+                            and short_path.relationship(context or request.question)
+                            and "sleep_duration" in request_spec.metrics
+                            and any(m in request_spec.metrics for m in ("hrv_sdnn", "hrv_rmssd"))
+                        ):
+                            from healthops.assistant.paired import explain_pairs
+
+                            if request_spec.intent == "comparison":
+                                current = request_spec.model_copy(
+                                    update={"intent": "summary", "baseline": None}
+                                )
+                                await short_path.execute(self, request, user_id, state, current)
+                            if state.status is None:
+                                await explain_pairs(self, state)
+                    else:
+                        await self._run(request, user_id, state, deadline, context)
                 finally:
                     self._gate.release()
         except TimeoutError:
@@ -878,6 +908,7 @@ class Assistant:
             )
         )
         return AskResponse(
+            paired_analysis=getattr(state, "paired_analysis", None),
             narrative_check_reason=state.narrative_check_reason,
             narrative_edit_attempted=state.narrative_edit_attempted,
             narrative_status=state.narrative_status,

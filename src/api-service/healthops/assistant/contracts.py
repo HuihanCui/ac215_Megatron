@@ -159,6 +159,9 @@ class ClarificationForm(BaseModel):
 
 
 class AskResponse(BaseModel):
+    paired_analysis: dict[str, Any] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     timing: TimingReport | None = None
     # Generated prose passes only basic checks; verified claims remain separate below.
     narrative_status: Literal["disabled", "generated", "fallback", "not_eligible"] = "disabled"

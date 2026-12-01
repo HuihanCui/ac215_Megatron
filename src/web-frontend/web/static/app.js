@@ -152,7 +152,7 @@ function svg(tag, attrs = {}, text) {
   if (text != null) n.textContent = text;
   return n;
 }
-function chart(channels, label) {
+function chart(channels, label, bars = false) {
   const wrap = el('div', null, 'interactive-chart');
   const tooltip = el('div', null, 'chart-tooltip'); tooltip.hidden = true; tooltip.setAttribute('role', 'tooltip');
   const node = svg('svg', { viewBox: '0 0 600 190', class: 'plot', role: 'group', 'aria-label': `${label}. Gaps indicate missing or unusable values.` });
@@ -160,7 +160,7 @@ function chart(channels, label) {
   const values = channels.flatMap(s => s.points.filter(p => p.quality === 'value').map(p => p.value));
   if (!values.length) return el('p', 'No reliable values in this range.', 'empty');
   let low = Math.min(...values), high = Math.max(...values);
-  const margin = (high - low) * .15 || Math.max(high * .1, 1); low = Math.max(0, low - margin); high += margin;
+  const margin = (high - low) * .15 || Math.max(high * .1, 1); low = Math.max(0, low - margin); high += margin; if (bars) low = 0;
   const x = day => 55 + dates.indexOf(day) / Math.max(1, dates.length - 1) * 525;
   const y = v => 145 - (v - low) / (high - low) * 120;
   for (let i = 0; i < 3; i++) {
@@ -178,7 +178,7 @@ function chart(channels, label) {
   };
   for (const channel of channels) {
     const group = svg('g', { class: `chart-channel ${channel.provider}`, 'data-provider': channel.provider });
-    for (const run of segments(channel.points)) group.append(svg('polyline', {
+    for (const run of (bars ? [] : segments(channel.points))) group.append(svg('polyline', {
       points: run.map(p => `${x(p.date)},${y(p.value)}`).join(' '), class: `series ${channel.provider}`,
     }));
     for (const p of channel.points.filter(p => p.quality === 'value')) {
@@ -198,6 +198,11 @@ function chart(channels, label) {
       hit.addEventListener('focus', show); hit.addEventListener('blur', clear);
       hit.addEventListener('click', show);
       hit.addEventListener('keydown', event => { if (event.key === 'Escape') { hit.blur(); clear(); } });
+      if (bars) {
+        const width = Math.min(20, 300 / dates.length);
+        group.append(svg('rect', {x:x(p.date)-width/2, y:y(p.value), width,
+          height:Math.max(1,y(0)-y(p.value)), fill:'currentColor'}));
+      }
       group.append(dot, hit);
     }
     node.append(group);
@@ -365,12 +370,74 @@ function renderTiming(response, target) {
   details.append(el('p', 'Model durations are included in their stage. Gateway durations include the API; do not add these totals together.', 'muted'));
   target.append(details);
 }
+function evidencePlot(card) {
+  const points = (card.rows || []).map(row => ({
+    date: row.date, value: Number(row.value), raw: row.value, quality: row.quality,
+  }));
+  const section = el('section');
+  section.append(el('h4', providerLabel(card.provider)), el('p', card.statistic || card.unit));
+  if (points.length === 1) section.append(el('strong', card.rows[0].display));
+  else {
+    const kinds = [...new Set((card.rows || []).filter(row => row.quality === 'value').map(row => row.kind))];
+    for (const kind of (kinds.length ? kinds : [null])) {
+      const series = points.map((point, i) => card.rows[i].kind === kind ? point : {...point, quality:'none'});
+      if (kinds.length > 1) section.append(el('p', kind.replaceAll('_',' ')));
+      section.append(chart([{provider:card.provider, unit:card.unit, points:series}], card.title, card.metric === 'steps'));
+    }
+  }
+  section.append(el('small', points.filter(p => p.quality === 'value').length + ' days with values · ' +
+    points.filter(p => p.quality === 'unusable').length + ' unusable · ' +
+    points.filter(p => p.quality === 'none').length + ' without records'));
+  return section;
+}
+
+function evidenceCharts(cards, target) {
+  const daily = cards.filter(c => c.kind === 'daily_table');
+  const metrics = [...new Set(daily.map(c => c.metric))];
+  if (!metrics.length) return;
+  const select = el('select');
+  select.setAttribute('aria-label', 'Metric');
+  for (const metric of metrics) {
+    const option = el('option', metric.replaceAll('_', ' ')); option.value = metric; select.append(option);
+  }
+  const panel = el('div');
+  const refresh = () => panel.replaceChildren(...daily.filter(c => c.metric === select.value).map(evidencePlot));
+  select.addEventListener('change', refresh);
+  if (metrics.length > 1) target.append(select);
+  target.append(panel); refresh();
+}
+
+function pairedPlot(series) {
+  const section = el('section');
+  section.append(el('h4', providerLabel(series.provider) + ' · ' + series.metric));
+  const points = series.points || [];
+  if (!points.length) return section;
+  const node = svg('svg', {viewBox:'0 0 420 180', role:'img', 'aria-label':'Sleep hours versus HRV in milliseconds'});
+  const xmax = Math.max(1,...points.map(p => p.hours)), ymax = Math.max(1,...points.map(p => p.ms));
+  node.append(svg('text',{x:8,y:14},ymax + ' ms'), svg('text',{x:300,y:175},xmax.toFixed(1) + ' h sleep'));
+  for (const p of points) {
+    const dot = svg('circle',{cx:36+350*p.hours/xmax,cy:150-125*p.ms/ymax,r:4});
+    dot.append(svg('title',{},p.date + ' · ' + p.hours.toFixed(1) + ' h · ' + p.ms + ' ms')); node.append(dot);
+  }
+  section.append(node); return section;
+}
+
 function renderAnswer(response, target) {
   target.replaceChildren(el('p', response.answer || 'No answer was returned.', 'answer-text'));
   if (response.status === 'needs_clarification') { target.append(clarification(response)); return; }
   target.append(el('p', explanationLabel(response), 'answer-meta'));
   if (response.completion_status === 'incomplete') target.append(el('p', 'Some requested information was not covered.', 'warning'));
   if (response.cards?.length) {
+    evidenceCharts(response.cards, target);
+    for (const series of response.paired_analysis?.series || []) target.append(pairedPlot(series));
+    if (response.paired_analysis?.reference === "https://en.wikipedia.org/wiki/Heart_rate_variability") {
+      if (response.paired_analysis.definition) target.append(el("p",response.paired_analysis.definition));
+      const link = el("a", "Background: heart rate variability (Wikipedia)"); link.href = response.paired_analysis.reference; target.append(link);
+    }
+    const review = response.paired_analysis?.further_reading;
+    if (review && /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/.test(review)) {
+      const link = el('a','Further reading: indexed review on PubMed'); link.href = review; target.append(link);
+    }
     const referencesOnly = response.cards.every(card => card.kind === 'reference');
     const details = el('details', null, 'answer-sources');
     details.append(el('summary', `${referencesOnly ? 'Sources' : 'Evidence and sources'} (${response.cards.length})`));
