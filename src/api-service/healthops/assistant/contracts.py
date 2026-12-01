@@ -146,7 +146,7 @@ class ClarificationOption(BaseModel):
 
 
 class ClarificationField(BaseModel):
-    id: Literal["intent", "metrics", "time_range", "baseline"]
+    id: Literal["intent", "metrics", "time_range", "baseline", "condition"]
     label: str
     selection: Literal["single", "multiple", "text"]
     options: list[ClarificationOption] = Field(default_factory=list)

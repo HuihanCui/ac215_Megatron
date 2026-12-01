@@ -26,6 +26,8 @@ class WindowProposal(BaseModel):
         "yesterday",
         "last_night",
         "past_7_days",
+        "past_14_days",
+        "previous_14_days",
         "past_15_days",
         "past_30_days",
         "previous_7_days",
@@ -49,6 +51,10 @@ class RouteProposal(BaseModel):
     metrics: list[Metric] = Field(default_factory=list, max_length=8)
     window: WindowProposal | None = None
     baseline: WindowProposal | None = None
+    condition_metric: Metric | None = Field(default=None, exclude_if=lambda v: v is None)
+    condition_direction: Literal["lower", "higher", "unchanged"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     public_topic: str = Field(
         default="",
         max_length=65,
@@ -91,6 +97,10 @@ class RouterArguments(BaseModel):
         description="Exact USER quote for the earlier comparison window; empty otherwise. "
         "'usual' is ambiguous, so use empty string.",
     )
+    condition_metric: Metric | None = Field(default=None, exclude_if=lambda v: v is None)
+    condition_direction: Literal["lower", "higher", "unchanged"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     public_topic: str = Field(
         default="",
         max_length=65,
@@ -119,6 +129,8 @@ class RouterArguments(BaseModel):
         return RouteProposal(
             public_topic=self.public_topic,
             public_kind=self.public_kind,
+            condition_metric=self.condition_metric,
+            condition_direction=self.condition_direction,
             route=self.decision,
             intent=self.task,
             metrics=self.metrics,
@@ -165,6 +177,10 @@ class RequestSpec(BaseModel):
     metrics: list[Metric]
     window: DateWindow | None
     baseline: DateWindow | None
+    condition_metric: Metric | None = Field(default=None, exclude_if=lambda v: v is None)
+    condition_direction: Literal["lower", "higher", "unchanged"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     public_topic: str = Field(
         default="",
         max_length=65,
@@ -184,6 +200,8 @@ ALIASES = {
         r"(?:past|last|recent) (?:7|seven) days|(?:7|seven) days|\u6700"
         r"\u8fd1[\u4e037]\u5929|\u8fc7\u53bb[\u4e037]\u5929|[\u4e037]\u5929"
     ),
+    "past_14_days": r"(?:last|past) (?:two weeks|2 weeks|14 days)",
+    "previous_14_days": r"previous (?:two weeks|2 weeks|14 days)",
     "past_15_days": (
         r"(?:past|last) (?:15|fifteen) days|(?:15|fifteen) days|\u6700"
         r"\u8fd1(?:15|\u5341\u4e94)\u5929|(?:15|\u5341\u4e94)\u5929"
@@ -257,6 +275,9 @@ def resolve_window(
         elif k.startswith("past_"):
             end = s.today
             start = end - timedelta(days=int(k.split("_")[1]) - 1)
+        elif k == "previous_14_days":
+            end = s.today - timedelta(days=14)
+            start = end - timedelta(days=13)
         elif k.startswith("previous_"):
             start, end = getattr(s, k + "_start"), getattr(s, k + "_end")
         elif k == "this_week":
@@ -536,7 +557,13 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
             "habit guidance. Pure public questions require no dates or metrics. "
             "For mixed questions keep the personal task and also set the public fields. "
             "Project questions use reference with empty public_topic. "
-            "Associations between two named metrics are summaries. "
+            "For a conditional comparison followed by association, use task comparison, "
+            "both metrics and both exact time phrases. Fill condition_metric with the metric "
+            "whose change must be checked and condition_direction with the trigger direction. "
+            "For example: Did RMSSD drop this week versus last week? If so, check its "
+            "relationship with sleep duration. Trigger metric hrv_rmssd, direction lower. "
+            "Leave condition fields absent for unconditional requests. "
+            "Standalone associations between two named metrics are summaries. "
             "Do not diagnose a condition or determine individual causality."
         )
     turn = await model_call(
@@ -617,7 +644,24 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
             p.route, p.reason = "unsupported", "out_of_scope"
         if len(confirmed_metrics) > 1 and "metrics" not in missing:
             missing.append("metrics")
+    conditional = (
+        p.intent == "comparison"
+        and len(confirmed_metrics) == 2
+        and p.condition_metric in confirmed_metrics
+        and p.condition_direction
+        and re.search(
+            r"\b(if|only when|provided that|in that case)\b|\u5982\u679c|\u82e5", dialogue, re.I
+        )
+    )
+    if (
+        not conditional
+        and len(confirmed_metrics) >= 2
+        and re.search(r"[?.;]\s*(?:and )?if (?:so|it did|that is the case)\b", dialogue, re.I)
+    ):
+        missing.append("condition")
     spec = RequestSpec(
+        condition_metric=p.condition_metric if conditional else None,
+        condition_direction=p.condition_direction if conditional else None,
         public_topic=p.public_topic if p.route != "unsupported" else "",
         public_kind=p.public_kind,
         intent=p.intent,
@@ -636,12 +680,20 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
 def clarification(spec: RequestSpec) -> str:
     # Unicode escapes keep public source English while providing localized UI strings.
     en = {
+        "condition": (
+            "Which metric should I compare first? Continue if it is lower, higher, or unchanged?"
+        ),
         "intent": "What recorded metric or reference topic would you like to explore?",
         "metrics": "Which metrics should I include: steps, sleep duration, or resting heart rate?",
         "time_range": "Which time range do you mean: past 7, 15 or 30 days, or explicit ISO dates?",
         "baseline": "What earlier, non-overlapping date range should I compare against?",
     }
     zh = {
+        "condition": (
+            "\u8bf7\u8bf4\u660e\u5148\u6bd4\u8f83\u54ea\u4e2a\u6307\u6807"
+            "\uff0c\u4ee5\u53ca\u5728\u4e0b\u964d\u3001\u4e0a\u5347\u8fd8"
+            "\u662f\u6301\u5e73\u65f6\u7ee7\u7eed\u3002"
+        ),
         "intent": (
             "\u4f60\u60f3\u67e5\u770b\u54ea\u4e2a\u6307\u6807\u6216\u53c2"
             "\u8003\u77e5\u8bc6\u4e3b\u9898\uff1f"

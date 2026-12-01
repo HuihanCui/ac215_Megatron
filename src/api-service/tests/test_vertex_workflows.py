@@ -51,46 +51,18 @@ def test_daily_summary_reports_observed_peak_and_addresses_sleeper():
     assert "longest recorded sleep was on 2026-11-02" in daily_sentence(card)
 
 
-def test_agent_uses_only_scoped_tools(monkeypatch):
-    import asyncio
-
-    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-    from langchain_core.messages import AIMessage
-
+def test_regular_association_needs_no_agent(monkeypatch):
     from healthops.assistant import paired
 
-    class Model(FakeMessagesListChatModel):
-        def bind_tools(self, tools, **kwargs):
-            assert {t.name for t in tools} == {
-                "paired_records",
-            }
-            return self
-
-    fake = Model(
-        responses=[
-            AIMessage(content="", tool_calls=[dict(name="paired_records", args={}, id="test")]),
-            AIMessage(content="done"),
-        ]
-    )
-    monkeypatch.setattr(paired, "ChatGoogleGenerativeAI", lambda **kw: fake)
-    monkeypatch.setattr(
-        paired,
-        "build_cards",
-        lambda _: [
-            series("hrv_rmssd", list(range(8)), "ms"),
-            series("sleep_duration", list(range(8)), "s"),
-        ],
-    )
-    core = SimpleNamespace(
-        settings=SimpleNamespace(
-            max_tool_calls=6, vertex_project="local", vertex_location="global"
-        ),
-        model=SimpleNamespace(info=SimpleNamespace(name="test")),
-    )
-    state = SimpleNamespace(evidence=[], records=[], request_spec=SimpleNamespace(baseline=None))
-    asyncio.run(paired.explain_pairs(core, state))
-    assert state.paired_analysis["agent_status"] == "completed"
-    assert "+1" in state.answer or "1.00" in state.answer
+    cards = [
+        series("hrv_rmssd", list(range(8)), "ms"),
+        series("sleep_duration", list(range(8)), "s"),
+    ]
+    monkeypatch.setattr(paired, "build_cards", lambda _: cards)
+    state = SimpleNamespace(evidence=[])
+    paired.explain_pairs(state)
+    assert state.paired_analysis["agent_status"] == "not_run"
+    assert "1.00" in state.answer
 
 
 def test_starter_questions_resolve_window_without_a_model():

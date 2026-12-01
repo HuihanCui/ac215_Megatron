@@ -214,7 +214,7 @@ class RoutedAssistant:
             with span("public_knowledge"):
                 try:
                     async with asyncio.timeout_at(deadline):
-                        source = (
+                        source = response.public_reference or (
                             await search_wikipedia(spec["public_topic"])
                             if spec["public_kind"] == "definition"
                             else await lookup(spec["public_topic"], "guidance")

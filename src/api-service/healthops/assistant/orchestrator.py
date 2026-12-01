@@ -289,6 +289,11 @@ class Assistant:
                         and request_spec.intent in {"summary", "availability", "comparison"}
                         and (request_spec.intent != "comparison" or request_spec.baseline)
                     ):
+                        if request_spec.condition_metric and request_spec.condition_direction:
+                            from healthops.assistant.conditional import analyze
+
+                            await analyze(self, request, user_id, state, request_spec, context)
+                            return self._response(state)
                         await short_path.execute(self, request, user_id, state, request_spec)
                         if (
                             state.status is None
@@ -297,15 +302,18 @@ class Assistant:
                         ):
                             from healthops.assistant.paired import explain_pairs
 
+                            baseline_answer = state.answer if request_spec.baseline else ""
                             if request_spec.intent == "comparison":
                                 current = request_spec.model_copy(
                                     update={"intent": "summary", "baseline": None}
                                 )
                                 await short_path.execute(self, request, user_id, state, current)
                             if state.status is None:
-                                await explain_pairs(
-                                    self, state, short_path.next_day(context or request.question)
+                                explain_pairs(
+                                    state, short_path.next_day(context or request.question)
                                 )
+                                if baseline_answer:
+                                    state.answer = baseline_answer + " " + state.answer
                     else:
                         await self._run(request, user_id, state, deadline, context)
                 finally:
@@ -899,23 +907,33 @@ class Assistant:
             if status in ("answered", "insufficient_data")
             else "not_applicable"
         )
-        report = (
-            coverage(state.request_spec, cards, state.records, state.claims)
-            if state.request_spec
-            else []
-        )
+        spec = state.request_spec
+        if spec and spec.condition_metric and getattr(state, "paired_analysis", None):
+            premise = spec.model_copy(update={"metrics": [spec.condition_metric]})
+            report = coverage(premise, cards, state.records, state.claims)
+            if "paired_records" in state.paired_analysis["operations"]:
+                summary = spec.model_copy(update={"intent": "summary", "baseline": None})
+                report.extend(coverage(summary, cards, state.records, state.claims))
+        else:
+            report = (
+                coverage(state.request_spec, cards, state.records, state.claims)
+                if state.request_spec
+                else []
+            )
         completion = (
             "not_checked"
             if state.request_spec is None or status == "refused"
             else (
                 "complete"
                 if report
+                and getattr(state, "paired_analysis", {}).get("agent_status") != "partial"
                 and all(item.reported for item in report)
                 and explanation_status in {"verified", "model_generated"}
                 else "incomplete"
             )
         )
         return AskResponse(
+            public_reference=getattr(state, "public_reference", None),
             paired_analysis=getattr(state, "paired_analysis", None),
             narrative_check_reason=state.narrative_check_reason,
             narrative_edit_attempted=state.narrative_edit_attempted,

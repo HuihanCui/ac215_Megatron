@@ -1,18 +1,11 @@
 """Within-source descriptive metric comparisons, scoped to returned cards."""
 
-import asyncio
-import logging
 from datetime import date, timedelta
 from itertools import combinations
 from statistics import StatisticsError, correlation
 
-from deepagents import create_deep_agent
-from langchain.agents.middleware import AgentMiddleware
-from langchain_google_genai import ChatGoogleGenerativeAI
-
 from healthops.assistant.cards import build_cards
 from healthops.assistant.presentation import provider_name
-from healthops.timing import span
 
 
 def pair_cards(cards, next_day=False):
@@ -79,31 +72,10 @@ def pair_cards(cards, next_day=False):
     return result
 
 
-class DomainToolsOnly(AgentMiddleware):
-    def __init__(self, tool_budget):
-        self.tool_budget = tool_budget
-        self.model_budget = 3
-
-    async def awrap_model_call(self, request, handler):
-        if self.model_budget <= 0:
-            raise ValueError("Model budget reached")
-        self.model_budget -= 1
-        tools = [t for t in request.tools if getattr(t, "name", "") in {"paired_records"}]
-        return await handler(request.override(tools=tools))
-
-    async def awrap_tool_call(self, request, handler):
-        if request.tool_call["name"] not in {
-            "paired_records",
-        }:
-            raise ValueError("Unsupported analysis tool")
-        if self.tool_budget <= 0:
-            raise ValueError("Tool budget reached")
-        self.tool_budget -= 1
-        return await handler(request)
-
-
-async def explain_pairs(core, state, next_day=False):
+def explain_pairs(state, next_day=False, providers=None):
     pairs = pair_cards(build_cards(state.evidence), next_day)
+    if providers is not None:
+        pairs = [series for series in pairs if series["provider"] in providers]
     state.paired_analysis = {"series": pairs, "reference": None, "agent_status": "not_run"}
     summaries = []
     for series in pairs:
@@ -115,6 +87,13 @@ async def explain_pairs(core, state, next_day=False):
         label = f"{provider} {x} and {y}"
         if not count:
             detail = "there were no dates with both measurements"
+        elif count == 1:
+            point = series["points"][0]
+            detail = (
+                f"{x} was {point['x']:g} {series['x_unit']} and "
+                f"{y} was {point['y']:g} {series['y_unit']}. "
+                "One observation cannot show an association"
+            )
         elif r is None:
             points = series["points"]
             x_values = [point["x"] for point in points]
@@ -142,63 +121,9 @@ async def explain_pairs(core, state, next_day=False):
                 detail += (
                     ". With so few observations, one day can change this pattern substantially"
                 )
-        summaries.append(f"Across {count} paired days in your {label} records, {detail}.")
+        days = "day" if count == 1 else "days"
+        summaries.append(f"Across {count} paired {days} in your {label} records, {detail}.")
     state.answer = " ".join(summaries) or "No comparable same-source records for these metrics."
     if next_day:
         state.answer += " Each sleep date is paired with the following local date."
     state.answer += " These observations cannot establish cause."
-    if state.request_spec.baseline:
-        baseline = [c for c in build_cards(state.evidence) if c.kind == "comparison"]
-        for card in baseline:
-            state.answer += f" {card.provider} {card.metric} versus baseline: {card.direction}."
-
-    if not pairs:
-        return
-
-    def paired_records() -> str:
-        """Inspect pair counts and descriptive association for the confirmed window."""
-        return state.answer
-
-    try:
-        model = ChatGoogleGenerativeAI(
-            model=core.model.info.name.removeprefix("google/"),
-            vertexai=True,
-            project=core.settings.vertex_project,
-            location=core.settings.vertex_location,
-            max_tokens=256,
-            max_retries=0,
-        )
-        agent = create_deep_agent(
-            model=model,
-            tools=[paired_records],
-            middleware=[
-                DomainToolsOnly(max(0, min(core.settings.max_tool_calls, 6) - len(state.records)))
-            ],
-            system_prompt=(
-                "Write the answer by copying the supplied verified findings verbatim. "
-                "Optionally introduce them with: Here is what your paired records show. "
-            ),
-        )
-        with span("paired_agent"):
-            async with asyncio.timeout(12):
-                result = await agent.ainvoke(
-                    {
-                        "messages": [
-                            {
-                                "role": "user",
-                                "content": state.answer,
-                            }
-                        ]
-                    },
-                    config={"recursion_limit": 6},
-                )
-        draft = result["messages"][-1].text.strip()
-        if draft in {state.answer, "Here is what your paired records show. " + state.answer}:
-            state.answer = draft
-            state.paired_analysis["writer_status"] = "used"
-        else:
-            state.paired_analysis["writer_status"] = "fallback"
-        state.paired_analysis["agent_status"] = "completed"
-    except Exception as exc:
-        state.paired_analysis["agent_status"] = "unavailable"
-        logging.getLogger(__name__).info("Paired writer unavailable (%s)", type(exc).__name__)

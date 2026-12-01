@@ -2,6 +2,8 @@
 
 Explore your records and find sourced guidance on everyday health habits. HealthOps uses project documentation for connector questions, Wikipedia for public concepts, and CDC passages for general sleep and activity habits.
 
+A two-metric association with a fixed window uses deterministic same-source pairing. For a conditional request such as “Did my resting heart rate drop this week compared with last week? If so, was it related to my heart rate?”, Deep Agents checks the comparison before deciding whether to request paired observations. The server restricts the follow-up to qualifying sources and renders the checked findings.
+
 Harvard APCOMP215 Course Project
 
 HealthOps answers questions about a person's own wearable data (Apple Watch through HealthKit,
