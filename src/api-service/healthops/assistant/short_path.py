@@ -33,6 +33,9 @@ def daily_sentence(card):
     if len({r.kind for r in rows}) > 1:
         return f"{label}: recording method varies; see daily values."
     change = Decimal(last.value) - Decimal(first.value)
+    change = change.quantize(Decimal("0.1")).normalize()
+    if not change:
+        change = Decimal(0)
     peak = max(rows, key=lambda row: Decimal(row.value))
     peak_note = f" Peak {peak.display} ({peak.date})." if peak not in (first, last) else ""
     return (
@@ -100,12 +103,22 @@ async def execute(core, request, user_id, state, spec):
     state.explanation_status = "verified" if valid else "unverified"
     if not valid:
         state.answer = "Available evidence is shown below."
-    elif len(spec.metrics) > 1:
-        state.answer = (
-            "Daily records by metric and source are shown below."
-            if tool == "daily_summary"
-            else "See each metric's comparison below."
-        )
+    elif len(spec.metrics) > 1 and tool == "daily_summary":
+        observations = []
+        for card in cards[previous_cards:]:
+            rows = [r for r in card.rows if r.quality == "value"]
+            if len(rows) < 2 or len({r.kind for r in rows}) != 1:
+                observations.append(daily_sentence(card))
+                continue
+            first, last = rows[0], rows[-1]
+            delta = Decimal(last.value) - Decimal(first.value)
+            direction = "increased" if delta > 0 else "decreased" if delta < 0 else "was unchanged"
+            label = f"{provider_name(card.provider)} {card.metric.replace('_', ' ')}"
+            observations.append(
+                f"{label} {direction} from {first.display} ({first.date}) "
+                f"to {last.display} ({last.date})."
+            )
+        state.answer = " ".join(observations)
     else:
         state.answer = " ".join(
             daily_sentence(c) if c.kind == "daily_table" else claim.sentence

@@ -392,7 +392,7 @@ function evidencePlot(card) {
 }
 
 function evidenceCharts(cards, target) {
-  const daily = cards.filter(c => c.kind === 'daily_table');
+  const daily = cards.filter(c => c.kind === 'daily_table' && typeof c.metric === 'string' && c.metric);
   const metrics = [...new Set(daily.map(c => c.metric))];
   if (!metrics.length) return;
   const select = el('select');
@@ -412,12 +412,27 @@ function pairedPlot(series) {
   section.append(el('h4', providerLabel(series.provider) + ' · ' + series.metric));
   const points = series.points || [];
   if (!points.length) return section;
-  const node = svg('svg', {viewBox:'0 0 420 180', role:'img', 'aria-label':'Sleep hours versus HRV in milliseconds'});
-  const xmax = Math.max(1,...points.map(p => p.hours)), ymax = Math.max(1,...points.map(p => p.ms));
-  node.append(svg('text',{x:8,y:14},ymax + ' ms'), svg('text',{x:300,y:175},xmax.toFixed(1) + ' h sleep'));
+  const node = svg('svg', {viewBox:'0 0 600 210', class:'plot paired-plot', role:'img',
+    'aria-label':'Sleep duration in hours versus HRV in milliseconds; one point per paired day'});
+  const bounds = values => {
+    const min = Math.min(...values), max = Math.max(...values);
+    const pad = Math.max((max - min) * 0.15, 0.2);
+    return [Math.max(0,min-pad), max+pad];
+  };
+  const [xmin,xmax] = bounds(points.map(p => p.hours));
+  const [ymin,ymax] = bounds(points.map(p => p.ms));
+  for (let i = 0; i <= 4; i++) {
+    const fraction = i/4, x = 64+490*fraction, y = 156-125*fraction;
+    node.append(svg('line',{x1:64,x2:554,y1:y,y2:y,class:'grid'}),
+      svg('text',{x:52,y:y+3,'text-anchor':'end'},(ymin+(ymax-ymin)*fraction).toFixed(1)),
+      svg('text',{x,y:176,'text-anchor':'middle'},(xmin+(xmax-xmin)*fraction).toFixed(1)));
+  }
+  node.append(svg('text',{x:10,y:16},'HRV (ms)'),svg('text',{x:310,y:198,'text-anchor':'middle'},'Sleep duration (hours)'));
   for (const p of points) {
-    const dot = svg('circle',{cx:36+350*p.hours/xmax,cy:150-125*p.ms/ymax,r:4});
-    dot.append(svg('title',{},p.date + ' · ' + p.hours.toFixed(1) + ' h · ' + p.ms + ' ms')); node.append(dot);
+    const label = p.date+' · '+p.hours.toFixed(2)+' h · '+p.ms+' ms';
+    const dot = svg('circle',{cx:64+490*(p.hours-xmin)/(xmax-xmin),cy:156-125*(p.ms-ymin)/(ymax-ymin),
+      r:3.5,fill:'#157575',tabindex:0,'aria-label':label});
+    dot.append(svg('title',{},label)); node.append(dot);
   }
   section.append(node); return section;
 }
@@ -433,6 +448,12 @@ function renderAnswer(response, target) {
     if (response.paired_analysis?.reference === "https://en.wikipedia.org/wiki/Heart_rate_variability") {
       if (response.paired_analysis.definition) target.append(el("p",response.paired_analysis.definition));
       const link = el("a", "Background: heart rate variability (Wikipedia)"); link.href = response.paired_analysis.reference; target.append(link);
+    }
+    if (response.paired_analysis && !response.paired_analysis.reference) {
+      const status = response.paired_analysis.wikipedia_status;
+      target.append(el('p',status === 'unavailable' ? 'Wikipedia lookup unavailable.' :
+        status === 'no_extract' ? 'Wikipedia returned no matching definition.' :
+        'Wikipedia lookup status unavailable.', 'muted'));
     }
     const review = response.paired_analysis?.further_reading;
     if (review && /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d+\/$/.test(review)) {

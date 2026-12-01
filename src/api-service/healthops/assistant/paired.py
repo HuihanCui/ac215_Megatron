@@ -79,6 +79,40 @@ class DomainToolsOnly(AgentMiddleware):
         return await handler(request)
 
 
+async def load_wikipedia(analysis):
+    analysis["wikipedia_status"] = "no_extract"
+    try:
+        url = "https://en.wikipedia.org/w/api.php"
+        async with httpx.AsyncClient(timeout=4) as client:
+            response = await client.get(
+                url,
+                params=dict(
+                    action="query",
+                    format="json",
+                    titles="Heart rate variability",
+                    prop="info|extracts",
+                    exintro=1,
+                    explaintext=1,
+                    exsentences=1,
+                    inprop="url",
+                ),
+                headers={
+                    "User-Agent": (
+                        "HealthOps/1.0 (https://github.com/HuihanCui/ac215_Megatron; "
+                        "educational medical terminology lookup)"
+                    )
+                },
+            )
+            response.raise_for_status()
+            page = next(iter(response.json()["query"]["pages"].values()))
+            if page.get("title") == "Heart rate variability" and page.get("extract", "").strip():
+                analysis["wikipedia_status"] = "retrieved"
+                analysis["definition"] = page.get("extract", "")[:500]
+                analysis["reference"] = "https://en.wikipedia.org/wiki/Heart_rate_variability"
+    except (httpx.HTTPError, ValueError, KeyError, StopIteration, TypeError):
+        analysis["wikipedia_status"] = "unavailable"
+
+
 async def explain_pairs(core, state):
     pairs = pair_cards(build_cards(state.evidence))
     state.paired_analysis = {"series": pairs, "reference": None, "agent_status": "not_run"}
@@ -100,6 +134,8 @@ async def explain_pairs(core, state):
                 + f" (Pearson r = {r:.2f})"
             )
         )
+        if count < 7:
+            detail = "at least 7 paired days are required to estimate the association"
         summaries.append(f"{series['provider']} {series['metric']}: {count} paired days, {detail}.")
     state.answer = " ".join(summaries) or "No comparable same-source sleep and HRV records."
     state.answer += " Pairing uses local calendar dates. These observations cannot establish cause."
@@ -113,6 +149,8 @@ async def explain_pairs(core, state):
             state.answer += f" {card.provider} {card.metric} versus baseline: {card.direction}."
     else:
         state.answer += " A change from your usual HRV requires a separate baseline."
+    with span("wikipedia_lookup"):
+        await load_wikipedia(state.paired_analysis)
     if not pairs:
         return
 
@@ -120,32 +158,9 @@ async def explain_pairs(core, state):
         """Inspect pair counts and descriptive association for the confirmed window."""
         return state.answer
 
-    async def hrv_reference() -> str:
-        """Retrieve a Wikipedia background reference defining heart rate variability."""
-        url = "https://en.wikipedia.org/w/api.php"
-        async with httpx.AsyncClient(timeout=4) as client:
-            response = await client.get(
-                url,
-                params=dict(
-                    action="query",
-                    format="json",
-                    titles="Heart rate variability",
-                    prop="info|extracts",
-                    exintro=1,
-                    explaintext=1,
-                    exsentences=1,
-                    inprop="url",
-                ),
-                headers={"User-Agent": "HealthOps-Academic-Demo/1.0"},
-            )
-            response.raise_for_status()
-            page = next(iter(response.json()["query"]["pages"].values()))
-            if page.get("title") == "Heart rate variability" and "missing" not in page:
-                state.paired_analysis["definition"] = page.get("extract", "")[:500]
-                state.paired_analysis["reference"] = (
-                    "https://en.wikipedia.org/wiki/Heart_rate_variability"
-                )
-        return "Reference checked."
+    def hrv_reference() -> str:
+        """Read the public HRV background lookup result for this request."""
+        return state.paired_analysis.get("definition") or state.paired_analysis["wikipedia_status"]
 
     async def research_reference() -> str:
         """Find a review about sleep duration and HRV for optional further reading."""

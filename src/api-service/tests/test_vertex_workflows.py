@@ -9,7 +9,7 @@ def series(metric, values, unit):
         SimpleNamespace(
             date=f"2026-11-{day:02d}",
             value=value,
-            display=f"{value} {unit}",
+            display=f"{float(value):g} {unit}" if value is not None else "No data",
             quality="none" if value is None else "value",
             kind="daily_summary",
         )
@@ -37,7 +37,7 @@ def test_same_source_pairs_keep_zero_and_drop_missing():
 
 
 def test_daily_summary_uses_actual_endpoints():
-    card = series("resting_heart_rate", [None, "52", "65", "59"], "bpm")
+    card = series("resting_heart_rate", [None, "52.000000", "65", "59.000000"], "bpm")
     assert "52 bpm (2026-11-02) to 59 bpm (2026-11-04), change +7 bpm" in daily_sentence(card)
 
 
@@ -58,6 +58,10 @@ def test_agent_uses_only_scoped_tools(monkeypatch):
             }
             return self
 
+    async def wiki(analysis):
+        analysis["wikipedia_status"] = "unavailable"
+
+    monkeypatch.setattr(paired, "load_wikipedia", wiki)
     fake = Model(
         responses=[
             AIMessage(content="", tool_calls=[dict(name="paired_records", args={}, id="test")]),
