@@ -24,23 +24,38 @@ def relationship(question):
 
 def daily_sentence(card):
     rows = [r for r in card.rows if r.quality == "value"]
-    label = f"{provider_name(card.provider)} {card.metric.replace('_', ' ')}"
+    metric = {"hrv_rmssd": "HRV (RMSSD)", "hrv_sdnn": "HRV (SDNN)"}.get(
+        card.metric, card.metric.replace("_", " ")
+    )
+    source = provider_name(card.provider)
     if not rows:
-        return f"{label}: no reliable values."
+        return f"There are no reliable {metric} values from {source} in this period."
     first, last = rows[0], rows[-1]
     if len(rows) == 1:
-        return f"{label}: {last.display} on {last.date}."
+        return f"{source} recorded one {metric} value: {last.display} on {last.date}."
     if len({r.kind for r in rows}) > 1:
-        return f"{label}: recording method varies; see daily values."
-    change = Decimal(last.value) - Decimal(first.value)
-    change = change.quantize(Decimal("0.1")).normalize()
-    if not change:
-        change = Decimal(0)
+        return f"{source} used different methods to record your {metric}; see the daily values."
     peak = max(rows, key=lambda row: Decimal(row.value))
-    peak_note = f" Peak {peak.display} ({peak.date})." if peak not in (first, last) else ""
+    low = min(rows, key=lambda row: Decimal(row.value))
+    if card.metric == "sleep_duration":
+
+        def duration(row):
+            return row.display.split(" (")[0]
+
+        if Decimal(low.value) == Decimal(peak.value):
+            return f"You have been sleeping {duration(peak)} on each day recorded by {source}."
+        return (
+            f"You have been sleeping between {duration(low)} and {duration(peak)} "
+            f"on the days recorded by {source}. Your longest recorded sleep was on {peak.date}. "
+            f"Your latest was {duration(last)} on {last.date}."
+        )
+    change = (Decimal(last.value) - Decimal(first.value)).quantize(Decimal("0.1")).normalize()
+    if Decimal(peak.value) == Decimal(low.value):
+        return f"Your {metric} stayed at {last.display} on the days recorded by {source}."
     return (
-        f"{label}: {first.display} ({first.date}) to {last.display} ({last.date}), "
-        f"change {change:+f} {card.unit}.{peak_note}"
+        f"Your {metric} went from {first.display} ({first.date}) to {last.display} "
+        f"({last.date}), change {change or Decimal(0):+f} {card.unit}. "
+        f"The highest recorded by {source} was {peak.display} on {peak.date}."
     )
 
 
@@ -103,24 +118,8 @@ async def execute(core, request, user_id, state, spec):
     state.explanation_status = "verified" if valid else "unverified"
     if not valid:
         state.answer = "Available evidence is shown below."
-    elif len(spec.metrics) > 1 and tool == "daily_summary":
-        observations = []
-        for card in cards[previous_cards:]:
-            rows = [r for r in card.rows if r.quality == "value"]
-            if len(rows) < 2 or len({r.kind for r in rows}) != 1:
-                observations.append(daily_sentence(card))
-                continue
-            first, last = rows[0], rows[-1]
-            delta = Decimal(last.value) - Decimal(first.value)
-            direction = "increased" if delta > 0 else "decreased" if delta < 0 else "was unchanged"
-            label = f"{provider_name(card.provider)} {card.metric.replace('_', ' ')}"
-            observations.append(
-                f"{label} {direction} from {first.display} ({first.date}) "
-                f"to {last.display} ({last.date})."
-            )
-        state.answer = " ".join(observations)
     else:
-        state.answer = " ".join(
+        state.answer = "\n\n".join(
             daily_sentence(c) if c.kind == "daily_table" else claim.sentence
-            for c, claim in zip(cards, state.claims)
+            for c, claim in zip(cards[previous_cards:], state.claims[previous_cards:])
         )

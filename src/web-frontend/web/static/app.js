@@ -137,10 +137,10 @@ async function refreshDemoWindow() {
   return state.refreshing;
 }
 function suggestions() {
-  const end = state.config.end_date, start = shiftDate(end, -6);
   $('suggestions').replaceChildren();
-  for (const question of [`How did my resting heart rate change from ${start} to ${end}?`,
-    `Show my steps from ${start} to ${end}.`, 'How have I been doing recently?']) {
+  for (const question of ['How did my resting heart rate change over the past 7 days?',
+    'How have my sleep duration and steps varied over the past 15 days?',
+    'Was my HRV RMSSD related to my sleep duration over the past 30 days?']) {
     const button = el('button', question); button.type = 'button';
     button.addEventListener('click', () => { $('question').value = question; $('question').focus(); });
     $('suggestions').append(button);

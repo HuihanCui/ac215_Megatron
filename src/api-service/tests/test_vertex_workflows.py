@@ -41,6 +41,16 @@ def test_daily_summary_uses_actual_endpoints():
     assert "52 bpm (2026-11-02) to 59 bpm (2026-11-04), change +7 bpm" in daily_sentence(card)
 
 
+def test_daily_summary_reports_observed_peak_and_addresses_sleeper():
+    card = series("hrv_rmssd", [38, None, 46, 26], "ms")
+    assert "46 ms on 2026-11-03" in daily_sentence(card)
+    card = series("sleep_duration", [21600, 28800, 25200], "s")
+    for row, hours in zip(card.rows, (6, 8, 7)):
+        row.display = f"{hours} h ({row.value} s)"
+    assert daily_sentence(card).startswith("You have been sleeping between 6 h and 8 h")
+    assert "longest recorded sleep was on 2026-11-02" in daily_sentence(card)
+
+
 def test_agent_uses_only_scoped_tools(monkeypatch):
     import asyncio
 
