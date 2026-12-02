@@ -1,7 +1,10 @@
 """Serve static UI and forward a fixed set of authenticated synthetic API operations."""
 
+import hashlib
 import json
 import os
+import re
+import secrets
 import time
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
@@ -21,6 +24,8 @@ ALLOWED = {
     ("POST", "v1/assistant/ask"),
 }
 PUBLIC_SESSION = "public-synthetic-demo"  # A UI marker, never an API credential.
+VISITOR_COOKIE = "__Host-healthops-visitor"
+VISITOR_HEADER = "X-HealthOps-Demo-Visitor"
 PUBLIC_CONFIG_KEYS = {"version", "timezone", "start_date", "end_date"}
 SECURITY_HEADERS = {
     "Cache-Control": "no-store",
@@ -209,11 +214,28 @@ def create_app(
                     else "Run make web-demo to initialize or renew the demo account."
                 ),
             ) from None
-        return {"token": PUBLIC_SESSION if public_origin else token}
+        if not public_origin:
+            return {"token": token}
+        response = JSONResponse({"token": PUBLIC_SESSION})
+        visitor = request.cookies.get(VISITOR_COOKIE, "")
+        if not re.fullmatch("[0-9a-f]{64}", visitor):
+            visitor = secrets.token_hex(32)
+        response.set_cookie(
+            VISITOR_COOKIE,
+            visitor,
+            httponly=True,
+            secure=True,
+            samesite="strict",
+            path="/",
+            max_age=30 * 86400,
+        )
+        return response
 
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     async def proxy(path: str, request: Request):
-        if (request.method, path) not in ALLOWED:
+        journal_read = request.method == "GET" and path in {"v1/journal/events", "v1/journal/days"}
+        local_write = not public_origin and request.method == "POST" and path == "v1/journal/events"
+        if not (journal_read or local_write) and (request.method, path) not in ALLOWED:
             raise HTTPException(404, "Operation not available in this demo.")
         auth = request.headers.get("authorization", "")
         if not auth.startswith("Bearer ") or len(auth) > 520:
@@ -234,6 +256,15 @@ def create_app(
                 raise HTTPException(413, "Request is too large.")
         client = request.app.state.upstream
         forwarded = {"Authorization": auth, "Content-Type": "application/json"}
+
+        visitor_request = public_origin and (journal_read or path == "v1/assistant/ask")
+        if visitor_request:
+            visitor = request.cookies.get(VISITOR_COOKIE, "")
+            if not re.fullmatch("[0-9a-f]{64}", visitor):
+                raise HTTPException(401, "Reconnect to establish your visitor session.")
+            forwarded[VISITOR_HEADER] = hashlib.sha256(visitor.encode()).hexdigest()
+        if local_write or path == "v1/assistant/ask":
+            forwarded["X-HealthOps-Data-Kind"] = "synthetic"
 
         async def upstream_call(stage, method, path, **kwargs):
             started = time.perf_counter()
@@ -258,6 +289,8 @@ def create_app(
                 raise HTTPException(
                     403, "The synthetic demo account does not match its configuration."
                 )
+            if visitor_request and identity.headers.get("X-HealthOps-Visitor-Scope") != "1":
+                raise HTTPException(503, "The API does not yet support private visitor journals.")
             if path == "v1/me":
                 return relay(identity)
             result = await upstream_call(

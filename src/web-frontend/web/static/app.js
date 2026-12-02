@@ -1,3 +1,5 @@
+import { journalEntryLabel } from './domain.js';
+import { drawBody } from './body-map.js';
 import { METRICS, providerLabel, shiftDate, seriesFrom, segments, formatValue,
   explanationLabel, clarificationReply, requestTimeoutMs } from './domain.js';
 
@@ -14,8 +16,9 @@ function el(tag, text, cls) {
 function notice(id, message) { $(id).textContent = message; $(id).hidden = !message; }
 function route() {
   let page = location.hash.slice(1) || 'overview';
-  if (!['overview', 'ask'].includes(page)) page = 'overview';
-  for (const name of ['overview', 'ask']) $(`${name}-page`).hidden = name !== page;
+  if (!['overview', 'ask', 'journal'].includes(page)) page = 'overview';
+  for (const name of ['overview', 'ask', 'journal']) $(`${name}-page`).hidden = name !== page;
+  if (page === "journal" && state.token) loadJournal();
   for (const link of document.querySelectorAll('[data-page]')) {
     if (link.dataset.page === page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -38,6 +41,8 @@ function clearIdentity() {
   endRequest(); state.chartEpoch++; state.token = ''; state.user = null; state.config = null; state.retryAt = 0;
   $('identity').textContent = 'Synthetic demo'; $('turns').replaceChildren(); $('charts').replaceChildren();
   $('charts').setAttribute('aria-busy', 'false');
+  for (const id of ['jentries','jstatus','jweek','jmonth','jfront','jback']) $(id).replaceChildren();
+  $('jday').value = ''; state.journalReceipt=null; state.lastSubmission=null;
   $('question').value = ''; $('suggestions').replaceChildren();
   sessionNotice('The demo session ended. Retry to continue.', true);
   $('overview-progress').textContent = ''; setBusy(false); route();
@@ -96,9 +101,10 @@ async function connectDemo() {
     if (epoch !== state.epoch) return;
     if (user.data_mode !== 'synthetic') throw new Error('This demo is temporarily unavailable.');
     state.token = token; state.user = user; state.config = config;
+    if (config.public_session) $('demo-scope').textContent = 'Shared sample history. Your workouts and meals belong to this browser profile.';
     notice('global-notice', '');
     $('identity').textContent = `Synthetic demo · ${config.timezone}`;
-    $('end-date').value = config.end_date;
+    setOverviewDate(config);
     sessionNotice(''); suggestions(); route();
     clearTimeout(timeout);
     await loadOverview();
@@ -122,7 +128,7 @@ async function refreshDemoWindow() {
     if (config.end_date === state.config.end_date && config.version === state.config.version) return false;
     endRequest('The demo has refreshed for today. Start a new question with the updated dates.');
     $('turns').replaceChildren(); $('question').value = '';
-    state.config = config; $('end-date').value = config.end_date;
+    state.config = config; setOverviewDate(config);
     suggestions(); await loadOverview();
     return true;
   })().catch(() => {
@@ -138,8 +144,8 @@ async function refreshDemoWindow() {
 }
 function suggestions() {
   $('suggestions').replaceChildren();
-  for (const question of ['How did my resting heart rate change over the past 7 days?',
-    'How have my sleep duration and steps varied over the past 15 days?',
+  for (const question of ['Yesterday I trained legs, had a chicken salad for lunch, and ate Hainanese chicken rice for dinner.',
+    'How did I sleep after leg day last week? If I slept less than usual, check whether I also went to bed later on those nights.',
     'Was my HRV RMSSD related to my sleep duration over the past 30 days?']) {
     const button = el('button', question); button.type = 'button';
     button.addEventListener('click', () => { $('question').value = question; $('question').focus(); });
@@ -238,8 +244,18 @@ function metricCard(metric, response) {
   for (const channel of channels) details.append(el('h3', providerLabel(channel.provider)), table(['Date', 'Value'], channel.points.map(p => [p.date, p.quality === 'unusable' ? 'No reliable value' : formatValue(p.raw, channel.unit)])));
   card.append(details); return card;
 }
+function setOverviewDate(config) {
+  const input = $('end-date');
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: config.timezone, year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date());
+  input.max = config.end_date < today ? config.end_date : today;
+  input.value = input.max;
+}
 async function loadOverview() {
-  if (!state.user || !$('end-date').value) return;
+  if (!state.user) return;
+  const input = $('end-date');
+  if (!input.value || input.value > input.max) input.value = input.max;
   const epoch = ++state.chartEpoch;
   const end = $('end-date').value, start = shiftDate(end, 1 - state.range), timezone = state.config.timezone;
   $('refresh').disabled = true; $('overview-progress').textContent = 'Loading daily values…';
@@ -321,9 +337,47 @@ function clarification(response) {
   const form = response.clarification;
   if (!form || form.version !== 1) return el('p', 'Type the missing details in the question box.', 'notice');
   const block = el('section', null, 'clarification'), selected = {};
-  block.append(el('h3', 'Let’s make it specific'));
-  const custom = el('input'); custom.placeholder = 'Your dates, metric, or correction'; custom.setAttribute('aria-label', 'Additional clarification');
-  const confirm = el('button', 'Confirm scope', 'primary'); confirm.type = 'button'; confirm.disabled = true;
+  const translations = {
+  "en": [
+    "Let\u2019s make it specific",
+    "Your dates, metric, or correction",
+    "Confirm scope",
+    "Cancel",
+    "Clarification cancelled"
+  ],
+  "it": [
+    "Specifica la richiesta",
+    "Date, metrica o correzione",
+    "Conferma",
+    "Annulla",
+    "Richiesta annullata"
+  ],
+  "es": [
+    "Aclara tu consulta",
+    "Fechas, m\u00e9trica o correcci\u00f3n",
+    "Confirmar",
+    "Cancelar",
+    "Consulta cancelada"
+  ],
+  "fr": [
+    "Pr\u00e9cisez votre demande",
+    "Dates, mesure ou correction",
+    "Confirmer",
+    "Annuler",
+    "Demande annul\u00e9e"
+  ],
+  "zh": [
+    "\u8bf7\u8865\u5145\u4fe1\u606f",
+    "\u65e5\u671f\u3001\u6307\u6807\u6216\u66f4\u6b63",
+    "\u786e\u8ba4",
+    "\u53d6\u6d88",
+    "\u5df2\u53d6\u6d88"
+  ]
+};
+  const [title, placeholder, submit, cancelText, cancelled] = translations[form.language] || translations.en;
+  block.append(el('h3', title));
+  const custom = el('input'); custom.placeholder = placeholder; custom.setAttribute('aria-label', placeholder);
+  const confirm = el('button', submit, 'primary'); confirm.type = 'button'; confirm.disabled = true;
   const update = () => { confirm.disabled = !clarificationReply(form, selected, custom.value).trim(); };
   for (const field of form.fields) {
     const fieldset = el('fieldset'); fieldset.append(el('legend', field.label)); const options = el('div', null, 'choices');
@@ -343,7 +397,7 @@ function clarification(response) {
   }
   custom.addEventListener('input', update); block.append(custom);
   confirm.addEventListener('click', () => { $('question').value = clarificationReply(form, selected, custom.value); ask(); });
-  const cancel = el('button', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => { endRequest('Clarification cancelled. Start a new question.'); collapseClarifications('Clarification cancelled'); $('question').value = ''; });
+  const cancel = el('button', cancelText); cancel.type = 'button'; cancel.addEventListener('click', () => { endRequest(cancelled); collapseClarifications(cancelled); $('question').value = ''; });
   const actions = el('div', null, 'actions'); actions.append(confirm, cancel); block.append(actions); return block;
 }
 function renderTiming(response, target) {
@@ -451,6 +505,16 @@ function pairedPlot(series) {
 
 function renderAnswer(response, target) {
   target.replaceChildren(el('p', response.answer || 'No answer was returned.', 'answer-text'));
+  for (const day of new Set((response.journal_evidence || []).map(row => row.day))) {
+    const link = el('a', day + ' · Workouts & meals'); link.href = '#journal';
+    link.onclick = () => { $('jday').value = day; };
+    target.append(link);
+  }
+  if(response.journal_receipt){
+    const undo=el('button','Undo','quiet');
+    undo.onclick=()=>{state.journalReceipt=response.journal_receipt; $('question').value='Undo my last entry'; ask();};
+    target.append(undo);
+  }
   const publicSource = response.public_reference;
   if (publicSource?.status === 'used' && /^https:\/\/(en\.wikipedia\.org\/wiki\/|www\.cdc\.gov\/)/.test(publicSource.url)) {
     const link = el('a', publicSource.title); link.href = publicSource.url; target.append(link);
@@ -505,7 +569,9 @@ async function ask(event) {
   const refreshed = await refreshDemoWindow();
   state.preparing = false; setBusy(Boolean(state.controller));
   if (refreshed || !state.user || beforeRefresh !== state.epoch) return;
-  const body = { question, timezone: state.config.timezone, provider: $('provider').value || null, ...state.pending };
+  const messageId = state.lastSubmission?.question === question ? state.lastSubmission.id : window.crypto.randomUUID();
+  state.lastSubmission = {question, id:messageId};
+  const body = { ...(state.journalReceipt ? {journal_receipt:state.journalReceipt} : {}), message_id: messageId, question, timezone: state.config.timezone, provider: $('provider').value || null, ...state.pending };
   state.pending = null;
   collapseClarifications('Submitted scope', question);
   const controller = new AbortController(); state.controller = controller; const epoch = state.epoch;
@@ -517,6 +583,8 @@ async function ask(event) {
   try {
     const result = await api('/v1/assistant/ask', { body, signal: controller.signal });
     if (epoch !== state.epoch) return;
+    state.lastSubmission=null;
+    if(result.journal_receipt) state.journalReceipt=result.journal_receipt;
     if (result.status === 'needs_clarification' && result.conversation_id && result.conversation_version)
       state.pending = { conversation_id: result.conversation_id, conversation_version: result.conversation_version };
     const rendering = performance.now();
@@ -558,4 +626,66 @@ window.addEventListener('hashchange', () => { route(); refreshDemoWindow(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshDemoWindow(); });
 window.addEventListener('focus', () => refreshDemoWindow());
 window.setInterval(() => { if (!document.hidden) refreshDemoWindow(); }, 60_000);
+let journalVersion = 0;
+async function loadJournal() {
+  const version = ++journalVersion, token = state.token;
+  const today = new Intl.DateTimeFormat('en-CA', {timeZone:state.config.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const input = $('jday');
+  input.max = today;
+  if (!input.value || input.value > today) input.value = today;
+  const day = input.value;
+  const preview = $('region-preview');
+  preview.hidden = true;
+  $('jmonth-label').textContent = new Date(day+'T12:00:00Z').toLocaleDateString('en-US', {
+    month: 'long', year: 'numeric', timeZone: 'UTC'
+  });
+  const weekday = new Date(day+'T12:00:00Z').getUTCDay();
+  const start = shiftDate(day,-((weekday+6)%7)), end = shiftDate(start,6);
+  const first = day.slice(0,8)+'01';
+  const last = shiftDate(shiftDate(first,32).slice(0,8)+'01',-1);
+  const earliest = first < start ? first : start, latest = last > end ? last : end;
+  try {
+    const [events, days] = await Promise.all([api('/v1/journal/events?day='+day),api('/v1/journal/days?start='+earliest+'&end='+latest)]);
+    if (version !== journalVersion || token !== state.token) return;
+    function dateButton(date,label){
+      const marked=days.includes(date);
+      const button=el('button',label,marked?'has-entry':'');
+      button.disabled=date>today; button.setAttribute('aria-pressed',String(date===day));
+      button.setAttribute('aria-label',date+(marked?' · recorded':''));
+      button.onclick=()=>{input.value=date; loadJournal();};
+      return button;
+    }
+    $('jweek').replaceChildren(...Array.from({length:7},(_,i)=>{
+      const date=shiftDate(start,i); return dateButton(date,date.slice(5));
+    }));
+    $('jmonth').replaceChildren(...['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(name=>el('span',name)));
+    for(let i=0;i<(new Date(first+'T12:00:00Z').getUTCDay()+6)%7;i++) $('jmonth').append(el('span'));
+    for(let date=first;date<=last;date=shiftDate(date,1)) $('jmonth').append(dateButton(date,String(Number(date.slice(8)))));
+    const rows = events.map(row => ({...row, regions: row.display_regions ?? row.regions}));
+    const matching = region => region ? rows.filter(row=>row.regions.includes(region)) : rows;
+    const describe = journalEntryLabel;
+    const show = region => {
+      const matches = matching(region);
+      $('jentries').replaceChildren(...matches.map(row=>el('li', describe(row))));
+      $('jstatus').textContent=(region ? region+' · ' : '')+matches.length+' '+(matches.length===1?'entry':'entries');
+    };
+    function showPreview(target, region) {
+      if (!target) { preview.hidden = true; return; }
+      preview.textContent = matching(region).map(describe).join('\n');
+      preview.hidden = false;
+      const area = preview.parentElement.getBoundingClientRect();
+      const part = target.getBoundingClientRect();
+      preview.style.left = Math.max(4, Math.min(area.width - preview.offsetWidth - 4,
+        part.left - area.left + (part.width - preview.offsetWidth) / 2)) + 'px';
+      preview.style.top = Math.max(4, part.top - area.top - preview.offsetHeight - 4) + 'px';
+    }
+    drawBody($('jfront'),$('jback'),rows,show,showPreview); show(null);
+  } catch(error) {
+    if(version===journalVersion && token===state.token){
+      for(const id of ['jfront','jback','jweek','jmonth','jentries']) $(id).replaceChildren();
+      $('jstatus').textContent=error.message;
+    }
+  }
+}
+$('jday').onchange=loadJournal;
 route(); connectDemo();

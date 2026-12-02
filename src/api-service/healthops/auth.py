@@ -1,10 +1,13 @@
 import hashlib
+import re
 from datetime import UTC, datetime
 from typing import Annotated
+from uuid import uuid5
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from healthops.db import get_session
@@ -41,3 +44,21 @@ def current_user(
 
 
 UserDep = Annotated[User, Depends(current_user)]
+
+
+def visitor_owner(request: Request, session: Session, user: User):
+    visitor = request.headers.get("X-HealthOps-Demo-Visitor")
+    if visitor is None:
+        return user.id
+    if request.app.state.settings.data_mode != "synthetic" or not re.fullmatch(
+        "[0-9a-f]{64}", visitor
+    ):
+        raise HTTPException(403, "Visitor journals require a synthetic demo.")
+    owner = uuid5(user.id, "public-journal:" + visitor)
+    session.execute(
+        insert(User)
+        .values(id=owner, display_name="Demo visitor")
+        .on_conflict_do_nothing(index_elements=[User.id])
+    )
+    session.commit()
+    return owner

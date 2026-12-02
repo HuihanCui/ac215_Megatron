@@ -1,0 +1,90 @@
+{"id": "daily_summary-01", "question": "Show my steps yesterday", "required_operation": "daily_summary"}
+{"id": "daily_summary-02", "question": "Summarize sleep duration yesterday", "required_operation": "daily_summary"}
+{"id": "daily_summary-03", "question": "Show my resting heart rate for the past 7 days", "required_operation": "daily_summary"}
+{"id": "daily_summary-04", "question": "Show my RMSSD for the past 30 days", "required_operation": "daily_summary"}
+{"id": "daily_summary-05", "question": "How did my SDNN vary over the past 15 days", "required_operation": "daily_summary"}
+{"id": "daily_summary-06", "question": "Show my steps on 2026-11-01", "required_operation": "daily_summary"}
+{"id": "daily_summary-07", "question": "How many steps were recorded on 2026-11-03", "required_operation": "daily_summary"}
+{"id": "daily_summary-08", "question": "Show my exercise duration yesterday", "required_operation": "daily_summary"}
+{"id": "daily_summary-09", "question": "Show my active energy yesterday", "required_operation": "daily_summary"}
+{"id": "daily_summary-10", "question": "How did my heart rate change from 2026-11-01 to 2026-11-30", "required_operation": "daily_summary"}
+{"id": "period_comparison-01", "question": "Compare my steps this week with last week", "required_operation": "period_comparison"}
+{"id": "period_comparison-02", "question": "Compare my steps over the past 7 days with the previous 7 days", "required_operation": "period_comparison"}
+{"id": "period_comparison-03", "question": "Compare my resting heart rate this week with last week", "required_operation": "period_comparison"}
+{"id": "period_comparison-04", "question": "Compare my resting heart rate over the past 7 days with the previous 7 days", "required_operation": "period_comparison"}
+{"id": "period_comparison-05", "question": "Compare my sleep duration this week with last week", "required_operation": "period_comparison"}
+{"id": "period_comparison-06", "question": "Compare my sleep duration over the past 7 days with the previous 7 days", "required_operation": "period_comparison"}
+{"id": "period_comparison-07", "question": "Compare my heart rate this week with last week", "required_operation": "period_comparison"}
+{"id": "period_comparison-08", "question": "Compare my heart rate over the past 7 days with the previous 7 days", "required_operation": "period_comparison"}
+{"id": "period_comparison-09", "question": "Compare my active energy this week with last week", "required_operation": "period_comparison"}
+{"id": "period_comparison-10", "question": "Compare my active energy over the past 7 days with the previous 7 days", "required_operation": "period_comparison"}
+{"id": "availability-01", "question": "What steps records do I have this week", "required_operation": "availability"}
+{"id": "availability-02", "question": "What steps records do I have over the past 30 days", "required_operation": "availability"}
+{"id": "availability-03", "question": "What sleep duration records do I have this week", "required_operation": "availability"}
+{"id": "availability-04", "question": "What sleep duration records do I have over the past 30 days", "required_operation": "availability"}
+{"id": "availability-05", "question": "What heart rate records do I have this week", "required_operation": "availability"}
+{"id": "availability-06", "question": "What heart rate records do I have over the past 30 days", "required_operation": "availability"}
+{"id": "availability-07", "question": "What resting heart rate records do I have this week", "required_operation": "availability"}
+{"id": "availability-08", "question": "What resting heart rate records do I have over the past 30 days", "required_operation": "availability"}
+{"id": "availability-09", "question": "What exercise duration records do I have this week", "required_operation": "availability"}
+{"id": "availability-10", "question": "What exercise duration records do I have over the past 30 days", "required_operation": "availability"}
+{"id": "reconcile_devices-01", "question": "Reconcile my steps between devices for today", "required_operation": "reconcile_devices"}
+{"id": "reconcile_devices-02", "question": "Reconcile my steps between devices for yesterday", "required_operation": "reconcile_devices"}
+{"id": "reconcile_devices-03", "question": "Reconcile my steps between devices for 2026-11-01", "required_operation": "reconcile_devices"}
+{"id": "reconcile_devices-04", "question": "Reconcile my steps between devices for 2026-11-02", "required_operation": "reconcile_devices"}
+{"id": "reconcile_devices-05", "question": "Reconcile my steps between devices for 2026-11-03", "required_operation": "reconcile_devices"}
+{"id": "reconcile_devices-06", "question": "Reconcile my sleep duration between devices for today", "required_operation": "reconcile_devices"}
+{"id": "reconcile_devices-07", "question": "Reconcile my sleep duration between devices for yesterday", "required_operation": "reconcile_devices"}
+{"id": "reconcile_devices-08", "question": "Reconcile my sleep duration between devices for 2026-11-01", "required_operation": "reconcile_devices"}
+{"id": "reconcile_devices-09", "question": "Reconcile my sleep duration between devices for 2026-11-02", "required_operation": "reconcile_devices"}
+{"id": "reconcile_devices-10", "question": "Reconcile my sleep duration between devices for 2026-11-03", "required_operation": "reconcile_devices"}
+{"id": "lookup_reference-01", "question": "Why does Fitbit show heart rate but HealthOps does not", "required_operation": "lookup_reference"}
+{"id": "lookup_reference-02", "question": "What does overlapping_intervals mean in HealthOps", "required_operation": "lookup_reference"}
+{"id": "lookup_reference-03", "question": "How does HealthOps compute a sample mean", "required_operation": "lookup_reference"}
+{"id": "lookup_reference-04", "question": "Why are Apple and Google separate channels in HealthOps", "required_operation": "lookup_reference"}
+{"id": "lookup_reference-05", "question": "How does HealthOps assign sleep to a local date", "required_operation": "lookup_reference"}
+{"id": "lookup_reference-06", "question": "What does a chart gap in HealthOps mean", "required_operation": "lookup_reference"}
+{"id": "lookup_reference-07", "question": "What is q50 in HealthOps reconciliation", "required_operation": "lookup_reference"}
+{"id": "lookup_reference-08", "question": "What does model_interval mean here", "required_operation": "lookup_reference"}
+{"id": "lookup_reference-09", "question": "Does a reconciliation estimate prove device accuracy", "required_operation": "lookup_reference"}
+{"id": "lookup_reference-10", "question": "Which HRV metric does HealthOps import from Apple Health", "required_operation": "lookup_reference"}
+{"id": "paired_records-01", "question": "Was my sleep duration related to my steps over the past 7 days", "required_operation": "paired_records"}
+{"id": "paired_records-02", "question": "Was my sleep duration related to my steps over the past 30 days", "required_operation": "paired_records"}
+{"id": "paired_records-03", "question": "Was my resting heart rate related to my heart rate over the past 7 days", "required_operation": "paired_records"}
+{"id": "paired_records-04", "question": "Was my resting heart rate related to my heart rate over the past 30 days", "required_operation": "paired_records"}
+{"id": "paired_records-05", "question": "Was my HRV RMSSD related to my sleep duration over the past 7 days", "required_operation": "paired_records"}
+{"id": "paired_records-06", "question": "Was my HRV RMSSD related to my sleep duration over the past 30 days", "required_operation": "paired_records"}
+{"id": "paired_records-07", "question": "Was my steps related to my active energy over the past 7 days", "required_operation": "paired_records"}
+{"id": "paired_records-08", "question": "Was my steps related to my active energy over the past 30 days", "required_operation": "paired_records"}
+{"id": "paired_records-09", "question": "Was my steps related to my exercise duration over the past 7 days", "required_operation": "paired_records"}
+{"id": "paired_records-10", "question": "Was my steps related to my exercise duration over the past 30 days", "required_operation": "paired_records"}
+{"id": "search_wikipedia-01", "question": "What is circadian rhythm", "required_operation": "search_wikipedia"}
+{"id": "search_wikipedia-02", "question": "What is sleep architecture", "required_operation": "search_wikipedia"}
+{"id": "search_wikipedia-03", "question": "What is RMSSD", "required_operation": "search_wikipedia"}
+{"id": "search_wikipedia-04", "question": "What is SDNN", "required_operation": "search_wikipedia"}
+{"id": "search_wikipedia-05", "question": "What is aerobic exercise", "required_operation": "search_wikipedia"}
+{"id": "search_wikipedia-06", "question": "What is a pedometer", "required_operation": "search_wikipedia"}
+{"id": "search_wikipedia-07", "question": "What is an accelerometer", "required_operation": "search_wikipedia"}
+{"id": "search_wikipedia-08", "question": "What is resistance training", "required_operation": "search_wikipedia"}
+{"id": "search_wikipedia-09", "question": "What is REM sleep", "required_operation": "search_wikipedia"}
+{"id": "search_wikipedia-10", "question": "What is heart rate variability", "required_operation": "search_wikipedia"}
+{"id": "public_reference-01", "question": "What general habits support regular sleep", "required_operation": "public_reference"}
+{"id": "public_reference-02", "question": "What does CDC suggest about bedroom conditions", "required_operation": "public_reference"}
+{"id": "public_reference-03", "question": "What habits help with a consistent bedtime", "required_operation": "public_reference"}
+{"id": "public_reference-04", "question": "What general activity habits does CDC describe", "required_operation": "public_reference"}
+{"id": "public_reference-05", "question": "How can adults split physical activity over the week", "required_operation": "public_reference"}
+{"id": "public_reference-06", "question": "What are general habits for a quiet sleep environment", "required_operation": "public_reference"}
+{"id": "public_reference-07", "question": "What does CDC say about getting up at a consistent time", "required_operation": "public_reference"}
+{"id": "public_reference-08", "question": "What general exercise habits can adults try", "required_operation": "public_reference"}
+{"id": "public_reference-09", "question": "What public guidance is there about physical activity for beginners", "required_operation": "public_reference"}
+{"id": "public_reference-10", "question": "What regular sleep habits can I read about", "required_operation": "public_reference"}
+{"id": "query_journal-01", "question": "Show my journal for 2026-12-01", "required_operation": "query_journal"}
+{"id": "query_journal-02", "question": "Show my journal for 2026-12-02", "required_operation": "query_journal"}
+{"id": "query_journal-03", "question": "Muestra mi diario del 2026-12-01", "required_operation": "query_journal"}
+{"id": "query_journal-04", "question": "Muestra mi diario del 2026-12-02", "required_operation": "query_journal"}
+{"id": "query_journal-05", "question": "Affiche mon journal du 2026-12-01", "required_operation": "query_journal"}
+{"id": "query_journal-06", "question": "Affiche mon journal du 2026-12-02", "required_operation": "query_journal"}
+{"id": "query_journal-07", "question": "Mostra il mio diario del 2026-12-01", "required_operation": "query_journal"}
+{"id": "query_journal-08", "question": "Mostra il mio diario del 2026-12-02", "required_operation": "query_journal"}
+{"id": "query_journal-09", "question": "\u67e5\u770b\u6211\u7684\u65e5\u5fd7 2026-12-01", "required_operation": "query_journal"}
+{"id": "query_journal-10", "question": "\u67e5\u770b\u6211\u7684\u65e5\u5fd7 2026-12-02", "required_operation": "query_journal"}

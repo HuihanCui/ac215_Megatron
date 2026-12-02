@@ -26,12 +26,12 @@
           },
           {
             "id": "hrv_sdnn",
-            "label": "Hrv Sdnn",
+            "label": "HRV SDNN",
             "reply_text": "hrv_sdnn"
           },
           {
             "id": "hrv_rmssd",
-            "label": "Hrv Rmssd",
+            "label": "HRV RMSSD",
             "reply_text": "hrv_rmssd"
           },
           {
@@ -76,6 +76,7 @@
         "selection": "single"
       }
     ],
+    "language": "en",
     "version": 1
   },
   "completion_status": "not_checked",

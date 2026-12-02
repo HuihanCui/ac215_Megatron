@@ -14,3 +14,27 @@
 @media(prefers-reduced-motion:reduce){.chart-channel{transition:none}}
 
 .evidence-card{overflow-wrap:anywhere}
+
+.journal-heading, #jweek, .body-stage {display:flex;align-items:center}
+.journal-heading {justify-content:space-between;gap:1rem;flex-wrap:wrap}
+#jweek {gap:.4rem;flex-wrap:wrap;margin:1rem 0}
+:is(#jmonth,#jweek) button {position:relative;padding:.55rem .7rem .8rem}
+:is(#jmonth,#jweek) button[aria-pressed=true] {outline:2px solid #177468}
+:is(#jmonth,#jweek) .has-entry::after {content:"";position:absolute;bottom:.16rem;left:45%;width:.4rem;height:.4rem;border-radius:50%;background:#13866a}
+.body-stage {justify-content:center;gap:clamp(1rem,5vw,6rem);padding:2rem 1rem;background:#f7faf9;border:1px solid #d6e2e0;border-radius:1rem}
+.body-stage figure {margin:0;width:min(40%,240px);text-align:center}
+.body-stage svg {display:block;width:100%;height:auto}
+.body-stage path {fill:#c5d3d3}
+.body-stage [data-region=core] {opacity:.48}
+.body-stage path.logged {fill:#18796b}
+.body-stage [data-region=digestive] {fill:#d7b2a0;stroke:#fff;stroke-width:1.5}
+.body-stage [data-region=digestive].logged {fill:#bb653e}
+.body-stage [role=button] {cursor:pointer}
+.body-stage [role=button]:is(:focus,:hover) {stroke:#223f42;stroke-width:1.5}
+.body-stage figcaption {margin-top:.6rem;color:#506568}
+
+.journal-month {margin:0 0 1rem}
+#jmonth {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.25rem;max-width:28rem;margin-top:.6rem;text-align:center}
+
+.body-stage {position:relative}
+#region-preview {position:absolute;z-index:1;max-width:calc(100% - 1rem);padding:.5rem .75rem;background:#163633;color:white;border-radius:.45rem;white-space:pre-line;overflow-wrap:anywhere;pointer-events:none;box-shadow:0 2px 8px #0002}

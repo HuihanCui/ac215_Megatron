@@ -102,7 +102,11 @@ class OpenAICompatibleChatModel:
         )
 
     async def complete(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        *,
+        require_tool: bool = False,
     ) -> ModelTurn:
         body: dict[str, Any] = {
             "model": self._model,
@@ -113,7 +117,7 @@ class OpenAICompatibleChatModel:
         }
         if tools:
             body["tools"] = tools
-            body["tool_choice"] = "auto"
+            body["tool_choice"] = "required" if require_tool else "auto"
         try:
             async with httpx.AsyncClient(
                 timeout=self._timeout, transport=self._transport
@@ -234,7 +238,11 @@ class ScriptedChatModel:
         )
 
     async def complete(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        *,
+        require_tool: bool = False,
     ) -> ModelTurn:
         self.requests.append((copy.deepcopy(messages), tools))  # snapshot, not a live reference
         if not self._turns:

@@ -70,10 +70,14 @@ make web-demo-stop
    cancels waiting without disconnecting the demo or deleting any stored records.
 
 In local mode the token lives only in JavaScript memory, not cookies, URLs, or browser storage.
-In public mode the browser receives only a non-secret marker; the gateway keeps the actual
-API credential server-side. Reloading
-automatically establishes a new in-memory session. Credentials are still initialized in a
-0600 operator-only file; removing the login UI does not remove backend identity checks.
+Public HTTPS sessions use a 256-bit visitor cookie (host-only, Secure, HttpOnly,
+SameSite=Strict, renewed for 30 days at connection). The API credential stays at the
+gateway. Sample device observations use the seeded account. Journal entries, dates,
+Assistant continuations and rate limits use the visitor's database identity. Reloads
+and tabs in the same browser profile share that identity. A fresh profile or clearing
+the cookie starts an empty journal. Cookie expiration does not delete database rows.
+Deploy the visitor-aware API and journal migration before the frontend. The gateway
+checks API support before forwarding public journal or Assistant requests.
 The opt-in local gateway mounts demo state read-only, outside the static directory.
 `POST /demo-session` checks a loopback Host, exact same Origin and a custom header, then validates
 the credential against the synthetic API and matching account before returning it to tab memory.
@@ -108,6 +112,7 @@ private demo Ollama container while retaining downloaded models and synthetic hi
 | `demo-ollama` | CPU-only base and Step 32 serving, no published host port |
 
 The browser calls `/api/v1/me`, `/api/v1/tools/daily-summary`, and `/api/v1/assistant/ask`.
+Journal uses owner-scoped GETs to /api/v1/journal/events and /api/v1/journal/days. Public writes go through Assistant.
 The gateway also permits read-only `/api/v1/tools/availability`. All other API paths, including
 uploads and account administration, are blocked. API identity and arithmetic remain server-owned.
 The standard CPU entry fixes both model endpoints to `http://demo-ollama:11434` and mounts

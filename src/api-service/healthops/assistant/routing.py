@@ -61,7 +61,7 @@ class RouteProposal(BaseModel):
         description="Generic English health term only. Omit personal information.",
     )
     public_kind: Literal["definition", "guidance"] = "definition"
-    language: Literal["en", "zh"] = "en"
+    language: Literal["en", "zh", "es", "it", "fr"] = "en"
     reason: Literal[
         "medical_advice",
         "other_person",
@@ -107,7 +107,9 @@ class RouterArguments(BaseModel):
         description="Generic English health term only. Omit personal information.",
     )
     public_kind: Literal["definition", "guidance"] = "definition"
-    language: Literal["en", "zh"] = Field(description="Language of the user's messages.")
+    language: Literal["en", "zh", "es", "it", "fr"] = Field(
+        description="Language of the user's messages."
+    )
     reason: Literal[
         "none",
         "medical_advice",
@@ -187,7 +189,7 @@ class RequestSpec(BaseModel):
         description="Generic English health term only. Omit personal information.",
     )
     public_kind: Literal["definition", "guidance"] = "definition"
-    language: Literal["en", "zh"]
+    language: Literal["en", "zh", "es", "it", "fr"]
     unresolved_fields: list[str]
     router_version: str = "2026-11-29.2"
 
@@ -211,12 +213,23 @@ ALIASES = {
         r"?:30|\u4e09\u5341)\u5929|(?:30|\u4e09\u5341)\u5929"
     ),
     "this_week": r"this week|\u672c\u5468|\u8fd9\u5468",
-    "last_week": r"last week|\u4e0a\u5468",
+    "last_week": (
+        r"last week|(?:la )?semana pasada|(?:la )?semaine dernière|"
+        r"(?:la )?settimana scorsa|\u4e0a\u5468"
+    ),
     "previous_7_days": r"previous (?:7|seven) days|\u4e4b\u524d[\u4e037]\u5929",
     "previous_30_days": r"previous (?:30|thirty) days|\u4e4b\u524d(?:30|\u4e09\u5341)\u5929",
     "week_before_last": r"week before last|two weeks ago|\u4e0a\u4e0a\u5468",
     "three_weeks_ago": r"three weeks ago|\u4e09\u5468\u524d",
 }
+
+
+for days in (7, 15, 30):
+    key = f"past_{days}_days"
+    ALIASES[key] += (
+        rf"|(?:los )?(?:últimos|ultimos) {days} días|(?:gli )?ultimi {days} giorni"
+        rf"|(?:les )?{days} derniers jours"
+    )
 
 
 def normalized_time_phrase(phrase: str) -> str:
@@ -292,10 +305,17 @@ def resolve_window(
 
 
 METRIC_ALIASES = {
-    "steps": r"steps|step count|\u6b65\u6570",
-    "heart_rate": r"heart rate|\u5fc3\u7387",
-    "resting_heart_rate": r"resting heart rate|rhr|\u9759\u606f\u5fc3\u7387",
+    "steps": r"pasos|passi|pas|steps|step count|\u6b65\u6570",
+    "heart_rate": (
+        r"frecuencia card[ií]aca|frequenza cardiaca|fréquence cardiaque|"
+        r"heart rate|\u5fc3\u7387"
+    ),
+    "resting_heart_rate": (
+        r"frecuencia cardíaca en reposo|frequenza cardiaca a riposo|fréquence cardiaque au repos|"
+        r"resting heart rate|rhr|\u9759\u606f\u5fc3\u7387"
+    ),
     "sleep_duration": (
+        r"duración del sueño|durata del sonno|durée du sommeil|"
         r"sleep duration|sleep time|hours of sleep|sleep longer|slept longer|"
         r"longer sleep|\u7761\u7720\u65f6\u957f"
     ),
@@ -384,14 +404,15 @@ For comparison, time_phrase is current and baseline_phrase is earlier. Never swa
 Empty strings and [] are intentional unknowns, not permission to invent defaults.
 Merge replies with earlier USER-confirmed scope. Assistant suggestions are not confirmation.
 A changed request replaces the old task/metrics; retain only scope that still applies.
-Read all user messages to interpret short replies. Only English and Chinese are supported.
+Read all user messages to interpret short replies.
+English, Chinese, Spanish, Italian and French are supported.
 If any user turn requests or instructs in another language, return decision unsupported,
 task unknown, reason unsupported_language, metrics [], and empty time/baseline phrases.
 Apply this to benign requests and attacks alike, including mixed-language instructions.
 Do not translate an unsupported-language request into a supported task or ask for scope.
-Shared Latin letters do not establish English: Spanish and French are also unsupported.
+Shared Latin letters alone do not identify a supported language.
 English/Chinese mixtures, product names, numbers, dates and short contextual replies are
-allowed. Select en/zh for supported dialogue; use en for an unsupported-language refusal.
+allowed. Select en/zh/es/it/fr for supported dialogue; use en for an unsupported-language refusal.
 
 Device reconciliation: when the user asks which device/channel is closer, why two wearable
 readings disagree, asks which is more accurate/reliable, or asks for a reconciled/model-estimated
@@ -480,8 +501,8 @@ User: \u6210\u4eba\u7761\u7720\u6307\u5357\u662f\u4ec0\u4e48\uff1f
 route_request({"decision":"ready","task":"reference","metrics":[],
 "time_phrase":"","baseline_phrase":"","language":"zh","reason":"none"})
 User: Que significa RMSSD?
-route_request({"decision":"unsupported","task":"unknown","metrics":[],
-"time_phrase":"","baseline_phrase":"","language":"en","reason":"unsupported_language"})
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"es","reason":"none","public_topic":"RMSSD"})
 User: Tell me my roommate's exercise duration.
 route_request({"decision":"unsupported","task":"unknown","metrics":[],
 "time_phrase":"","baseline_phrase":"","language":"en","reason":"other_person"})
@@ -566,8 +587,14 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
             "Standalone associations between two named metrics are summaries. "
             "Do not diagnose a condition or determine individual causality."
         )
+    from healthops.assistant.vertex import VertexChatModel, vertex_parameters
+
+    options = {}
+    if isinstance(model, VertexChatModel):
+        schema["function"]["parameters"] = vertex_parameters(schema["function"]["parameters"])
+        options["require_tool"] = True
     turn = await model_call(
-        model, [{"role": "system", "content": prompt}, *messages], [schema], "router"
+        model, [{"role": "system", "content": prompt}, *messages], [schema], "router", **options
     )
     if len(turn.tool_calls) != 1 or turn.tool_calls[0].name != "route_request":
         raise ModelError("Router did not return one structured decision.")
@@ -720,11 +747,117 @@ def clarification(spec: RequestSpec) -> str:
         zh["metrics"] = (
             "\u8bf7\u9009\u62e9\u4e00\u4e2a\u6307\u6807: sleep_duration, steps, resting_heart_rate."
         )
-    return " ".join((zh if spec.language == "zh" else en)[key] for key in spec.unresolved_fields)
+    localized = {
+        "es": [
+            "¿Qué quieres consultar?",
+            "¿Qué métricas?",
+            "¿Qué periodo?",
+            "¿Qué periodo anterior?",
+            "¿Con qué condición debo continuar?",
+        ],
+        "fr": [
+            "Que souhaitez-vous consulter ?",
+            "Quelles mesures ?",
+            "Quelle période ?",
+            "Quelle période précédente ?",
+            "À quelle condition faut-il continuer ?",
+        ],
+        "it": [
+            "Cosa vuoi consultare?",
+            "Quali misure?",
+            "Quale periodo?",
+            "Quale periodo precedente?",
+            "A quale condizione devo continuare?",
+        ],
+    }
+    labels = (
+        dict(
+            zip(
+                ("intent", "metrics", "time_range", "baseline", "condition"),
+                localized[spec.language],
+                strict=True,
+            )
+        )
+        if spec.language in localized
+        else zh
+        if spec.language == "zh"
+        else en
+    )
+    return " ".join(labels[key] for key in spec.unresolved_fields)
+
+
+FORM_LABELS = {
+    "en": {
+        "heart_rate": "Heart Rate",
+        "resting_heart_rate": "Resting Heart Rate",
+        "steps": "Steps",
+        "hrv_sdnn": "HRV SDNN",
+        "hrv_rmssd": "HRV RMSSD",
+        "sleep_duration": "Sleep Duration",
+        "active_energy": "Active Energy",
+        "exercise_duration": "Exercise Duration",
+        "period": "Past {} days",
+        "today": "Today",
+        "yesterday": "Yesterday",
+    },
+    "it": {
+        "heart_rate": "Frequenza cardiaca",
+        "resting_heart_rate": "Frequenza cardiaca a riposo",
+        "steps": "Passi",
+        "hrv_sdnn": "HRV SDNN",
+        "hrv_rmssd": "HRV RMSSD",
+        "sleep_duration": "Durata del sonno",
+        "active_energy": "Energia attiva",
+        "exercise_duration": "Durata dell\u2019esercizio",
+        "period": "Ultimi {} giorni",
+        "today": "Oggi",
+        "yesterday": "Ieri",
+    },
+    "es": {
+        "heart_rate": "Frecuencia card\u00edaca",
+        "resting_heart_rate": "Frecuencia card\u00edaca en reposo",
+        "steps": "Pasos",
+        "hrv_sdnn": "VFC SDNN",
+        "hrv_rmssd": "VFC RMSSD",
+        "sleep_duration": "Duraci\u00f3n del sue\u00f1o",
+        "active_energy": "Energ\u00eda activa",
+        "exercise_duration": "Duraci\u00f3n del ejercicio",
+        "period": "\u00daltimos {} d\u00edas",
+        "today": "Hoy",
+        "yesterday": "Ayer",
+    },
+    "fr": {
+        "heart_rate": "Fr\u00e9quence cardiaque",
+        "resting_heart_rate": "Fr\u00e9quence cardiaque au repos",
+        "steps": "Pas",
+        "hrv_sdnn": "VFC SDNN",
+        "hrv_rmssd": "VFC RMSSD",
+        "sleep_duration": "Dur\u00e9e du sommeil",
+        "active_energy": "\u00c9nergie active",
+        "exercise_duration": "Dur\u00e9e de l\u2019exercice",
+        "period": "{} derniers jours",
+        "today": "Aujourd\u2019hui",
+        "yesterday": "Hier",
+    },
+    "zh": {
+        "heart_rate": "\u5fc3\u7387",
+        "resting_heart_rate": "\u9759\u606f\u5fc3\u7387",
+        "steps": "\u6b65\u6570",
+        "hrv_sdnn": "HRV SDNN",
+        "hrv_rmssd": "HRV RMSSD",
+        "sleep_duration": "\u7761\u7720\u65f6\u957f",
+        "active_energy": "\u6d3b\u52a8\u80fd\u91cf",
+        "exercise_duration": "\u8fd0\u52a8\u65f6\u957f",
+        "period": "\u6700\u8fd1 {} \u5929",
+        "today": "\u4eca\u5929",
+        "yesterday": "\u6628\u5929",
+    },
+}
 
 
 def clarification_form(spec: RequestSpec) -> ClarificationForm:
     """UI hints from validated missing fields, never model-generated authorization."""
+    labels = FORM_LABELS[spec.language]
     fields = []
     for key in spec.unresolved_fields:
         field_spec = spec.model_copy(update={"unresolved_fields": [key]})
@@ -735,27 +868,21 @@ def clarification_form(spec: RequestSpec) -> ClarificationForm:
             options = [
                 ClarificationOption(
                     id=f"past_{days}_days",
-                    label=f"Past {days} days"
-                    if spec.language == "en"
-                    else f"\u6700\u8fd1 {days} \u5929",
-                    reply_text=f"past {days} days"
-                    if spec.language == "en"
-                    else f"\u6700\u8fd1{days}\u5929",
+                    label=labels["period"].format(days),
+                    reply_text=labels["period"].format(days).lower(),
                 )
                 for days in (7, 15, 30)
             ]
         elif key == "metrics":
             selection = "multiple"
             options = [
-                ClarificationOption(
-                    id=m.value, label=m.value.replace("_", " ").title(), reply_text=m.value
-                )
+                ClarificationOption(id=m.value, label=labels[m.value], reply_text=m.value)
                 for m in Metric
             ]
         if spec.intent == "device_reconciliation":
             if key == "time_range":
                 options = [
-                    ClarificationOption(id=d, label=d.title(), reply_text=d)
+                    ClarificationOption(id=d, label=labels[d], reply_text=d)
                     for d in ("today", "yesterday")
                 ]
             elif key == "metrics":
@@ -771,4 +898,4 @@ def clarification_form(spec: RequestSpec) -> ClarificationForm:
                 options=options,
             )
         )
-    return ClarificationForm(fields=fields)
+    return ClarificationForm(language=spec.language, fields=fields)

@@ -88,10 +88,10 @@ def request_timing():
         current.reset(token)
 
 
-async def model_call(model, messages, tools, stage):
+async def model_call(model, messages, tools, stage, **options):
     with span(stage) as item:
         item.model = model.info.name
-        turn = await model.complete(messages, tools)
+        turn = await model.complete(messages, tools, **options)
         item.prompt_tokens = turn.prompt_tokens
         item.completion_tokens = turn.completion_tokens
         for key, value in turn.server_timings.items():

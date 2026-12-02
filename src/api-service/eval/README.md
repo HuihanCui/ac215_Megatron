@@ -55,3 +55,23 @@ The separate [routed evaluation guide](../../../docs/assistant-routed-evaluation
 63 scenarios for the current intake, clarification and execution guards. Run
 `python scripts/eval_routed.py --validate-only` from api-service to validate the committed set.
 This diagnostic suite does not replace or silently update frozen baseline prompts.
+
+## Multilingual Assistant and Journal journeys
+
+The tool-question and multi-tool banks contain 90 and 5 cases respectively.
+[Multilingual journeys](assistant_multilingual_journeys.synthetic.jsonl) add 18 scenarios
+with 25 user turns across English, Chinese, Spanish, Italian and French. Each scenario
+gets its own synthetic account. The evaluation date is December 2, 2026 in New York.
+Cases exercise mixed meals and workouts, two dates in one turn, omitted dates, calf
+mapping, unmapped exercises, readback, empty results, correction, undo, non-writes
+and routing wearable questions back to the device tools.
+
+From the API service directory, run `uv run pytest -q tests/test_multilingual_journeys.py`.
+The bank check runs by default. Live cases require a dedicated `HEALTHOPS_TEST_DATABASE_URL`
+with database name `healthops_test`, Vertex credentials and `HEALTHOPS_EVAL_VERTEX_PROJECT`.
+The live tests call the authenticated FastAPI entry point through TestClient and Gemini
+through Vertex. They compare the returned receipt and evidence against the persisted
+dates, notes, activities, duration phrases and body regions. Read-only turns must leave
+the database unchanged. Wearable cases use a seeded heart-rate sample and grade its
+date and value on the evidence card. Report live scenario scores separately from the
+historical suites.

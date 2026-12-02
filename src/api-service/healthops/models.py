@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 import sqlalchemy as sa
@@ -19,6 +19,21 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now()
     )
+
+
+class JournalEvent(Base):
+    __tablename__ = "journal_events"
+    __table_args__ = (sa.Index("journal_user_day", "user_id", "day"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    day: Mapped[date]
+    kind: Mapped[str] = mapped_column(sa.String(12))
+    note: Mapped[str] = mapped_column(sa.Text())
+    activity: Mapped[str] = mapped_column(sa.String(40))
+    duration_text: Mapped[str | None] = mapped_column(sa.Text())
 
 
 class ApiToken(Base):

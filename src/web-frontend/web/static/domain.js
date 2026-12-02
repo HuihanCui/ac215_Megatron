@@ -75,3 +75,10 @@ export function requestTimeoutMs(config) {
   const value = config?.request_timeout_ms;
   return Number.isSafeInteger(value) && value >= 6000 && value <= 1805000 ? value : 155000;
 }
+
+// The selected journal day already supplies the date. Keep the stored excerpt intact.
+export function journalEntryLabel(row) {
+  const date = /(?<![\p{L}\p{N}])(?:(?:on\s+)?\d{4}-\d{2}-\d{2}|yesterday|today|last (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)|ayer|hoy|ieri|oggi|hier|aujourd['’]hui)(?![\p{L}\p{N}])|\u6628\u5929|\u4eca\u5929|\u4e0a\u5468[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u65e5\u5929]/giu;
+  const label = row.note.replace(date, '').replace(/^[\s,，:：-]+|[\s,，:：-]+$/gu, '').replace(/\s{2,}/g, ' ').trim() || row.note;
+  return row.duration_text && !label.includes(row.duration_text) ? label + ' · ' + row.duration_text : label;
+}

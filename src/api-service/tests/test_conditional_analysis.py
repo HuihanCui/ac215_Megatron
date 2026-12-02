@@ -47,6 +47,9 @@ def test_conditional_question(
     router = ScriptedChatModel(
         [
             ModelTurn(
+                tool_calls=[call("classify_journal_turn", intent="other", language="en", events=[])]
+            ),
+            ModelTurn(
                 tool_calls=[
                     call(
                         "route_request",
@@ -61,7 +64,7 @@ def test_conditional_question(
                         reason="none",
                     )
                 ]
-            )
+            ),
         ],
         name="google/gemini-3.5-flash-lite",
     )

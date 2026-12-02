@@ -31,7 +31,7 @@ class RoutedAssistant:
         self.assistant = assistant
         self.store = store
 
-    async def ask(self, request, user_id):
+    async def ask(self, request, user_id, *, journal_handler=None, records_owner=None):
         core = self.assistant
         if request.today is not None and not core.settings.allow_today_override:
             raise TodayOverrideNotAllowed()
@@ -100,6 +100,28 @@ class RoutedAssistant:
                 record_block("intake", issue)
                 return reply("refused", refusal(request.question, issue), "unsupported")
 
+        if journal_handler:
+            journal = await journal_handler(semantics)
+            from healthops.assistant.workout_sleep import WorkoutSleepReport
+
+            if isinstance(journal, WorkoutSleepReport):
+                if request.conversation_id:
+                    await save(False)
+                response = reply(
+                    "answered" if journal.has_sleep else "insufficient_data",
+                    journal.answer,
+                    "ready",
+                )
+                response.workout_sleep = journal.evidence
+                response.journal_evidence = journal.rows
+                return response
+            if journal:
+                rows, answer, receipt = journal
+                response = reply("answered", answer)
+                response.journal_evidence = rows
+                response.journal_receipt = receipt
+                return response
+
         response = None
 
         async def intake(_):
@@ -165,7 +187,11 @@ class RoutedAssistant:
                 response = reply("answered", "", "ready", state["spec"])
             else:
                 response = await core.ask(
-                    effective, user_id, today=semantics.today, context=context, request_spec=spec
+                    effective,
+                    records_owner or user_id,
+                    today=semantics.today,
+                    context=context,
+                    request_spec=spec,
                 )
             response.routing_status = "ready"
             response.request_spec = state["spec"]

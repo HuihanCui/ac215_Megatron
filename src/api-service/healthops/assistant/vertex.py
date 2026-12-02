@@ -11,6 +11,23 @@ from google.auth.transport.requests import Request
 from healthops.assistant.model import ModelError, OpenAICompatibleChatModel
 
 
+def vertex_parameters(schema):
+    # Vertex constrained decoding accepts a subset of JSON Schema. Pydantic enforces
+    # the full contract on the resulting arguments before the database is touched.
+    if "anyOf" in schema:
+        # Optional router fields may be omitted. Expose their concrete type when supplied.
+        (concrete,) = (item for item in schema["anyOf"] if item.get("type") != "null")
+        return vertex_parameters(concrete)
+    parameters = {k: schema[k] for k in ("type", "enum", "description", "required") if k in schema}
+    if "properties" in schema:
+        parameters["properties"] = {
+            name: vertex_parameters(field) for name, field in schema["properties"].items()
+        }
+    if "items" in schema:
+        parameters["items"] = vertex_parameters(schema["items"])
+    return parameters
+
+
 class VertexChatModel(OpenAICompatibleChatModel):
     def __init__(self, base_url, model, *, project, location, **kwargs):
         if not re.fullmatch(r"[a-zA-Z0-9-]+", project):

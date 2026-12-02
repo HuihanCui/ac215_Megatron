@@ -29,7 +29,7 @@ from healthops.assistant.orchestrator import Assistant, AssistantSettings, Today
 from healthops.assistant.prompts import PROMPT_VERSION
 from healthops.assistant.routed import RoutedAssistant
 from healthops.assistant.toolbox import KnowledgeContext, Toolbox
-from healthops.auth import SessionDep, UserDep, bearer, current_user
+from healthops.auth import SessionDep, UserDep, bearer, current_user, visitor_owner
 from healthops.config import Settings
 from healthops.connections import router as connections_router
 from healthops.connectors.crypto import TokenCipher
@@ -254,7 +254,9 @@ def create_app(
         return source
 
     @app.get("/v1/me", response_model=UserOut)
-    def me(user: UserDep):
+    def me(user: UserDep, request: Request, response: Response):
+        if settings.data_mode == "synthetic" and "X-HealthOps-Demo-Visitor" in request.headers:
+            response.headers["X-HealthOps-Visitor-Scope"] = "1"
         return UserOut.model_validate(user).model_copy(update={"data_mode": settings.data_mode})
 
     @app.post("/v1/demo/refresh")
@@ -455,16 +457,17 @@ def create_app(
 
         def authenticate():
             with request.app.state.session_factory() as session:
-                return current_user(session, credentials).id
+                user = current_user(session, credentials)
+                return user.id, visitor_owner(request, session, user)
 
         with span("authentication"):
-            user_id = await asyncio.to_thread(authenticate)
+            user_id, owner = await asyncio.to_thread(authenticate)
         limiter = request.app.state.assistant_limiter
         # Shared-store operations are blocking I/O; keep them off the async event loop.
         with span("rate_limit"):
-            allowed = await asyncio.to_thread(limiter.allow, user_id)
+            allowed = await asyncio.to_thread(limiter.allow, owner)
             retry_after = (
-                0 if allowed else await asyncio.to_thread(limiter.retry_after_seconds, user_id)
+                0 if allowed else await asyncio.to_thread(limiter.retry_after_seconds, owner)
             )
         if not allowed:
             raise HTTPException(
@@ -473,9 +476,14 @@ def create_app(
                 headers={"Retry-After": str(retry_after)},
             )
         try:
+            from healthops.assistant.journal_intake import handle_journal
+
+            async def journal_handler(clock):
+                return await handle_journal(assistant, body, clock, owner, request, user_id)
+
             result = await RoutedAssistant(
                 assistant, ConversationStore(request.app.state.session_factory)
-            ).ask(body, user_id)
+            ).ask(body, owner, journal_handler=journal_handler, records_owner=user_id)
             if recorder := current.get():
                 result.timing = recorder.report()
             return result
@@ -492,6 +500,9 @@ def create_app(
         except ToolInputError as exc:
             raise HTTPException(422, str(exc)) from exc
 
+    from healthops.journal import router as journal_router
+
+    app.include_router(journal_router)
     return app
 
 

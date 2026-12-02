@@ -69,3 +69,27 @@ def test_empty_reference_ends_without_invented_claim_or_retry():
     assert not response.cards and not response.claims
     assert "No matching reference" in response.answer
     assert len(model.requests) == 1
+
+
+def test_localized_clarification_choices_match_turn_language():
+    for language, period, steps in (
+        ("it", "Ultimi 7 giorni", "Passi"),
+        ("fr", "7 derniers jours", "Pas"),
+        ("es", "Últimos 7 días", "Pasos"),
+        ("zh", "\u6700\u8fd1 7 \u5929", "\u6b65\u6570"),
+        ("en", "Past 7 days", "Steps"),
+    ):
+        form = clarification_form(
+            RequestSpec(
+                intent="summary",
+                metrics=[],
+                window=None,
+                baseline=None,
+                language=language,
+                unresolved_fields=["metrics", "time_range"],
+            )
+        )
+        assert form.language == language
+        assert next(o.label for o in form.fields[0].options if o.id == "steps") == steps
+        assert form.fields[1].options[0].label == period
+        assert form.fields[1].options[0].reply_text == period.lower()

@@ -272,7 +272,11 @@ def test_public_session_never_discloses_backend_token_and_allows_only_demo_route
         calls.append(request.url.path)
         assert request.headers["authorization"] == "Bearer server-only-secret"
         if request.url.path == "/v1/me":
-            return httpx.Response(200, json={"id": "demo", "data_mode": "synthetic"})
+            return httpx.Response(
+                200,
+                json={"id": "demo", "data_mode": "synthetic"},
+                headers={"X-HealthOps-Visitor-Scope": "1"},
+            )
         return httpx.Response(200, json={"status": "answered"})
 
     app = create_app(
@@ -480,3 +484,33 @@ def test_browser_deadline_tracks_gateway_and_cannot_be_overridden_by_metadata(
     config.write_text(json.dumps({**saved, "request_timeout_ms": 1}))
     with client(config, lambda r: httpx.Response(500)) as web:
         assert web.get("/demo-config").json()["request_timeout_ms"] == expected
+
+
+def test_public_journal_requires_cookie_and_compatible_api(config):
+    (config.parent / "credentials.json").write_text(
+        json.dumps({"token": "test-only-token", "user_id": "demo"})
+    )
+    calls = []
+
+    def upstream(request):
+        calls.append(request.url.path)
+        assert request.url.path == "/v1/me"
+        return httpx.Response(200, json={"id": "demo", "data_mode": "synthetic"})
+
+    origin = "https://demo.example"
+    app = create_app(
+        config_path=config, transport=httpx.MockTransport(upstream), public_origin=origin
+    )
+    with TestClient(app, base_url=origin) as web:
+        headers = {"Origin": origin, "Authorization": "Bearer public-synthetic-demo"}
+        path = "/api/v1/journal/events?day=2026-11-30"
+        assert web.get(path, headers=headers).status_code == 401
+        assert not calls
+        connected = web.post(
+            "/demo-session", headers={"Origin": origin, "X-HealthOps-Demo": "connect"}
+        )
+        for flag in ("Secure", "HttpOnly", "SameSite=strict", "Path=/"):
+            assert flag in connected.headers["set-cookie"]
+        assert web.get(path, headers=headers).status_code == 503
+        assert web.post("/api/v1/assistant/ask", headers=headers, json={}).status_code == 503
+        assert calls == ["/v1/me"] * 3

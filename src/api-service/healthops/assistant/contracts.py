@@ -31,6 +31,8 @@ class AskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     conversation_id: UUID | None = None
     conversation_version: int | None = Field(default=None, ge=1)
+    message_id: UUID | None = None
+    journal_receipt: UUID | None = None
     cancel: bool = False
 
     @model_validator(mode="after")
@@ -154,11 +156,17 @@ class ClarificationField(BaseModel):
 
 
 class ClarificationForm(BaseModel):
+    language: Literal["en", "zh", "es", "it", "fr"] = "en"
     version: Literal[1] = 1
     fields: list[ClarificationField]
 
 
 class AskResponse(BaseModel):
+    workout_sleep: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
+    journal_receipt: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
+    journal_evidence: list[dict[str, Any]] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     public_reference: dict[str, str] | None = Field(default=None, exclude_if=lambda v: v is None)
     paired_analysis: dict[str, Any] | None = Field(
         default=None, exclude_if=lambda value: value is None
