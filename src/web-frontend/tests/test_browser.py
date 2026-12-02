@@ -112,7 +112,9 @@ def test_browser_real_api_journey_and_clarification(page):
     page.get_by_text("Request timing", exact=True).last.click()
     expect(page.locator(".request-timing").last).to_contain_text("router")
     screenshot(page, "clarification")
-    page.get_by_role("textbox", name="Your dates, metric, or correction").fill("steps from 2026-11-18 to 2026-11-24")
+    page.get_by_role("textbox", name="Your dates, metric, or correction").fill(
+        "steps from 2026-11-18 to 2026-11-24"
+    )
     page.get_by_role("button", name="Confirm scope").click()
     expect(page.locator(".clarification")).to_have_count(0)
     expect(page.locator(".completed-clarification")).not_to_have_attribute("open", "")
