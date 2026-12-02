@@ -489,7 +489,7 @@ def test_daily_refresh_updates_visible_dates_and_discards_old_conversation(page)
     expect(buttons).to_have_count(4)
     for index, question in [
         (1, "How did I sleep after leg day last week? Did I sleep less than usual?"),
-        (3, "Can you reconcile my step counts across devices for yesterday?"),
+        (3, "For my step counts yesterday, which device should I trust?"),
     ]:
         expect(buttons.nth(index)).to_have_text(question)
         buttons.nth(index).click()

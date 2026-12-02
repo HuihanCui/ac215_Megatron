@@ -12,7 +12,7 @@ struct ChatView: View {
         "Yesterday I trained legs, had a chicken salad for lunch, and ate Hainanese chicken rice for dinner.",
         "How did I sleep after leg day last week? Did I sleep less than usual?",
         "Was my HRV RMSSD related to my sleep duration over the past 30 days?",
-        "Can you reconcile my step counts across devices for yesterday?",
+        "For my step counts yesterday, which device should I trust?",
     ]
 
     var body: some View {

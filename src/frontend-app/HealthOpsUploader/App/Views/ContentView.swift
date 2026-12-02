@@ -2,34 +2,58 @@ import HealthOpsCore
 import SwiftUI
 
 struct ContentView: View {
-    enum Tab: Hashable { case home, ask, setup }
+    enum Tab: Hashable { case workspace, setup }
 
     @EnvironmentObject private var model: AppModel
-    @State private var selectedTab: Tab = .home
+    @State private var selectedTab: Tab = .workspace
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            HomeView(home: model.home, selectedTab: $selectedTab)
-                .tabItem { Label("Overview", systemImage: "chart.xyaxis.line") }
-                .tag(Tab.home)
-            ChatView(assistant: model.assistant)
-                .tabItem { Label("Ask", systemImage: "text.bubble") }
-                .tag(Tab.ask)
+            Group {
+                if let identity = model.identity.current {
+                    WorkspaceView(model: model, account: identity)
+                        .id(identity.credentialVersion.description + identity.serverURL.absoluteString + identity.user.id)
+                } else if model.hasToken {
+                    ContentUnavailableView {
+                        Label("Connect your account", systemImage: "person.crop.circle")
+                    } actions: {
+                        Button("Open setup") { selectedTab = .setup }
+                    }
+                } else {
+                    WorkspaceView(model: model, account: nil)
+                }
+            }
+            .tabItem { Label("Workspace", systemImage: "rectangle.3.group") }
+            .tag(Tab.workspace)
             SetupView()
                 .tabItem { Label("Setup", systemImage: "gearshape") }
                 .tag(Tab.setup)
+        }
+        .task {
+            if model.hasToken && model.user == nil { await model.connect() }
         }
     }
 }
 
 /// Server, account, Health access, upload consent and sync. Numbered as the onboarding order.
 struct SetupView: View {
+    @State private var deviceView: DeviceView?
+    private enum DeviceView: String, Identifiable {
+        case charts, chat
+        var id: Self { self }
+    }
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
         NavigationStack {
             Form {
                 serverSection
+                if model.hasToken {
+                    Section("On-device views") {
+                        Button("Device charts") { deviceView = .charts }
+                        Button("Device chat history") { deviceView = .chat }
+                    }
+                }
                 healthKitSection
                 consentSection
                 syncSection
@@ -40,6 +64,17 @@ struct SetupView: View {
                 logSection
             }
             .navigationTitle("Setup")
+            .sheet(item: $deviceView) { view in
+                VStack {
+                    HStack { Spacer(); Button("Done") { deviceView = nil } }.padding(.horizontal)
+                    if view == .charts {
+                        HomeView(home: model.home, selectedTab: Binding(get: { .workspace }, set: { _ in deviceView = nil }))
+                    } else {
+                        ChatView(assistant: model.assistant)
+                    }
+                }
+                .padding(.top)
+            }
         }
     }
 

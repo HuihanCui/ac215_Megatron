@@ -245,7 +245,7 @@ def test_scope_blocks_wrong_tool_date_metric_and_selected_channel():
         (
             ["steps"],
             "yesterday",
-            "Can you reconcile my step counts across devices for yesterday?",
+            "For my step counts yesterday, which device should I trust?",
             "ready",
         ),
         ([], "", "Which device is closer?", "needs_clarification"),

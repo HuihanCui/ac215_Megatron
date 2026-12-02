@@ -3,6 +3,8 @@ import { drawBody } from './body-map.js';
 import { METRICS, providerLabel, shiftDate, seriesFrom, segments, formatValue,
   explanationLabel, clarificationReply, requestTimeoutMs } from './domain.js';
 
+// Only the bundled iOS account workspace installs this handler. The bearer stays in Keychain.
+const account = window.webkit?.messageHandlers?.healthopsAccount;
 const $ = id => document.getElementById(id);
 const state = { token: '', user: null, config: null, range: 30, epoch: 0, chartEpoch: 0,
   pending: null, controller: null, retryAt: 0, connecting: false, refreshing: null, refreshAgain: false,
@@ -47,9 +49,15 @@ function clearIdentity() {
   sessionNotice('The demo session ended. Retry to continue.', true);
   $('overview-progress').textContent = ''; setBusy(false); route();
 }
+async function accountResponse(path, body, signal) {
+  signal?.throwIfAborted();
+  const result = await account.postMessage({ path, body: body ?? null });
+  signal?.throwIfAborted();
+  return new Response(result.text, { status: result.status, headers: result.headers });
+}
 async function api(path, { body, signal, token = state.token } = {}) {
   const started = performance.now();
-  const response = await fetch(`/api${path}`, { method: body ? 'POST' : 'GET', signal,
+  const response = account ? await accountResponse(path, body, signal) : await fetch(`/api${path}`, { method: body ? 'POST' : 'GET', signal,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}) });
   const data = await response.json();
@@ -81,29 +89,48 @@ function sessionNotice(message, retry = false) {
   for (const button of document.querySelectorAll('[data-range]')) button.disabled = !state.user;
   setBusy(Boolean(state.controller));
 }
+async function openWorkspaceSession(signal) {
+  if (account) {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const end_date = localDay(timezone);
+    return { config: { timezone, end_date }, token: 'connected' };
+  }
+  const configResponse = await fetch('/demo-config', { signal: signal });
+  if (!configResponse.ok) throw new Error('The demo is temporarily unavailable. Please try again.');
+  const config = await configResponse.json();
+  if (!(config.local_session || config.public_session))
+    throw new Error('The demo is not available yet. Please try again later.');
+  const session = await fetch('/demo-session', { method: 'POST', signal: signal,
+    headers: { 'X-HealthOps-Demo': 'connect' } });
+  if (!session.ok) throw new Error('The demo is temporarily unavailable. Please try again.');
+  const token = (await session.json()).token;
+  return { config, token };
+}
+function localDay(timezone) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date());
+}
 async function connectDemo() {
   if (state.connecting) return;
   clearIdentity(); state.connecting = true;
   const epoch = state.epoch, controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20_000);
-  sessionNotice('Loading the synthetic demo…');
+  sessionNotice(account ? 'Loading your records…' : 'Loading the synthetic demo…');
   try {
-    const configResponse = await fetch('/demo-config', { signal: controller.signal });
-    if (!configResponse.ok) throw new Error('The demo is temporarily unavailable. Please try again.');
-    const config = await configResponse.json();
-    if (!(config.local_session || config.public_session))
-      throw new Error('The demo is not available yet. Please try again later.');
-    const session = await fetch('/demo-session', { method: 'POST', signal: controller.signal,
-      headers: { 'X-HealthOps-Demo': 'connect' } });
-    if (!session.ok) throw new Error('The demo is temporarily unavailable. Please try again.');
-    const token = (await session.json()).token;
+    const { config, token } = await openWorkspaceSession(controller.signal);
     const user = await api('/v1/me', { token, signal: controller.signal });
     if (epoch !== state.epoch) return;
-    if (user.data_mode !== 'synthetic') throw new Error('This demo is temporarily unavailable.');
+    if (!account && user.data_mode !== 'synthetic') throw new Error('This demo is temporarily unavailable.');
     state.token = token; state.user = user; state.config = config;
     if (config.public_session) $('demo-scope').textContent = 'Shared sample history. Your workouts and meals belong to this browser profile.';
     notice('global-notice', '');
-    $('identity').textContent = `Synthetic demo · ${config.timezone}`;
+    if (account) {
+      document.querySelector('.demo-label').textContent = 'CONNECTED ACCOUNT';
+      document.querySelector('.topbar > span').textContent = 'HEALTHOPS';
+      $('demo-scope').textContent = 'Showing records for your connected account.';
+    }
+    $('identity').textContent = account ? user.display_name : `Synthetic demo · ${config.timezone}`;
     setOverviewDate(config);
     sessionNotice(''); suggestions(); route();
     clearTimeout(timeout);
@@ -115,6 +142,16 @@ async function connectDemo() {
   } finally { clearTimeout(timeout); state.connecting = false; }
 }
 async function refreshDemoWindow() {
+  if (account && state.config) {
+    const today = localDay(state.config.timezone);
+    if (today !== state.config.end_date) {
+      state.config.end_date = today;
+      setOverviewDate(state.config);
+      await loadOverview();
+      if (location.hash === '#journal') await loadJournal();
+    }
+    return false;
+  }
   if (!state.user || !state.config?.rolling_dates) return false;
   // A trigger during a refresh (focus while the hash change is still fetching) must not be lost:
   // the dates may have rolled since that request left, so one more check runs afterwards.
@@ -147,7 +184,7 @@ function suggestions() {
   for (const question of ['Yesterday I trained legs, had a chicken salad for lunch, and ate Hainanese chicken rice for dinner.',
     'How did I sleep after leg day last week? Did I sleep less than usual?',
     'Was my HRV RMSSD related to my sleep duration over the past 30 days?',
-    'Can you reconcile my step counts across devices for yesterday?']) {
+    'For my step counts yesterday, which device should I trust?']) {
     const button = el('button', question); button.type = 'button';
     button.addEventListener('click', () => { $('question').value = question; $('question').focus(); });
     $('suggestions').append(button);
@@ -247,9 +284,7 @@ function metricCard(metric, response) {
 }
 function setOverviewDate(config) {
   const input = $('end-date');
-  const today = new Intl.DateTimeFormat('en-CA', {
-    timeZone: config.timezone, year: 'numeric', month: '2-digit', day: '2-digit'
-  }).format(new Date());
+  const today = localDay(config.timezone);
   input.max = config.end_date < today ? config.end_date : today;
   input.value = input.max;
 }
@@ -262,7 +297,7 @@ async function loadOverview() {
   $('refresh').disabled = true; $('overview-progress').textContent = 'Loading daily values…';
   // The previous window must not remain interactive under the new date heading.
   $('charts').replaceChildren(); $('charts').setAttribute('aria-busy', 'true');
-  $('date-context').textContent = `${start} to ${end} · ${timezone} · Synthetic history through ${state.config.end_date}`;
+  $('date-context').textContent = `${start} to ${end} · ${timezone}${account ? '' : ' · Synthetic history through ' + state.config.end_date}`;
   const results = await Promise.allSettled(METRICS.map(m => api(`/v1/tools/daily-summary?${new URLSearchParams({ metric: m.id, start_date: start, end_date: end, timezone })}`)));
   if (epoch !== state.chartEpoch || !state.user) return;
   const unauthorized = results.find(r => r.status === 'rejected' && r.reason.status === 401);
@@ -630,7 +665,7 @@ window.setInterval(() => { if (!document.hidden) refreshDemoWindow(); }, 60_000)
 let journalVersion = 0;
 async function loadJournal() {
   const version = ++journalVersion, token = state.token;
-  const today = new Intl.DateTimeFormat('en-CA', {timeZone:state.config.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const today = localDay(state.config.timezone);
   const input = $('jday');
   input.max = today;
   if (!input.value || input.value > today) input.value = today;
