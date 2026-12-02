@@ -45,48 +45,38 @@ public edge. The interactive OpenAPI page is at `http://127.0.0.1:8000/docs`.
 
 ### Browser acceptance flow
 
-Run `make web-demo`, open <http://localhost:3000> to enter the synthetic demo automatically, inspect
-**Overview**, then ask an explicit-date question and expand **Evidence and sources**.
-The local initializer seeds 42 days through the normal ingestion API before the gateway starts.
-A valid credential is reused; expiring/revoked credentials are renewed for the same account.
+With Vertex credentials configured, run `HEALTHOPS_VERTEX_PROJECT=your-project make web-demo`.
+Open <http://localhost:3000>. Overview displays synthetic wearable history. Ask accepts
+questions and workout or meal reports. Workouts & meals shows the selected day's
+entries and associated body regions. On the public demo, the gateway sets an
+HTTP-only visitor cookie. Journal rows are stored in PostgreSQL under a visitor scope.
 
 ```mermaid
 sequenceDiagram
     actor User
-    participant Browser
-    participant Web as Local FastAPI gateway
-    participant API as Synthetic demo API
-    participant DB as Dedicated PostgreSQL
-    participant LLM as Host Ollama
-    User->>Browser: Open Overview or Ask
-    Browser->>Web: POST /demo-session (same origin)
-    Web->>API: GET /v1/me (server-read credential)
-    API->>DB: Authenticate account
-    API-->>Web: Synthetic account identity
-    Web-->>Browser: Token for tab memory only
-    Browser->>Web: GET /api/v1/tools/daily-summary
-    Web->>API: Authenticated summary request
-    API->>DB: Per-day, per-provider aggregation
-    API-->>Browser: Values, coverage and gaps via gateway
-    User->>Browser: Ask explicit-date question
-    Browser->>Web: POST /api/v1/assistant/ask
-    Web->>API: Forward bounded request
-    API->>LLM: qwen3:8b routing and tool turns
-    API->>DB: Scoped deterministic queries
-    API->>LLM: Step 32 answer Writer
-    API-->>Browser: Checked answer, evidence and timing via gateway
+    participant Web as Browser and gateway
+    participant API as FastAPI
+    participant LLM as Vertex Gemini
+    participant DB as PostgreSQL
+    User->>Web: Enter the demo and describe a workout
+    Web->>API: Authenticated question with visitor scope
+    API->>LLM: Identify journal intent and extract reported facts
+    LLM-->>API: Structured activity and date proposal
+    API->>DB: Validate and save scoped journal entries
+    API-->>Web: Receipt
+    User->>Web: Open Workouts and meals for that day
+    Web->>API: Read events for the visitor and day
+    API->>DB: Select the visitor's entries
+    API-->>Web: Entries and body region identifiers
+    Web-->>User: Highlight regions and show entries
 ```
 
-```mermaid
-flowchart LR
-    INIT[Local initializer] -->|Canonical synthetic upload| API[Demo API]
-    API --> DB[(Isolated demo database)]
-    DB --> TOOLS[Scoped summary tools]
-    TOOLS --> WRITER[Step 32 Writer via Ollama]
-    WRITER --> CHECK[Answer checks and cards]
-    CHECK --> WEB[FastAPI gateway]
-    WEB --> UI[Browser Overview and Ask]
-```
+For wearable questions, the API validates the proposed scope before tool execution.
+Known summaries and routine paired metrics take deterministic paths. Supported
+conditional questions can use Deep Agents to decide the next step from intermediate
+evidence. The gateway returns the resulting answer and cards. See the
+[GKE acceptance record](evidence/gke-vertex-20261202.md) for the observed visitor
+and question flows.
 
 The earlier wireframe/Simulator screenshots remain design history. Current browser evidence
 and acceptance boundaries are indexed in [the MS4 closeout checklist](ms4-closeout.md).
@@ -109,7 +99,8 @@ flowchart LR
   APP -- "HTTPS + bearer token" --> API
   TOOLS --> DB[(PostgreSQL 17 + pgvector)]
   CONN --> DB
-  ASSIST -- "chat + tool calls" --> LLM[Ollama<br/>qwen3:8b, Step 32 Writer, nomic-embed-text]
+  ASSIST -- "synthetic browser intake and routing" --> LLM[Vertex Gemini]
+  ASSIST -. "legacy self-hosted profile" .-> SELF[Ollama]
   CONN -- OAuth --> GH[Google Health API]
   subgraph offline[Offline: data and training]
     PIPE[synthea-generator → data-collector →<br/>data-processor → data-synthesizer] --> DVC[(Data versions<br/>DVC, GCS bucket)]
@@ -144,7 +135,7 @@ Components and responsibilities:
 | Browser demo | HTML/CSS/ES modules, FastAPI, httpx | `src/web-frontend/` | Static UI and allowlisted same-origin proxy; synthetic-only identity check; tab-memory token; no database or model ownership |
 | iOS client | Swift 5.9, SwiftUI, HealthKit (`HKAnchoredObjectQuery`), Keychain, XcodeGen | `src/frontend-app/HealthOpsUploader/` | `HealthOpsCore` is a HealthKit-free package (contract mirror, mapper, sync engine, API client) tested on macOS; the SwiftUI app depends on it. Pending-page-then-commit sync; stale-response protection in the Ask tab |
 | API | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, psycopg, httpx | `src/api-service/healthops/` | Routes handle auth and parameters only; `repository.py` owns transactions; `tools/queries.py` enforces user isolation and bounded reads; tool modules compute from explicit inputs. Replay-safe batches (source identity), atomic batch validation |
-| Assistant | LangGraph state graph, Ollama `/api/chat` (or an OpenAI-compatible endpoint) | `healthops/assistant/` | Router → tool agent → verifier → optional writer. The model may only call registered tools; the server injects identity and confirmed scope; every claim is verified against server-built cards; fixed refusals; input and sensitive-output guards |
+| Assistant | Vertex Gemini, LangGraph, Deep Agents and deterministic tools | `healthops/assistant/` | Router → tool agent → verifier → optional writer. The model may only call registered tools; the server injects identity and confirmed scope; every claim is verified against server-built cards; fixed refusals; input and sensitive-output guards |
 | Reconciliation model | PyTorch (CPU wheel), 14-day Transformer; LightGBM and a diffusion model as compared alternatives | `healthops/reconciliation/model.py`, `src/model-training/` | Serving architecture is state-dict compatible with training and tested for parity; checkpoint pinned by SHA-256 in `reconcile-model.json` and verified at build and at load; quantiles sorted and decoded server-side; red-flag warnings are server-owned text |
 | Reference library | pgvector, `nomic-embed-text`, licence manifest | `healthops/knowledge/`, `knowledge/` | Quotation limits per source enforced in code |
 | Storage | PostgreSQL 17 + pgvector in Docker (local) or Cloud SQL (cloud) | `docker-compose.yml`, `src/deployment/` | Migrations are the only schema path; the test suite migrates a dedicated `healthops_test` database |
@@ -248,7 +239,7 @@ sequenceDiagram
   participant App as iOS app
   participant API as main.py
   participant Router as routed.py
-  participant LLM as Ollama
+  participant LLM as Chat adapter
   participant DB as PostgreSQL
   App->>API: POST /v1/assistant/ask
   API->>DB: resolve token to user
@@ -291,7 +282,7 @@ sequenceDiagram
   autonumber
   participant Router as routed.py
   participant Graph as orchestrator.py
-  participant LLM as Ollama
+  participant LLM as Chat adapter
   participant Tools as toolbox.py + reconcile.py
   participant Model as Transformer (CPU)
   participant DB as PostgreSQL

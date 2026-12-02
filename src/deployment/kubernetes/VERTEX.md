@@ -83,5 +83,7 @@ gcloud compute networks subnets delete "$NAME" --region "$REGION" --project "$PR
 gcloud compute networks delete "$NAME" --project "$PROJECT" --quiet
 ```
 
-Remove session-specific registry images after checking their digests and tags. Keep existing
+Use a disposable repository for builds that must be removed after acceptance. A shared
+repository with immutable tags retains tagged digests. For a mutable repository, remove
+session-specific registry images after checking their digests and tags. Keep existing
 shared images, identities and repositories. The temporary public URL expires at teardown.

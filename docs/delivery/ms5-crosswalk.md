@@ -2,7 +2,8 @@
 
 ## December 2 Gemini deployment
 
-Both development branches passed all 17 GitHub CI jobs at `f26a03d`. The Vertex
+The [cloud verification record](../evidence/gke-vertex-20261202.md) contains observed
+scaling output and browser isolation results. Both development branches passed all 17 GitHub CI jobs at `f26a03d`. The Vertex
 [deployment instructions](../../src/deployment/kubernetes/VERTEX.md) cover the current
 browser application. On a fresh GKE cluster, the API returned two evidence cards with
 successful Gemini intake and routing calls. Kubernetes automatically increased API Pods
