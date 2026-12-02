@@ -7,7 +7,7 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var home: HomeModel
-    @Binding var selectedTab: ContentView.Tab
+    let openSetup: () -> Void
 
     var body: some View {
         NavigationStack {
@@ -15,7 +15,7 @@ struct HomeView: View {
                 // A stored token and a server address are enough to read charts; a rejected token
                 // or an unreachable server shows up as a failure card, not as a blank screen.
                 if !model.hasToken || model.serverURL == nil {
-                    SetupStepsView(selectedTab: $selectedTab)
+                    SetupStepsView(openSetup: openSetup)
                 } else {
                     charts
                 }
@@ -77,7 +77,7 @@ struct HomeView: View {
 
 struct SetupStepsView: View {
     @EnvironmentObject private var model: AppModel
-    @Binding var selectedTab: ContentView.Tab
+    let openSetup: () -> Void
 
     var body: some View {
         ScrollView {
@@ -89,7 +89,7 @@ struct SetupStepsView: View {
                 step(1, "Connect", "Enter the server address and your token, then verify the account.", done: model.user != nil)
                 step(2, "Allow reading Health data", "iOS asks which types this app may read on the phone.", done: model.healthKitRequested)
                 step(3, "Choose what to upload", "Pick the metrics and the start date; nothing leaves the phone before this.", done: model.consentCoversCurrentScope)
-                Button("Open setup") { selectedTab = .setup }
+                Button("Open setup", action: openSetup)
                     .buttonStyle(.borderedProminent)
             }
             .padding()
