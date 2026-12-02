@@ -37,7 +37,7 @@ The browser calls `/api/v1/me`, `/api/v1/tools/daily-summary`, and `/api/v1/assi
 Journal uses owner-scoped GETs to /api/v1/journal/events and /api/v1/journal/days. Public writes go through Assistant.
 The gateway also permits read-only `/api/v1/tools/availability`. All other API paths, including
 uploads and account administration, are blocked. API identity and arithmetic remain server-owned.
-The standard CPU entry fixes both model endpoints to `http://demo-ollama:11434` and mounts
+The historical CPU profile fixes both model endpoints to `http://demo-ollama:11434` and mounts
 reconciliation read-only. External endpoint overrides belong to `make web-demo-external`.
 Cloud provisioning, RAG corpus ingestion and personal data ingestion are outside this target.
 
@@ -183,7 +183,7 @@ Chat and embedding services have separate settings. With the vLLM router and Ste
 set `WEB_DEMO_EMBEDDING_BASE_URL` to an Ollama endpoint serving `nomic-embed-text` (768 dimensions).
 The default is `http://host.docker.internal:11434`; it is not the vLLM chat port.
 The currently tested Mac setup uses an existing native Ollama embedding model. This optional
-RAG setup is separate from the CPU-only `make web-demo` model installer; a fresh installation
+RAG setup is separate from the CPU-only `make web-demo-cpu` model installer; a fresh installation
 must also provide the embedding service/model before running this ingestion command.
 
 From the repository root, with Docker running and that embedding model available:

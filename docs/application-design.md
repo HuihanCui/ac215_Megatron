@@ -117,9 +117,9 @@ Components and responsibilities:
 - **api-service**: ingestion, deterministic tools, the assistant, the reconciliation tool, the
   Google Health connector and the operator CLI. Identity always comes from the bearer token.
 - **PostgreSQL 17 + pgvector**: observations, users and tokens, Google connections,
-  clarification checkpoints, and the reference library chunks. Schema by Alembic migrations.
-- **Ollama**: the local open-weight chat model and the embedding model. In the cloud this is a
-  private GPU VM; locally it is the host machine.
+  clarification checkpoints, visitor-scoped journal entries, and reference library chunks. Schema by Alembic migrations.
+- **Vertex Gemini** handles chat for the synthetic demo. Earlier self-hosted experiments
+  used Ollama. The optional vector library still needs its own embedding endpoint.
 - **Transformer predictor**: the trained 14-day model, loaded once per process from a
   checksum-pinned checkpoint and run on CPU inside the API.
 - **Data pipeline and training** (offline, containerised): four data containers build versioned
@@ -410,10 +410,12 @@ mirrored into `model-training/writer_dpo/` are checked byte for byte; secrets, `
 
 ## 8. Deployment readiness (what Milestone 4 asks for)
 
-- **Browser command**: `make web-demo` prepares local models, starts the isolated database,
-  runs migrations and account initialization, builds/starts the API and gateway, waits for
-  readiness and runs a real-model question. See the web README for first-machine model-bundle
-  prerequisites. Docker and Ollama installation are prerequisites; no cloud provisioning occurs.
+- **Browser command**: `HEALTHOPS_VERTEX_PROJECT=your-project make web-demo` starts the
+  isolated database, applies migrations, initializes the synthetic account, and waits
+  for the API and gateway. Prerequisites are Docker Compose and Application Default
+  Credentials with access to the selected Vertex model. A browser question exercises
+  the model. The [cloud verification record](evidence/gke-vertex-20261202.md) includes
+  the local Compose result.
 - **Local URLs**: browser `http://127.0.0.1:3000`; synthetic API `http://127.0.0.1:8001/docs`.
   `make app` separately starts the original API on port 8000 and is not the browser entry point.
   The demo database has no published host port.
