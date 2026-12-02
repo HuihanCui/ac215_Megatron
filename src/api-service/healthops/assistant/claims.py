@@ -240,7 +240,8 @@ def verify_claim(claim: Claim, cards: list[Card]) -> VerifiedClaim:
                 f"Your {card.metric} ({provider_name(card.provider)}) was {card.direction} "
                 f"in {current_window} "
                 f"than in {baseline_window}: {c['display']} versus {b['display']} "
-                f"({card.statistic}; {c['days_with_data']} of {c['days_in_window']} and "
+                f"(difference {format_value(card.difference, card.unit)}; {card.statistic}; "
+                f"{c['days_with_data']} of {c['days_in_window']} and "
                 f"{b['days_with_data']} of {b['days_in_window']} days with data)."
             )
         return VerifiedClaim(claim=claim, valid=True, sentence=sentence)

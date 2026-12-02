@@ -556,3 +556,45 @@ def test_confirmed_dialogue_preserves_unicode_for_tool_planning():
     user_content = next(m["content"] for m in messages if m["role"] == "user")
     assert question in user_content
     assert "\\u6210" not in user_content
+
+
+def test_inventory_of_named_readings_preserves_metric():
+    model = ScriptedChatModel([decision(metrics=["steps"], window={"phrase": "yesterday"})])
+    _, spec, _ = asyncio.run(
+        route(
+            model,
+            [{"role": "user", "content": "Which step count readings are available for yesterday?"}],
+            resolve("UTC", date(2026, 8, 10)),
+        )
+    )
+    assert spec.intent == "availability"
+    assert spec.metrics == ["steps"]
+
+
+def test_mixed_read_keeps_journal_evidence_out_of_public_query(monkeypatch):
+    from healthops.assistant import public_knowledge
+    from healthops.assistant.journal_intake import JournalWithFollowup
+
+    async def journal(_):
+        return JournalWithFollowup(
+            [], "Private meal note", "What is circadian rhythm?", "circadian rhythm", None
+        )
+
+    topics = []
+
+    async def lookup(topic):
+        topics.append(topic)
+        return {"kind": "definition", "status": "unavailable"}
+
+    monkeypatch.setattr(public_knowledge, "search_wikipedia", lookup)
+    assistant, model, _ = app([decision(intent="reference")])
+    result = asyncio.run(
+        assistant.ask(
+            request("Read my meals and explain circadian rhythm."), USER, journal_handler=journal
+        )
+    )
+    assert result.journal_evidence == []
+    assert "Private meal note" in result.answer
+    assert "Private meal note" not in str(model.requests)
+    assert topics == ["circadian rhythm"]
+    assert result.completion_status == "incomplete"

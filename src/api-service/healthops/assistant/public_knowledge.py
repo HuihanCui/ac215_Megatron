@@ -44,7 +44,7 @@ async def lookup(topic, kind):
     try:
         async with httpx.AsyncClient(timeout=4, headers=HEADERS) as client:
             if kind == "guidance":
-                if re.search(r"sleep|bedtime|circadian", topic, re.I):
+                if re.search(r"sleep|bedtime|bedroom|circadian", topic, re.I):
                     url, title, tips = SLEEP, "CDC · About Sleep", SLEEP_TIPS
                 elif re.search(r"physical activity|exercise|walking", topic, re.I):
                     url = "https://www.cdc.gov/physical-activity-basics/adding-adults/index.html"

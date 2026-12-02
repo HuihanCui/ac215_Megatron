@@ -2,7 +2,8 @@
 
 import asyncio
 import re
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Literal
 from uuid import uuid4, uuid5
 
@@ -42,10 +43,27 @@ class JournalDay(BaseModel):
     model_config = ConfigDict(extra="forbid")
     day: date
     date_text: str
+    followup_text: str = Field(default="", description="Verbatim additional non-journal question")
+    definition_topic: str = Field(
+        default="",
+        max_length=65,
+        description="Only for a second clause asking for a public definition: "
+        "generic English concept without personal details.",
+    )
+    followup_period: Literal["independent", "day", "week_comparison"] = "independent"
     kind: Literal["workout", "meal", "all"] = Field(
         description="Use workout for any specific exercise, meal for food, all for both categories."
     )
     language: Literal["en", "zh", "es", "it", "fr"]
+
+
+@dataclass
+class JournalWithFollowup:
+    rows: list
+    answer: str
+    question: str
+    definition_topic: str
+    inherited_day: date | None
 
 
 class WorkoutSleepQuery(BaseModel):
@@ -95,7 +113,8 @@ Spanish, Italian and French. Today's local date is {clock.today} ({clock.today:%
 yesterday was {clock.yesterday}. A statement that the speaker ate food or exercised is a
 request to save it. Call classify_journal_turn with intent=log and at least one event.
 A single food without a workout, or a single workout without a meal, is sufficient. No
-explicit logging verb, portion size, duration or equipment is needed. For example, "Had
+explicit logging verb, portion size, duration or equipment is needed. An unfamiliar activity
+reported in the past is still a workout log with activity=unknown. For example, "Had
 toast at breakfast" is a meal log, while "Should I have toast?" is an advice question.
 For a question about sleep on nights after leg training, call read_leg_day_sleep if the user
 gives a supported date range and either no explicit baseline or just "usual". Quote date,
@@ -103,14 +122,19 @@ workout, sleep and any conditional later-bedtime request from the input. This re
 sources and never creates an entry. Use other for different cohorts or explicit baselines.
 For a question about meals or workouts logged on
 a specific day, call read_journal_day and quote its date phrase exactly (including contractions).
-This tool only reads self-reported meals and workout entries. For other questions about wearable
-measurements (heart rate, steps, sleep, energy, HRV), comparisons, and educational questions
-use classify_journal_turn with intent=other and events=[] so the health assistant can answer.
+If the same request also asks a wearable or knowledge question, use read_journal_day and copy
+that additional clause to followup_text. For a reference to the journal day use followup_period
+day, for its calendar week versus the preceding week use week_comparison, otherwise independent.
+Quantitative exercise duration readings are device measurements unless explicitly asking about
+manually logged sessions. This tool only reads self-reported meals and workout entries.
+For other questions about wearable measurements (heart rate, steps, sleep, energy, HRV),
+comparisons and educational questions, use classify_journal_turn with intent=other and events=[].
 Words like "recorded" and a date also occur in device questions. Only choose read_journal_day
 when the user is asking for meal or exercise entries from the journal.
 For other messages call classify_journal_turn. A question, hypothetical, negation,
 plan, advice request, correction, undo or clarification selection is other, with no events.
-For a mixed question or unclear time that prevents accurate logging choose clarify, no events.
+For an ambiguous mixed write request or unclear time that prevents accurate logging,
+choose clarify, no events.
 For a pure log, events is an array of objects. Each object has all six fields:
 kind, day (YYYY-MM-DD), date_text, note, activity, duration_text.
 Use one object per workout or meal. Copy note VERBATIM as a contiguous
@@ -162,6 +186,7 @@ def parse_call(call, question, clock, message_id):
         if (
             not read.date_text.strip()
             or read.date_text.casefold() not in question.casefold()
+            or read.followup_text not in question
             or read.day > clock.today
         ):
             raise ValueError("Invalid journal day")
@@ -279,7 +304,26 @@ async def handle_journal(assistant, body, clock, owner, request, records_owner):
                 return [r for r in rows if decision.kind == "all" or r["kind"] == decision.kind]
 
         rows = await asyncio.to_thread(read_rows)
-        return rows, journal_answer(rows, decision.language, decision.day), None
+        answer = journal_answer(rows, decision.language, decision.day)
+        if decision.followup_text:
+            question = decision.followup_text
+            if decision.followup_period == "day":
+                question += f" ({decision.day})"
+            elif decision.followup_period == "week_comparison":
+                monday = decision.day - timedelta(days=decision.day.weekday())
+                end = min(clock.today, monday + timedelta(days=6))
+                question += (
+                    f" ({monday} to {end} versus "
+                    f"{monday - timedelta(days=7)} to {monday - timedelta(days=1)})"
+                )
+            return JournalWithFollowup(
+                rows,
+                answer,
+                question,
+                decision.definition_topic,
+                decision.day if decision.followup_period == "day" else None,
+            )
+        return rows, answer, None
 
     intent, language, entries = decision
     if intent == "clarify":

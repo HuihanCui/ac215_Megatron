@@ -53,6 +53,10 @@ def availability_tool(
         params.timezone, params.start_date, params.end_date, MAX_AVAILABILITY_DAYS
     )
     rows = availability_rows(session, user_id, window)
+    if params.metrics:
+        rows = [row for row in rows if row.metric in params.metrics]
+    if params.provider:
+        rows = [row for row in rows if row.provider == params.provider]
     return build_availability(
         rows,
         ToolWindow(

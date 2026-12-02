@@ -40,7 +40,8 @@ def daily_sentence(card):
     )
     source = provider_name(card.provider)
     if not rows:
-        return f"There are no reliable {metric} values from {source} in this period."
+        origin = f" from {source}" if source else ""
+        return f"There are no reliable {metric} values{origin} in this period."
     first, last = rows[0], rows[-1]
     if len(rows) == 1:
         return f"{source} recorded one {metric} value: {last.display} on {last.date}."
@@ -79,6 +80,8 @@ async def execute(core, request, user_id, state, spec):
     previous_cards = len(build_cards(state.evidence))
     for metric in [None] if tool == "availability" else spec.metrics:
         args = spec.window.model_dump(mode="json")
+        if tool == "availability" and spec.metrics:
+            args["metrics"] = spec.metrics
         if metric:
             args["metric"] = metric
         if tool == "period_comparison":

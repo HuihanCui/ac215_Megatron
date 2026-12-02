@@ -20,6 +20,8 @@ class ToolWindow(BaseModel):
 
 
 class AvailabilityParams(BaseModel):
+    metrics: list[Metric] = Field(default_factory=list, max_length=8)
+    provider: Provider | None = None
     model_config = ConfigDict(extra="forbid")
     timezone: str = Field(min_length=1, max_length=80)
     start_date: date

@@ -6,6 +6,7 @@ waiting for a human; a later HTTP request routes the saved transcript again.
 
 import asyncio
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from typing import TypedDict
 
@@ -15,9 +16,17 @@ from langsmith import tracing_context
 from healthops.assistant.conversations import ConversationConflict
 from healthops.assistant.model import MODEL_UNAVAILABLE, ModelConnectionError, ModelError
 from healthops.assistant.orchestrator import REFUSAL_TEXT, TodayOverrideNotAllowed, _RunState
-from healthops.assistant.routing import RequestSpec, clarification, clarification_form, route
+from healthops.assistant.routing import (
+    DateWindow,
+    RequestSpec,
+    clarification,
+    clarification_form,
+    grounded_metric,
+    route,
+)
 from healthops.assistant.security import intake_issue, record_block, refusal
 from healthops.assistant.time_semantics import resolve
+from healthops.schemas import Metric
 from healthops.timing import measured, span
 
 
@@ -100,6 +109,7 @@ class RoutedAssistant:
                 record_block("intake", issue)
                 return reply("refused", refusal(request.question, issue), "unsupported")
 
+        journal_part = None
         if journal_handler:
             journal = await journal_handler(semantics)
             from healthops.assistant.workout_sleep import WorkoutSleepReport
@@ -115,7 +125,13 @@ class RoutedAssistant:
                 response.workout_sleep = journal.evidence
                 response.journal_evidence = journal.rows
                 return response
-            if journal:
+            from healthops.assistant.journal_intake import JournalWithFollowup
+
+            if isinstance(journal, JournalWithFollowup):
+                journal_part = journal
+                request = request.model_copy(update={"question": journal.question})
+                messages[-1]["content"] = journal.question
+            elif journal:
                 rows, answer, receipt = journal
                 response = reply("answered", answer)
                 response.journal_evidence = rows
@@ -132,6 +148,40 @@ class RoutedAssistant:
                 decision, spec, reason = await route(core.model, messages, semantics)
             finally:
                 core._gate.release()
+            if (
+                journal_part
+                and journal_part.inherited_day
+                and decision != "unsupported"
+                and spec.intent == "summary"
+            ):
+                day = journal_part.inherited_day
+                spec.window = DateWindow(start_date=day, end_date=day)
+                if not spec.metrics:
+                    candidates = [m for m in Metric if grounded_metric(m, [journal_part.question])]
+                    if len(candidates) == 1:
+                        spec.metrics = candidates
+                resolved = {"time_range"}
+                if spec.metrics:
+                    resolved.add("metrics")
+                spec.unresolved_fields = [f for f in spec.unresolved_fields if f not in resolved]
+                if not spec.unresolved_fields:
+                    decision = "ready"
+                # A personal measurement clause does not request a public definition.
+                if spec.public_topic and any(
+                    spec.public_topic.casefold() == m.value.replace("_", " ") for m in spec.metrics
+                ):
+                    spec.public_topic = ""
+            if (
+                journal_part
+                and decision == "ready"
+                and spec.intent == "reference"
+                and journal_part.definition_topic
+                and not spec.public_topic
+            ):
+                from healthops.assistant.public_knowledge import safe_topic
+
+                if safe_topic(journal_part.definition_topic):
+                    spec.public_topic = journal_part.definition_topic
             spec_json = spec.model_dump(mode="json")
             if not spec.public_topic:
                 spec_json.pop("public_kind", None)
@@ -178,6 +228,20 @@ class RoutedAssistant:
         async def execute(state):
             nonlocal response
             effective = request.model_copy(update={"today": None})
+            if journal_part and not effective.provider:
+                # A literal acquisition channel unambiguously narrows the current user's records.
+                aliases = {
+                    "google health": "google_health",
+                    "apple health": "healthkit",
+                    "healthkit": "healthkit",
+                }
+                channels = {
+                    v
+                    for k, v in aliases.items()
+                    if re.search(r"\b" + k + r"\b", request.question, re.I)
+                }
+                if len(channels) == 1:
+                    effective = effective.model_copy(update={"provider": channels.pop()})
             context = json.dumps(
                 {"user_dialogue": messages, "confirmed_request": state["spec"]},
                 ensure_ascii=False,
@@ -263,4 +327,7 @@ class RoutedAssistant:
                 )
                 if source["status"] != "used":
                     response.status = "insufficient_data"
+        if journal_part:
+            response.answer = journal_part.answer + "\n\n" + response.answer
+            response.journal_evidence = journal_part.rows
         return response

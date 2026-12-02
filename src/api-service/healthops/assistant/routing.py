@@ -58,7 +58,9 @@ class RouteProposal(BaseModel):
     public_topic: str = Field(
         default="",
         max_length=65,
-        description="Generic English health term only. Omit personal information.",
+        description="For general health definitions or habit guidance, supply the public concept "
+        "in "
+        "English, even for a non-English question. Leave empty for project-specific questions.",
     )
     public_kind: Literal["definition", "guidance"] = "definition"
     language: Literal["en", "zh", "es", "it", "fr"] = "en"
@@ -104,7 +106,8 @@ class RouterArguments(BaseModel):
     public_topic: str = Field(
         default="",
         max_length=65,
-        description="Generic English health term only. Omit personal information.",
+        description="Required for general health definitions and habit guidance: the generic "
+        "English concept alone. Omit for project-specific methods and personal readings.",
     )
     public_kind: Literal["definition", "guidance"] = "definition"
     language: Literal["en", "zh", "es", "it", "fr"] = Field(
@@ -316,7 +319,7 @@ METRIC_ALIASES = {
     ),
     "sleep_duration": (
         r"duración del sueño|durata del sonno|durée du sommeil|"
-        r"sleep duration|sleep time|hours of sleep|sleep longer|slept longer|"
+        r"dormito|sleep duration|sleep time|hours of sleep|sleep longer|slept longer|"
         r"longer sleep|\u7761\u7720\u65f6\u957f"
     ),
     "hrv_sdnn": r"sdnn",
@@ -370,7 +373,8 @@ Missing scope is needs_clarification, NOT unsupported. Non-refusals always use r
 Broad wellbeing is a summary with unspecified metrics. Do not choose metrics on the user's behalf.
 'How did I sleep' does not specify sleep duration or resting heart rate: ask for metrics.
 Sleep duration and resting heart rate are distinct; include both only if both are requested.
-Availability and reference tasks use metrics []. Reference does not need personal-data dates.
+Availability keeps explicitly named metrics, or [] for all series.
+Reference uses metrics []. Reference does not need personal-data dates.
 Reference includes public sleep/activity guidelines, textbook definitions and population ranges,
 wearable measurement methods, chart statistics, warning codes, and why data channels are separate.
 General questions about the reconciliation model, prediction intervals, training limitations,
@@ -577,7 +581,10 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
             "Set public_topic and public_kind for a requested public health definition or general "
             "habit guidance. Pure public questions require no dates or metrics. "
             "For mixed questions keep the personal task and also set the public fields. "
-            "Project questions use reference with empty public_topic. "
+            "Questions about existence, coverage, or which records are present use availability, "
+            "including when one metric is named. A summary is for values, totals or trends. "
+            "Project methodology, including interpreting a device reconciliation estimate, "
+            "uses reference with empty public_topic. "
             "For a conditional comparison followed by association, use task comparison, "
             "both metrics and both exact time phrases. Fill condition_metric with the metric "
             "whose change must be checked and condition_direction with the trigger direction. "
@@ -603,6 +610,19 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
     except ValueError as exc:
         raise ModelError("Router returned an invalid decision.") from exc
     users = [m["content"] for m in messages if m["role"] == "user"]
+    # Resolve the object of an inventory question when the router proposes a value summary.
+    # Possession/existence of records differs from the values within those records.
+    if (
+        p.intent == "summary"
+        and p.route == "ready"
+        and re.search(
+            r"\b(?:records?|readings?|measurements?|data)\s+"
+            r"(?:do (?:I|we) have|(?:are|is) (?:available|present)|exist)\b",
+            users[-1],
+            re.I,
+        )
+    ):
+        p.intent = "availability"
     window = resolve_window(p.window, users, semantics, 366 if p.intent == "availability" else 93)
     baseline = resolve_window(p.baseline, users, semantics, 93)
     confirmed_metrics = [
@@ -630,11 +650,16 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
             if not any(m in confirmed_metrics for m in (Metric.HRV_SDNN, Metric.HRV_RMSSD)):
                 missing.append("metrics")
     dialogue = " ".join(users)
-    if p.intent == "reference" and re.search(
-        r"healthops|connector|import|sync|evidence card|"
-        r"\u8fde\u63a5\u5668|\u5bfc\u5165|\u540c\u6b65",
-        dialogue,
-        re.I,
+    from healthops.knowledge.resolution import exact_definitions
+
+    if p.intent == "reference" and (
+        exact_definitions(dialogue)
+        or re.search(
+            r"healthops|connector|import|sync|reconciliation|evidence card|"
+            r"\u8fde\u63a5\u5668|\u5bfc\u5165|\u540c\u6b65",
+            dialogue,
+            re.I,
+        )
     ):
         p.public_topic = ""
     if (
