@@ -116,7 +116,8 @@ kind, day (YYYY-MM-DD), date_text, note, activity, duration_text.
 Use one object per workout or meal. Copy note VERBATIM as a contiguous
 excerpt of the original message covering the action or food, including ALL named target muscles
 and any adjacent quantity or duration. Leave date words outside note when possible;
-for "Squat yesterday", note is "Squat" and date_text is "yesterday". Copy verbatim date_text and workout duration_text, using
+for "Squat yesterday", note is "Squat" and date_text is "yesterday".
+Copy verbatim date_text and workout duration_text, using
 empty strings when absent. Resolve the local date from its phrase; repeat date_text for events
 sharing a date. If none was given use today. Never invent food, dates, durations or sets.
 Select an activity ID from the catalog by meaning, using unknown for meals and unmapped exercises.

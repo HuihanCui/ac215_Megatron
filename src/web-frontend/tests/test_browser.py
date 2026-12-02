@@ -112,7 +112,7 @@ def test_browser_real_api_journey_and_clarification(page):
     page.get_by_text("Request timing", exact=True).last.click()
     expect(page.locator(".request-timing").last).to_contain_text("router")
     screenshot(page, "clarification")
-    page.get_by_label("Additional clarification").fill("steps from 2026-11-18 to 2026-11-24")
+    page.get_by_role("textbox", name="Your dates, metric, or correction").fill("steps from 2026-11-18 to 2026-11-24")
     page.get_by_role("button", name="Confirm scope").click()
     expect(page.locator(".clarification")).to_have_count(0)
     expect(page.locator(".completed-clarification")).not_to_have_attribute("open", "")
@@ -293,13 +293,13 @@ def test_source_change_discards_pending_clarification(page):
     page.get_by_role("link", name="Ask your assistant", exact=True).first.click()
     page.get_by_label("Ask a question or add a detail").fill("How have I been doing?")
     page.get_by_role("button", name="Send question", exact=True).click()
-    expect(page.get_by_label("Additional clarification")).to_be_enabled()
+    expect(page.get_by_role("textbox", name="Your dates, metric, or correction")).to_be_enabled()
     page.get_by_label("Data source", exact=True).select_option("google_health")
-    expect(page.get_by_label("Additional clarification")).to_have_count(0)
+    expect(page.get_by_role("textbox", name="Your dates, metric, or correction")).to_have_count(0)
     expect(page.get_by_text("Clarification closed", exact=True)).to_be_visible()
     page.get_by_label("Ask a question or add a detail").fill("Show my steps yesterday.")
     page.get_by_role("button", name="Send question", exact=True).click()
-    expect(page.get_by_label("Additional clarification")).to_have_count(1)
+    expect(page.get_by_role("textbox", name="Your dates, metric, or correction")).to_have_count(1)
     assert len(bodies) == 2
     assert bodies[1]["provider"] == "google_health"
     assert "conversation_id" not in bodies[1]
