@@ -34,6 +34,7 @@ def run(tmp_path):
             m: {"no_estimate_when_no_reading": 1.0, "estimate_when_reading": 1.0}
             for m in policy["metrics"]
         },
+        "attribution": {m: {"n": 150, "accuracy": 0.8} for m in policy["metrics"]},
     }
     metrics = {
         "transformer": {"val": validation},
@@ -112,7 +113,8 @@ def test_smoke_and_unverifiable_provenance_cannot_promote(run, field, value):
 
 
 @pytest.mark.parametrize(
-    "field,value", [("n", 10), ("mae", 2), ("coverage90", 0.3), ("width90", 0)]
+    "field,value",
+    [("n", 10), ("mae", 2), ("coverage90", 0.3), ("coverage90", 0.86), ("width90", 0)],
 )
 def test_accuracy_calibration_and_sample_gates(run, field, value):
     modify(
@@ -137,6 +139,52 @@ def test_group_regression_and_missing_day_rule_are_independent_gates(run):
     reasons = assess(run)["reasons"]
     assert "steps/paired: baseline regression" in reasons
     assert "rhr: missing-data rule" in reasons
+
+
+@pytest.mark.parametrize(
+    "value,reason",
+    [
+        ({"n": 150, "accuracy": 0.7}, "sleep: champion attribution regression"),
+        ({"n": 140, "accuracy": 0.8}, "sleep: champion attribution sample mismatch"),
+    ],
+)
+def test_champion_attribution_may_not_drop(run, value, reason):
+    """Policy v2: the candidate must attribute error to the right device at least as often as
+    the incumbent on the same paired validation days; an attribution measured on other days or
+    users is not a comparison."""
+    current = assess(run)
+    previous = {
+        "common": copy.deepcopy(current["common"]),
+        "validation": copy.deepcopy(current["validation"]),
+    }
+    assert promotion.assess(run, promotion.read_json(promotion.POLICY), previous)["accepted"]
+    previous["validation"]["attribution"]["sleep"] = {"n": 150, "accuracy": 0.9}
+    modify(
+        run,
+        "metrics.json",
+        lambda m: m["transformer"]["val"]["attribution"].update(sleep=value),
+    )
+    result = promotion.assess(run, promotion.read_json(promotion.POLICY), previous)
+    assert not result["accepted"] and reason in result["reasons"]
+
+
+@pytest.mark.parametrize(
+    "value,reason",
+    [
+        ({}, "steps: insufficient paired attribution samples"),
+        ({"n": 20, "accuracy": 0.9}, "steps: insufficient paired attribution samples"),
+        ({"n": 150, "accuracy": 1.2}, "steps: invalid attribution"),
+        ({"n": 150}, "invalid or missing evidence (ValueError)"),
+    ],
+)
+def test_attribution_evidence_is_required_without_a_champion(run, value, reason):
+    modify(
+        run,
+        "metrics.json",
+        lambda m: m["transformer"]["val"]["attribution"].update(steps=value),
+    )
+    result = assess(run)
+    assert not result["accepted"] and reason in result["reasons"]
 
 
 def test_champion_requires_same_validation_data_and_nonregression(run):

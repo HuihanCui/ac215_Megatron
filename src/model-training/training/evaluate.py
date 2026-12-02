@@ -5,7 +5,7 @@ A prediction frame has one row per user-day-metric with q05/q50/q95 in data unit
 device recorded the metric (`apply_rule`), mirroring the assistant's "not enough data".
 
 Reported per model (and per cohort):
-    mae, coverage90 (q05 <= truth <= q95), width90, n
+    mae, coverage90 (q05 <= truth <= q95), width90, n; `score` also carries attribution
     structure recovery: slope of (reading - q50) on the applied bias; correlation between the
     implied per-user offset and the drawn per-user offset
     paired attribution: does the device the model moves away from most have the larger true error
@@ -148,6 +148,7 @@ def score(pred: pd.DataFrame, truth: pd.DataFrame, split: str = "test") -> dict:
             else None,
         }
     covered = [m["coverage90"] for m in result["by_metric"].values() if "coverage90" in m]
+    result["attribution"] = attribution(pred, truth, split)
     result["overall"] = {
         "mae_normalised": float(
             np.mean(
@@ -238,10 +239,11 @@ def attribution(pred: pd.DataFrame, truth: pd.DataFrame, split: str = "test") ->
 
 def evaluate(pred: pd.DataFrame, truth: pd.DataFrame, split: str = "test") -> dict:
     pred = apply_rule(pred, truth)
+    scores = score(pred, truth, split)
     return {
-        "scores": score(pred, truth, split),
+        "scores": scores,
         "structure": structure_recovery(pred, truth, split),
-        "attribution": attribution(pred, truth, split),
+        "attribution": scores["attribution"],
     }
 
 

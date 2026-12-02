@@ -572,8 +572,17 @@ def test_holdout_scores_two_bundles_on_the_frozen_test_split(daily, tmp_path, ca
     champion_predictions = TransformerModel.load(bundles["champion"]).predict(test_frame)
     expected = evaluate.score(evaluate.apply_rule(champion_predictions, truth), truth, "test")
     assert report["bundles"]["champion"]["scores"] == expected
+    # Paired attribution for both bundles on the same test days (plan Step 5: not lower).
+    paired = truth[(truth["cohort"] == "paired") & (truth["metric"] == "steps")].dropna(
+        subset=["obs_hk", "obs_gh"]
+    )
+    for name in bundles:
+        attribution = report["bundles"][name]["scores"]["attribution"]
+        assert all(0 <= a["accuracy"] <= 1 for a in attribution.values())
+        assert attribution.get("steps", {}).get("n", 0) == len(paired)
     text = (out / "RESULTS.md").read_text()
     assert "## champion: champion-v" in text and "## candidate: candidate-v" in text
+    assert "| Attribution (paired days) |" in text
     assert "(+" in text or "(-" in text  # differences against the first bundle
     assert "Held-out comparison on synthetic-old, split test" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="already exists"):

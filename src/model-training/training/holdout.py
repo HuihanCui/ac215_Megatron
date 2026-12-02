@@ -76,7 +76,8 @@ def score_bundles(prepared: Path, split: str, bundles: dict[str, Path]) -> dict:
     }
 
 
-def _row(label: str, scores: dict, reference: dict | None) -> str:
+def _row(label: str, scores: dict, reference: dict | None, attribution: tuple = ()) -> str:
+    """One table row; `attribution` is (own, reference) paired-attribution dicts when shown."""
     cells = [label]
     for key in ("mae", "coverage90", "width90"):
         value = scores.get(key)
@@ -84,6 +85,12 @@ def _row(label: str, scores: dict, reference: dict | None) -> str:
         if reference and value is not None and reference.get(key) is not None:
             delta = value - reference[key]
             text += f" ({delta:+.2f})" if key != "coverage90" else f" ({delta:+.3f})"
+        cells.append(text)
+    if attribution:
+        own, ref = attribution
+        text = "" if own.get("accuracy") is None else f"{own['accuracy']:.3f}"
+        if text and ref and ref.get("accuracy") is not None:
+            text += f" ({own['accuracy'] - ref['accuracy']:+.3f})"
         cells.append(text)
     cells.append(str(scores.get("n", "")))
     return "| " + " | ".join(cells) + " |"
@@ -105,8 +112,8 @@ def render_markdown(report: dict) -> str:
         lines += [
             f"## {name}: {item['model_version']} (trained on {item['source_data_version']})",
             "",
-            "| Metric | MAE | Coverage 90 % | Width 90 % | n |",
-            "|---|---|---|---|---|",
+            "| Metric | MAE | Coverage 90 % | Width 90 % | Attribution (paired days) | n |",
+            "|---|---|---|---|---|---|",
         ]
         ref = report["bundles"][first]["scores"] if name != first else None
         for metric in data.METRICS:
@@ -116,6 +123,10 @@ def render_markdown(report: dict) -> str:
                     f"{metric} ({UNITS[metric]})",
                     scores,
                     ref["by_metric"][metric] if ref else None,
+                    (
+                        item["scores"]["attribution"].get(metric, {}),
+                        ref["attribution"].get(metric, {}) if ref else None,
+                    ),
                 )
             )
         lines += [

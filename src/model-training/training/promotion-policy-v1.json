@@ -1,12 +1,13 @@
 {
-  "version": "reconciliation-promotion-v1",
+  "version": "reconciliation-promotion-v2",
   "minimum_samples": 100,
   "minimum_group_samples": 20,
   "maximum_baseline_mae_ratio": 1.0,
   "maximum_group_baseline_mae_ratio": 1.05,
   "maximum_champion_mae_ratio": 1.0,
-  "minimum_coverage90": 0.80,
-  "maximum_coverage90": 0.98,
+  "maximum_champion_attribution_drop": 0.0,
+  "minimum_coverage90": 0.88,
+  "maximum_coverage90": 0.95,
   "metrics": {
     "sleep": {"maximum_mae": 60, "maximum_width90": 180},
     "steps": {"maximum_mae": 1500, "maximum_width90": 6000},

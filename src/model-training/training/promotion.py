@@ -120,6 +120,15 @@ def assess(folder, policy, champion=None):
                         and error <= reference * policy["maximum_group_baseline_mae_ratio"],
                         f"{metric}/{group}: baseline regression",
                     )
+            # Paired attribution: does the estimate move away from the device that is really
+            # worse? Validation paired days only; a missing value rejects like every other metric.
+            paired = candidate["attribution"].get(metric, {})
+            require(
+                type(paired.get("n")) is int and paired["n"] >= policy["minimum_samples"],
+                f"{metric}: insufficient paired attribution samples",
+            )
+            accuracy = number(paired.get("accuracy"))
+            require(0 <= accuracy <= 1, f"{metric}: invalid attribution")
             if champion is not None:
                 previous = champion["validation"]["by_metric"][metric]
                 require(number(previous["n"]) == n, f"{metric}: champion sample mismatch")
@@ -127,6 +136,17 @@ def assess(folder, policy, champion=None):
                     0 <= number(previous["mae"])
                     and mae <= previous["mae"] * policy["maximum_champion_mae_ratio"],
                     f"{metric}: champion regression",
+                )
+                incumbent = champion["validation"]["attribution"].get(metric, {})
+                require(
+                    number(incumbent.get("n")) == paired["n"],
+                    f"{metric}: champion attribution sample mismatch",
+                )
+                require(
+                    accuracy
+                    >= number(incumbent.get("accuracy"))
+                    - policy["maximum_champion_attribution_drop"],
+                    f"{metric}: champion attribution regression",
                 )
         ranking = number(candidate["overall"]["mae_normalised"])
         require(ranking >= 0, "invalid normalized validation MAE")

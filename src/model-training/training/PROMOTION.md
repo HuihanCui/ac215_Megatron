@@ -4,8 +4,10 @@
 `w<number>` runs produced by the reconciliation workflow. It does not retrain the Step 32
 Writer, update a database, publish an image or modify a running API.
 
-The versioned policy is `promotion-policy-v1.json`. Its initial engineering thresholds must
-be reviewed as policy changes, not relaxed to make a particular experiment pass. It requires
+The versioned policy is `promotion-policy-v1.json` (the file name identifies the policy; its
+`version` field identifies the revision, currently `reconciliation-promotion-v2`). Its
+thresholds must be reviewed as policy changes, not relaxed to make a particular experiment
+pass. It requires
 non-smoke synthetic provenance, full clean Git commit identity, manifest/split hashes,
 completed training, matching model configuration, finite validation metrics, at least 100
 validation user-days per metric and 20 per cohort/history group. A missing value rejects.
@@ -16,11 +18,20 @@ validation user-days per metric and 20 per cohort/history group. A missing value
 | Steps | steps | 1500 | 6000 |
 | Resting heart rate | bpm | 10 | 30 |
 
-All metrics must have empirical 90% interval coverage between 0.80 and 0.98. Overall MAE may
+All metrics must have empirical 90% interval coverage between 0.88 and 0.95. Overall MAE may
 not exceed the same-run global-correction baseline; cohort/history MAE allows at most 5%
 regression. All observed readings require predictions, while days with no readings must have
 no estimate. Empty groups or absent missing-day evidence cannot silently satisfy the rule.
-These are validation requirements, not claims of clinical accuracy.
+Paired attribution (`evaluate.attribution`: on validation days with both readings, does the
+estimate move away from the device with the larger true error) must be reported with at least
+100 paired days per metric; with a champion it may not fall below the champion's accuracy on
+the same days (`maximum_champion_attribution_drop`, 0.0). These are validation requirements,
+not claims of clinical accuracy.
+
+Revision `v1` (coverage 0.80 to 0.98, no attribution rule) was the policy for the first cloud
+gate run on `synthetic-v0.3`; `v2` adopts the replacement criteria of
+[docs/model-replacement.md](../../../docs/model-replacement.md). A report carries the policy
+hash, so an `evaluation.json` written under `v1` cannot be mistaken for a `v2` verdict.
 
 Training now records validation scores for the rule baselines as well as the learned model.
 Only validation users select a window; test-set scores remain reporting-only. Accepted
@@ -28,8 +39,8 @@ windows must share data version, manifest, split and code identity. The lowest n
 validation MAE wins, with the window label as a deterministic tie-breaker.
 
 For an existing deployment, `--champion <serving.json>` also rejects overall per-metric
-regression against the champion, but only if it was evaluated on the **same validation
-split and dataset**. A stale champion manifest is rejected; the command does not pretend
+MAE regression and attribution regression against the champion, but only if it was evaluated
+on the **same validation split and dataset**. A stale champion manifest is rejected; the command does not pretend
 that metrics from a different dataset are comparable. Use `--champion-bundle` with `--prepared` for automatic re-evaluation as described below.
 Cloud deployment of an accepted bundle remains unverified.
 
@@ -47,8 +58,9 @@ code 2 makes the Vertex gate step fail, preventing a rejected candidate from adv
 The CLI does not delete failed output directories or overwrite previous releases.
 
 Tests distinguish illustrative metric fixtures from actual training: `test_promotion.py`
-checks acceptance/rejection, provenance, calibration, cohort regression, champion mismatch
-and artifact changes with controlled fixtures. `test_training.py` prepares a synthetic cohort,
+checks acceptance/rejection, provenance, calibration, cohort regression, champion MAE and
+attribution regression, missing attribution evidence and artifact changes with controlled
+fixtures. `test_training.py` prepares a synthetic cohort,
 trains two small Transformer windows, compares them and observes rejection of both smoke
 models. Neither test constitutes evidence that a production candidate passes the policy.
 

@@ -19,6 +19,16 @@ and submission confirmations are still pending. Do not replace those observation
 
 - [Local reconciliation evaluation](reconciliation-local-20261126.md): full synthetic training, dirty-source rejection, clean-source acceptance and real local model release/retention/rollback.
 
+Retraining on `synthetic-v0.3` (criteria and procedure: [docs/model-replacement.md](../model-replacement.md)):
+
+| Evidence | Environment | What it establishes | What it does not establish |
+| --- | --- | --- | --- |
+| [Cloud data pipeline](data-pipeline-cloud-20261128.md) | vLLM on one L4 VM, four Vertex custom jobs | `raw-v2`, `canonical-v0.2`, `synthetic-v0.3` built and registered in DVC; run times and list-price costs | Cloud Run GPU serving (not granted), the 3-hour estimate |
+| [synthetic-v0.3 checks](synthetic-v0.3-checks.md) | Local, from the DVC data | Cohort sizes, schedule diversity (11 event names), context distribution, missingness and device bias against v0.2 | Realism of the schedules |
+| [Retraining run](retrain-synthetic-v0.3-20261129.md) | Vertex AI Pipeline, L4 | Candidate `w14` of run `20261129T221845Z`; gate `v1` accepted with the champion re-evaluated on the same validation users | Policy `v2` (attribution, narrower coverage band) |
+| [Two held-out comparisons](retrain-evaluation-v0.3-vs-champion-20261130.md) | Vertex custom jobs | Candidate and champion on v0.3 validation users and on the frozen v0.2 test users: MAE, coverage, width | Attribution on the same users |
+| [Replacement decision](model-replacement-decision-20261202.md) | Review of the records above | Which criteria the candidate meets, which are unverified, and that the champion is unchanged | The replacement itself |
+
 
 The implementation was merged through [PR #2](https://github.com/HuihanCui/ac215_Megatron/pull/2)
 as c2e105a. [Main CI 45906616002](https://github.com/HuihanCui/ac215_Megatron/actions/runs/45906616002)
