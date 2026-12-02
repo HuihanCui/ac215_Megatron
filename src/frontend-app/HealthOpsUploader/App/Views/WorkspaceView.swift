@@ -7,6 +7,7 @@ import WebKit
 struct WorkspaceView: View {
     let model: AppModel
     let account: IdentitySession.Verified?
+    @Binding var selectedTab: AppTab
     @State private var failure: String?
     @State private var attempt = 0
 
@@ -20,7 +21,7 @@ struct WorkspaceView: View {
                 Button("Retry") { self.failure = nil; attempt += 1 }
             }
         } else {
-            WorkspaceBrowser(model: model, account: account, failed: { failure = $0 })
+            WorkspaceBrowser(model: model, account: account, selectedTab: $selectedTab, failed: { failure = $0 })
                 .id(attempt)
         }
     }
@@ -30,12 +31,26 @@ private struct WorkspaceBrowser: UIViewRepresentable {
     static let classroom = URL(string: "https://healthops-classroom-799925593771.us-central1.run.app")!
     let model: AppModel
     let account: IdentitySession.Verified?
+    @Binding var selectedTab: AppTab
     let failed: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        let tabs = config.userContentController
+        tabs.add(context.coordinator, contentWorld: .defaultClient, name: "workspaceLink")
+        tabs.addUserScript(WKUserScript(source: """
+            document.querySelector('.sidebar nav')?.setAttribute('hidden', '');
+            document.addEventListener('click', event => {
+                const link = event.target.closest?.('a[href^="#"]');
+                if (link && !event.defaultPrevented) {
+                    event.preventDefault();
+                    window.webkit.messageHandlers.workspaceLink.postMessage(link.hash.slice(1));
+                }
+            });
+            window.addEventListener('hashchange', () => window.scrollTo(0, 0));
+            """, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         if account != nil {
             config.websiteDataStore = .nonPersistent()
             config.setURLSchemeHandler(BundledWorkspace(), forURLScheme: "healthops")
@@ -51,17 +66,21 @@ private struct WorkspaceBrowser: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: WKWebView, context: Context) {}
+    func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.browser = self
+        context.coordinator.showSelectedPage(selectedTab, in: view)
+    }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         coordinator.session.invalidateAndCancel()
         view.configuration.userContentController.removeScriptMessageHandler(forName: "healthopsAccount", contentWorld: .page)
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "workspaceLink", contentWorld: .defaultClient)
         view.navigationDelegate = nil
         view.stopLoading()
     }
 
-    @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
-        let browser: WorkspaceBrowser
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply {
+        var browser: WorkspaceBrowser
         let session: URLSession = {
             let config = URLSessionConfiguration.ephemeral
             config.httpCookieStorage = nil
@@ -69,6 +88,28 @@ private struct WorkspaceBrowser: UIViewRepresentable {
             return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
         }()
         init(_ browser: WorkspaceBrowser) { self.browser = browser }
+
+        private var ready = false
+        private var currentPage: AppTab?
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            ready = true
+            currentPage = nil
+            showSelectedPage(browser.selectedTab, in: webView)
+        }
+
+        func showSelectedPage(_ tab: AppTab, in view: WKWebView) {
+            guard ready, tab != .setup, currentPage != tab else { return }
+            currentPage = tab
+            view.callAsyncJavaScript("if (location.hash.slice(1) !== page) location.hash = page;",
+                                     arguments: ["page": tab.rawValue], in: nil, in: .defaultClient)
+        }
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame, let raw = message.body as? String,
+                  let page = AppTab(rawValue: raw), page != .setup, browser.selectedTab != .setup else { return }
+            browser.selectedTab = page
+        }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

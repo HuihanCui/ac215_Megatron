@@ -1,36 +1,94 @@
 import HealthOpsCore
 import SwiftUI
 
-struct ContentView: View {
-    enum Tab: Hashable { case workspace, setup }
+enum AppTab: String, CaseIterable {
+    case overview, ask, journal, setup
 
+    var title: String {
+        switch self {
+        case .overview: "Overview"
+        case .ask: "Ask Your Assistant"
+        case .journal: "Workouts & Meals"
+        case .setup: "Setup"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .overview: "chart.xyaxis.line"
+        case .ask: "bubble.left.and.bubble.right"
+        case .journal: "figure.strengthtraining.traditional"
+        case .setup: "gearshape"
+        }
+    }
+}
+
+struct ContentView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var selectedTab: Tab = .workspace
+    @State private var selectedTab: AppTab = .overview
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            Group {
-                if let identity = model.identity.current {
-                    WorkspaceView(model: model, account: identity)
-                        .id(identity.credentialVersion.description + identity.serverURL.absoluteString + identity.user.id)
-                } else if model.hasToken {
-                    ContentUnavailableView {
-                        Label("Connect your account", systemImage: "person.crop.circle")
-                    } actions: {
-                        Button("Open setup") { selectedTab = .setup }
+        VStack(spacing: 0) {
+            ZStack {
+                workspace
+                    .opacity(selectedTab == .setup ? 0 : 1)
+                    .allowsHitTesting(selectedTab != .setup)
+                    .accessibilityHidden(selectedTab == .setup)
+                if selectedTab == .setup { SetupView() }
+            }
+            Divider()
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(AppTab.allCases, id: \.self) { tab in
+                    let selected = selectedTab == tab
+                    Button {
+                        if selectedTab != tab {
+                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                            to: nil, from: nil, for: nil)
+                            selectedTab = tab
+                        }
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: tab.icon)
+                                .font(.body.weight(.semibold))
+                                .frame(width: 52, height: 28)
+                                .background(selected ? Color.accentColor.opacity(0.15) : .clear, in: Capsule())
+                            Text(tab.title)
+                                .font(.caption2.weight(selected ? .bold : .medium))
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .top)
+                        .contentShape(Rectangle())
                     }
-                } else {
-                    WorkspaceView(model: model, account: nil)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                    .accessibilityLabel(tab.title)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("tab-" + tab.rawValue)
                 }
             }
-            .tabItem { Label("Workspace", systemImage: "rectangle.3.group") }
-            .tag(Tab.workspace)
-            SetupView()
-                .tabItem { Label("Setup", systemImage: "gearshape") }
-                .tag(Tab.setup)
+            .padding(.top, 5)
+            .padding(.horizontal, 4)
+            .background(.bar)
         }
         .task {
             if model.hasToken && model.user == nil { await model.connect() }
+        }
+    }
+
+    @ViewBuilder private var workspace: some View {
+        if let identity = model.identity.current {
+            WorkspaceView(model: model, account: identity, selectedTab: $selectedTab)
+                .id(identity.credentialVersion.description + identity.serverURL.absoluteString + identity.user.id)
+        } else if model.hasToken {
+            ContentUnavailableView {
+                Label("Connect your account", systemImage: "person.crop.circle")
+            } actions: {
+                Button("Open setup") { selectedTab = .setup }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            WorkspaceView(model: model, account: nil, selectedTab: $selectedTab)
         }
     }
 }
@@ -68,7 +126,7 @@ struct SetupView: View {
                 VStack {
                     HStack { Spacer(); Button("Done") { deviceView = nil } }.padding(.horizontal)
                     if view == .charts {
-                        HomeView(home: model.home, selectedTab: Binding(get: { .workspace }, set: { _ in deviceView = nil }))
+                        HomeView(home: model.home, openSetup: { deviceView = nil })
                     } else {
                         ChatView(assistant: model.assistant)
                     }
