@@ -44,16 +44,21 @@ under `src/api-service/eval/` against a running model, with raw outputs kept out
 
 ## Results on `milestone4` (CI)
 
+From [CI run 46983485578](https://github.com/HuihanCui/ac215_Megatron/actions/runs/46983485578)
+on commit `f1ef06e` (2026-12-02), all 18 jobs green. Coverage is `pytest-cov` line coverage as
+printed by each job; every Python service enforces `fail_under = 70`.
+
 | Service | Tests | Coverage | Note |
 |---|---|---|---|
-| api-service | 803 passed, 3 skipped | 95 % | threshold 50 % enforced; skips are the two Swift-building tests and one parity test run in its own CI step |
+| api-service | 957 passed, 21 skipped | 92 % | skips are tests gated on tools or opt-ins absent on the runner (Swift build, live Vertex opt-in, training checkout); the serving/training parity test runs in its own step (2 passed) |
+| web-frontend | 56 gateway tests, 6 Node rendering tests, 23 Chromium browser tests | gateway 98 % | browser journeys against the real API and an isolated PostgreSQL |
 | data-processor | 27 | 99 % | |
-| ml-workflow | 14 | 99 % | compiles the pipeline; submit path against fake Vertex clients |
-| data-synthesizer | 24 | 98 % | LLM context with a scripted model |
+| ml-workflow | 50 | 89 % | compiles the pipeline; submit, trigger, champion and bundle controls against fakes |
+| data-synthesizer | 38 | 98 % | per-user LLM schedules with a scripted model |
 | synthea-generator | 6 | 98 % | Java replaced by a fake process |
 | data-collector | 9 | 93 % | downloads replaced by an in-process HTTP stand-in |
-| model-training | 134 | `training/` 96 %, `writer_dpo/` 57 % (combined 69 %) | see "model-training" below |
-| repository policy (`scripts/tests`) | 44 | | |
+| model-training | 176 | `training/` 97 %, `writer_dpo/` 71 % (combined 80 %) | see "model-training" below |
+| repository policy (`scripts/tests`) | 168 | | run inside the api-service job |
 
 ## Running the tests locally
 
@@ -132,10 +137,10 @@ clients are replaced by fakes, and the data-collector's downloads go to an in-pr
   tool execution, verification, cards, status codes), not answer quality; that is the
   evaluation sets' job.
 - **model-training coverage is read per package.** `training/` (the reconciliation models,
-  evaluation and the Vertex entry point, the served path) is at 96 %. `writer_dpo/` is the
+  evaluation and the Vertex entry point, the served path) is at 97 %. `writer_dpo/` is the
   experimental writer fine-tuning toolchain (NeMo DPO launch, Vertex and GCS orchestration,
   registry); it is validated mostly by its end-to-end runs on Vertex and its unit tests cover
-  parameter validation, snapshots and the registry (57 %). Three of its files are byte-for-byte
+  parameter validation, snapshots and the registry (71 %). Three of its files are byte-for-byte
   mirrors of API modules that are tested in the API suite at 94 to 96 %.
 - **Frontend tests** now include Chromium journeys for the synthetic browser demo, alongside
   iOS unit and Python contract tests. Browser journeys use real authentication, ingestion,
