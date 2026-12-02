@@ -17,6 +17,11 @@ COPY --chmod=u=rwX,go=rX . .
 RUN extras=""; if [ "$INSTALL_SYNTHETIC" = true ]; then extras="$extras --extra synthetic"; fi; \
     if [ "$INSTALL_RECONCILE" = true ]; then extras="$extras --extra reconcile"; fi; \
     uv sync --frozen $extras && useradd --uid 10001 --create-home appuser
+ARG BUNDLE_DEMO_RECONCILIATION=false
+RUN if [ "$BUNDLE_DEMO_RECONCILIATION" = true ]; then \
+    HEALTHOPS_DEMO_ARTIFACT_ROOT=/app/models HEALTHOPS_DEMO_RECONCILIATION_ONLY=true \
+    ${APP_DIR}/.venv/bin/python -m healthops.demo_artifacts; \
+    fi
 RUN if [ -n "$RECONCILE_MODEL_DIR" ]; then \
     ${APP_DIR}/.venv/bin/python -m healthops.reconciliation.validate --model-dir "$RECONCILE_MODEL_DIR"; \
     fi

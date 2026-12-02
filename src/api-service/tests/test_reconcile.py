@@ -242,6 +242,12 @@ def test_scope_blocks_wrong_tool_date_metric_and_selected_channel():
     "metric,phrase,question,expected",
     [
         (["steps"], "yesterday", "Reconcile my steps yesterday", "ready"),
+        (
+            ["steps"],
+            "yesterday",
+            "Can you reconcile my step counts across devices for yesterday?",
+            "ready",
+        ),
         ([], "", "Which device is closer?", "needs_clarification"),
         (["steps"], "past 30 days", "Reconcile steps past 30 days", "unsupported"),
         (["hrv_sdnn"], "yesterday", "Reconcile HRV SDNN yesterday", "unsupported"),

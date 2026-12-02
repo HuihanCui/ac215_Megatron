@@ -305,7 +305,7 @@ def resolve_window(
 
 
 METRIC_ALIASES = {
-    "steps": r"pasos|passi|pas|steps|step count|\u6b65\u6570",
+    "steps": r"pasos|passi|pas|steps|step counts?|\u6b65\u6570",
     "heart_rate": (
         r"frecuencia card[ií]aca|frequenza cardiaca|fréquence cardiaque|"
         r"heart rate|\u5fc3\u7387"

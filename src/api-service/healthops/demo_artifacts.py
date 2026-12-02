@@ -91,18 +91,19 @@ def install(root, entry):
     temporary.replace(target)
 
 
-def prepare(root, lock):
+def prepare(root, lock, *, reconciliation_only=False):
     entries = lock["files"]
     if lock["version"] != 1 or len({e["path"] for e in entries}) != len(entries):
         raise ValueError("Invalid artifact lock")
+    if reconciliation_only:
+        entries = [entry for entry in entries if entry["path"].startswith("reconciliation/")]
+        if not entries:
+            raise ValueError("Missing reconciliation artifacts")
     # Ollama cannot discover an incomplete model: write its manifest only after every blob.
     ordered = sorted(entries, key=lambda e: "/manifests/" in e["path"])
     for entry in ordered:
         install(root, entry)
-    print(
-        "Verified base model, Step 32 Writer and accepted reconciliation checkpoint ready.",
-        flush=True,
-    )
+    print(f"Verified {len(entries)} demo artifacts.", flush=True)
 
 
 if __name__ == "__main__":
@@ -110,6 +111,7 @@ if __name__ == "__main__":
         prepare(
             Path(os.getenv("HEALTHOPS_DEMO_ARTIFACT_ROOT", "/artifacts")),
             json.loads(LOCK.read_text()),
+            reconciliation_only=os.getenv("HEALTHOPS_DEMO_RECONCILIATION_ONLY") == "true",
         )
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(

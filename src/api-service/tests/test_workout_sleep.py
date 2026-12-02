@@ -30,11 +30,11 @@ def test_sleep_after_logged_leg_days(migrated_database, credentials, record):
             )
             result.raise_for_status()
 
-        def ask(who, **kwargs):
+        def ask(who, question=QUESTION, **kwargs):
             response = client.post(
                 "/v1/assistant/ask",
                 headers=who,
-                json=dict(question=QUESTION, timezone="UTC", today="2026-12-02", **kwargs),
+                json=dict(question=question, timezone="UTC", today="2026-12-02", **kwargs),
             )
             response.raise_for_status()
             return response.json()
@@ -87,6 +87,13 @@ def test_sleep_after_logged_leg_days(migrated_database, credentials, record):
             short["later"] and short["sleep_start"] == "01:00" and short["usual_start"] == "23:00"
         )
         assert not long["shorter"] and "later" not in long
+        simple = ask(alice, "How did I sleep after leg day last week? Did I sleep less than usual?")
+        assert simple["status"] == "answered"
+        compared = simple["workout_sleep"]["comparisons"]
+        assert [row["shorter"] for row in compared] == [
+            row["shorter"] for row in data["comparisons"]
+        ]
+        assert all("later" not in row for row in compared)
         assert len(ask(alice, provider="google_health")["workout_sleep"]["comparisons"]) == 1
         assert ask(bob)["status"] == "insufficient_data"
         assert ask(bob)["workout_sleep"]["training_dates"] == ["2026-11-25"]

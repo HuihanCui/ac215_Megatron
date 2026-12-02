@@ -485,6 +485,15 @@ def test_daily_refresh_updates_visible_dates_and_discards_old_conversation(page)
     current.update(start_date="2026-10-27", end_date="2026-11-25")
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(page.locator("#end-date")).to_have_value("2026-11-25")
+    buttons = page.locator("#suggestions button")
+    expect(buttons).to_have_count(4)
+    for index, question in [
+        (1, "How did I sleep after leg day last week? Did I sleep less than usual?"),
+        (3, "Can you reconcile my step counts across devices for yesterday?"),
+    ]:
+        expect(buttons.nth(index)).to_have_text(question)
+        buttons.nth(index).click()
+        expect(page.locator("#question")).to_have_value(question)
     expect(page.locator("#suggestions")).to_contain_text("past 30 days")
     expect(page.locator("#suggestions")).not_to_contain_text("2026-11-25")
     expect(page.locator("#turns")).to_be_empty()

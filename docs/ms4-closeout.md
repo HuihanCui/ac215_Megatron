@@ -1,5 +1,23 @@
 # Milestone 4 closeout
 
+## December 2 review of the Vertex demo
+
+The [course rubric](https://harvard-iacs.github.io/2026-AC215/milestone4/) requires a desktop browser, local API, containerized services, CI, automated tests and a coverage report. GKE autoscaling and deploy-on-merge belong to Milestone 5.
+
+| Deliverable | Evidence | Qualification |
+|---|---|---|
+| Application design | [Design document](application-design.md), [wireframes](app-mockup/README.md), data flow, sequence diagrams and [API contract](api-contract.md) | The browser and iOS have different capabilities. |
+| Frontend, API and local startup | [Vertex Compose instructions](../src/web-frontend/README.md), [browser answer through the local gateway](screenshots/web-demo/vertex-reconciliation.png) | One command after Docker, Google ADC and project access are available. Gemini inference uses Vertex remotely. The trained reconciliation model runs inside the local API. Project vector retrieval needs a separate corpus. |
+| CI and automated tests | [GitHub Actions](../.github/workflows/ci.yml), [successful baseline run](https://github.com/HuihanCui/ac215_Megatron/actions/runs/46853095427) | Push and PR checks build containers, lint, run unit, API integration and browser system tests, and publish reports. The API coverage gate is 70%, above the required 50%. Native Swift tests run separately on macOS. |
+| Test documentation | [Testing guide](testing.md) | Includes prerequisites, commands and the distinction between scripted routing and live inference. |
+| Course handoff | The course requires the milestone4 commit hash on Canvas by December 1 at 10 PM ET and a 15-minute TF presentation with slides and Q&A. | Canvas submission and presentation completion could not be verified from the repository. |
+
+During this review a Chromium session opened the local Vertex demo and clicked the new examples. With no leg workout logged last week the short sleep question reported the missing workout. The device question returned a reconciliation card for December 1 with 6,417 Apple Health steps, 6,610 Google Health steps and a trained median estimate of about 6,537 steps. The estimate describes the synthetic model output.
+
+The iOS simulator build launched. Overview and Ask are native screens. The app also has Setup for HealthKit authorization and syncing. Its Ask screen has the four editable examples and a reconciliation evidence view. The Web demo additionally provides the Workouts & meals calendar, body map and entry details. Native feature parity and an on-device HealthKit sync are separate checks from the required desktop browser journey.
+
+## November 26–28 historical record
+
 Checked against the [official MS4 requirements](https://harvard-iacs.github.io/2026-AC215/milestone4/)
 on 2026-11-26. This records observed local behavior and remaining submission tasks, not an
 assertion that the team has submitted the milestone.

@@ -145,8 +145,9 @@ async function refreshDemoWindow() {
 function suggestions() {
   $('suggestions').replaceChildren();
   for (const question of ['Yesterday I trained legs, had a chicken salad for lunch, and ate Hainanese chicken rice for dinner.',
-    'How did I sleep after leg day last week? If I slept less than usual, check whether I also went to bed later on those nights.',
-    'Was my HRV RMSSD related to my sleep duration over the past 30 days?']) {
+    'How did I sleep after leg day last week? Did I sleep less than usual?',
+    'Was my HRV RMSSD related to my sleep duration over the past 30 days?',
+    'Can you reconcile my step counts across devices for yesterday?']) {
     const button = el('button', question); button.type = 'button';
     button.addEventListener('click', () => { $('question').value = question; $('question').focus(); });
     $('suggestions').append(button);

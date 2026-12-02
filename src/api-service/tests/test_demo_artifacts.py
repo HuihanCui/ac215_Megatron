@@ -100,3 +100,14 @@ def test_bad_lock_and_unsafe_public_origin_rejected(tmp_path, monkeypatch):
     monkeypatch.setenv("HEALTHOPS_DEMO_ARTIFACT_ORIGIN", "http://external.example")
     with pytest.raises(ValueError, match="HTTPS"):
         artifacts.download_url("https://example.test/asset")
+
+
+def test_reconciliation_only_installs_independent_checkpoint(tmp_path, monkeypatch):
+    paths = []
+    monkeypatch.setattr(artifacts, "install", lambda root, item: paths.append(item["path"]))
+    checkpoint, _ = entry(path="reconciliation/transformer.pt")
+    writer, _ = entry()
+    artifacts.prepare(
+        tmp_path, {"version": 1, "files": [writer, checkpoint]}, reconciliation_only=True
+    )
+    assert paths == ["reconciliation/transformer.pt"]

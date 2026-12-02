@@ -2,7 +2,9 @@ services:
   demo-api:
     build:
       args:
-        INSTALL_RECONCILE: "false"
+        INSTALL_RECONCILE: "true"
+        BUNDLE_DEMO_RECONCILIATION: "true"
+        RECONCILE_MODEL_DIR: /app/models/reconciliation
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     environment:
       HEALTHOPS_VERTEX_PROJECT: ${HEALTHOPS_VERTEX_PROJECT:?Set the Vertex project ID}
@@ -14,7 +16,7 @@ services:
       HEALTHOPS_ASSISTANT_WRITER_MODEL_NAME: ${HEALTHOPS_GEMINI_MODEL:-google/gemini-3.5-flash-lite}
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/vertex_adc
       HEALTHOPS_ASSISTANT_RATE_LIMIT_BACKEND: postgres
-      HEALTHOPS_RECONCILE_MODEL_DIR: ""
+      HEALTHOPS_RECONCILE_MODEL_DIR: /app/models/reconciliation
     volumes: !override []
     secrets:
       - vertex_adc

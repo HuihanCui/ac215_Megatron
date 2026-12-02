@@ -18,7 +18,11 @@ Open http://localhost:3000. The API is at http://localhost:8001. The synthetic d
 Gemini for chat and can run without a local chat model. Try recording a workout or meal,
 then open Workouts & meals and select its date. The rolling demo includes device readings.
 The local profile mounts the ADC file read-only in the API container. Use workload identity
-on GKE. Project vector retrieval and trained reconciliation require their respective assets.
+on GKE. The local Vertex API image downloads the checksum-pinned reconciliation bundle
+from the project Release during its first build and runs the trained estimator on CPU.
+In Ask, select All sources and try the device reconciliation example to see yesterday’s
+readings and the estimate when data is available. Project vector retrieval requires a
+separately installed corpus.
 The historical CPU comparison entry is `make web-demo-cpu`.
 
 ## Service boundaries

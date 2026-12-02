@@ -8,15 +8,34 @@ struct ChatView: View {
     @ObservedObject var assistant: AssistantModel
     @FocusState private var composing: Bool
 
+    private static let examples = [
+        "Yesterday I trained legs, had a chicken salad for lunch, and ate Hainanese chicken rice for dinner.",
+        "How did I sleep after leg day last week? Did I sleep less than usual?",
+        "Was my HRV RMSSD related to my sleep duration over the past 30 days?",
+        "Can you reconcile my step counts across devices for yesterday?",
+    ]
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 scopeBanner
                 if assistant.turns.isEmpty {
-                    ContentUnavailableView(
-                        "Ask about your recorded history",
-                        systemImage: "text.magnifyingglass",
-                        description: Text("Examples: \"How did my resting heart rate compare with the week before?\", \"How much did I sleep last night?\" Answers come from the data cards, not from the model's memory."))
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Try an example").font(.headline)
+                            ForEach(Self.examples, id: \.self) { question in
+                                Button {
+                                    assistant.questionDraft = question
+                                    composing = true
+                                } label: {
+                                    Text(question)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                        .padding()
+                    }
                 } else {
                     ScrollViewReader { proxy in
                         ScrollView {
