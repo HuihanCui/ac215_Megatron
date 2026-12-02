@@ -31,6 +31,7 @@ steps:
         shutil.copyfile("reconcile-model.json", folder / "serving.json")
         pathlib.Path(".reconcile-source-uri").unlink()
   - name: gcr.io/cloud-builders/docker
+    env: ['DOCKER_BUILDKIT=1']  # the Dockerfile's COPY --chmod needs BuildKit
     args: [build, --build-arg, INSTALL_RECONCILE=true, -t, '${_IMAGE}', .]
 images: ['${_IMAGE}']
 options:
