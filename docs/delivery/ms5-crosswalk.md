@@ -1,5 +1,18 @@
 # Milestone 5 requirement crosswalk
 
+## December 2 Gemini deployment
+
+Both development branches passed all 17 GitHub CI jobs at `f26a03d`. The Vertex
+[deployment instructions](../../src/deployment/kubernetes/VERTEX.md) cover the current
+browser application. On a fresh GKE cluster, the API returned two evidence cards with
+successful Gemini intake and routing calls. Kubernetes automatically increased API Pods
+from two to four under CPU load. Three, one and two ready replicas were also verified
+using the manual scale command. PostgreSQL used one primary and one 10 GiB PVC.
+
+The following November notes describe the previous self-hosted path. The Vertex deployment
+does not require an L4 VM. Actual deploy-on-merge to main, automatic retraining/promotion,
+and a public URL during the showcase require separate evidence.
+
 Reviewed November 26, 2026 against the [official MS5 requirements](https://harvard-iacs.github.io/2026-AC215/milestone5/).
 Implementation, observed execution and final submission are separate states. See [PLAN](../../PLAN.md)
 for the ongoing acceptance checklist. Published milestone4 `ec636cd` passed all 17 jobs in

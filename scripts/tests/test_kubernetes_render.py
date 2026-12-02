@@ -122,3 +122,30 @@ def test_dns_egress_includes_gke_node_cache_only_on_dns_ports():
             assert peer["podSelector"]["matchExpressions"] == [
                 {"key": "k8s-app", "operator": "In", "values": ["kube-dns", "node-local-dns"]}
             ]
+
+
+def test_vertex_deployment_uses_workload_identity_bounded_egress_and_cpu_scaling():
+    phases = render(
+        backend="vertex",
+        vertex_project="example-project",
+        model_url=kube.VERTEX_ORIGIN,
+        model_name=kube.VERTEX_MODEL,
+        writer_model=kube.VERTEX_MODEL,
+        public_origin="https://demo.example",
+    )
+    assert phases["api"][1]["spec"]["template"]["spec"]["serviceAccountName"] == kube.VERTEX_KSA
+    config = next(r["data"] for r in phases["storage"] if r["kind"] == "ConfigMap")
+    assert "HEALTHOPS_ASSISTANT_THINKING" not in config
+    assert config["HEALTHOPS_ASSISTANT_WRITER_MODEL_BACKEND"] == "vertex"
+    assert any(r["kind"] == "ServiceAccount" for r in phases["storage"])
+    policy = next(p for p in phases["network"] if p["metadata"]["name"] == "api-boundary")
+    external = {
+        (peer["ipBlock"]["cidr"], rule["ports"][0]["port"])
+        for rule in policy["spec"]["egress"]
+        for peer in rule["to"]
+        if "ipBlock" in peer
+    }
+    assert external == {(kube.GOOGLE_API_VIP, 443), ("169.254.169.254/32", 80)}
+    scale = phases["autoscaling"][0]["spec"]
+    assert scale["scaleTargetRef"]["name"] == "demo-api"
+    assert (scale["minReplicas"], scale["maxReplicas"]) == (2, 4)

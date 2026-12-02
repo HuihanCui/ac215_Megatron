@@ -3,7 +3,9 @@
 This directory renders the synthetic course application. It is deployment tooling, not a new
 application service. The regular Compose demo and personal iOS/cloud environment are separate.
 
-## Current verification scope
+The current Gemini deployment uses the [Vertex GKE runbook](VERTEX.md).
+
+## Historical self-hosted verification
 
 Eleven renderer/bootstrap tests and server-side validation pass on kind v0.33.0 / Kubernetes
 v1.37.0. Application startup, one real Step 32 question, idempotent redeployment and API scaling

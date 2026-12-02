@@ -8,6 +8,10 @@ from urllib.parse import urlsplit
 
 NAMESPACE = "healthops-demo"
 DATABASE = "healthops_web_demo"
+VERTEX_ORIGIN = "https://aiplatform.googleapis.com"
+VERTEX_MODEL = "google/gemini-3.5-flash-lite"
+VERTEX_KSA = "vertex-api"
+GOOGLE_API_VIP = "199.36.153.8/30"
 
 
 def image_reference(value, local):
@@ -72,7 +76,10 @@ def app_container(name, image, port):
             "requests": {"cpu": "100m", "memory": "128Mi"},
             "limits": {"cpu": "1", "memory": "768Mi"},
         },
-        "readinessProbe": {"httpGet": {"path": "/health/ready", "port": port}, "periodSeconds": 5},
+        "readinessProbe": {
+            "httpGet": {"path": "/health/ready", "port": port},
+            "periodSeconds": 5,
+        },
         "livenessProbe": {
             "httpGet": {"path": "/health/ready", "port": port},
             "periodSeconds": 15,
@@ -106,14 +113,14 @@ def deployment(name, container, replicas, volumes=None):
     }
 
 
-def network_policies(model_cidr, model_port):
+def network_policies(model_cidr, model_port, *, vertex=False):
     """Deny by default; expose only the frontend and explicit service dependencies.
 
     Enforcement requires a NetworkPolicy-capable CNI, such as GKE Dataplane V2.
     A manifest accepted by kind's default CNI does not prove packet filtering.
     """
     destination = ip_network(model_cidr, strict=True)
-    if (
+    if not vertex and (
         destination.version != 4
         or destination.prefixlen != 32
         or not any(
@@ -131,7 +138,11 @@ def network_policies(model_cidr, model_port):
             "apiVersion": "networking.k8s.io/v1",
             "kind": "NetworkPolicy",
             "metadata": metadata(name),
-            "spec": {"podSelector": selector, "policyTypes": ["Ingress", "Egress"], **rules},
+            "spec": {
+                "podSelector": selector,
+                "policyTypes": ["Ingress", "Egress"],
+                **rules,
+            },
         }
 
     def ports(port):
@@ -160,6 +171,14 @@ def network_policies(model_cidr, model_port):
     def selected(app):
         return {"matchLabels": {"app": app}}
 
+    def ip_rule(cidr, port):
+        return {"to": [{"ipBlock": {"cidr": cidr}}], "ports": ports(port)}
+
+    model_rules = (
+        [ip_rule(GOOGLE_API_VIP, 443), ip_rule("169.254.169.254/32", 80)]
+        if vertex
+        else [ip_rule(str(destination), model_port)]
+    )
     return [
         policy("default-deny", {}, ingress=[], egress=[]),
         policy(
@@ -175,7 +194,7 @@ def network_policies(model_cidr, model_port):
             egress=[
                 dns,
                 {"to": [peer("demo-db")], "ports": ports(5432)},
-                {"to": [{"ipBlock": {"cidr": str(destination)}}], "ports": ports(model_port)},
+                *model_rules,
             ],
         ),
         policy(
@@ -206,6 +225,7 @@ def render(
     local=False,
     public_origin=None,
     model_egress_cidr=None,
+    vertex_project=None,
 ):
     api_image, web_image = (image_reference(v, local) for v in (api_image, web_image))
     url = urlsplit(model_url)
@@ -219,10 +239,17 @@ def render(
         or url.fragment
     ):
         raise ValueError("Model endpoint must be a fixed HTTP origin without credentials")
-    if backend not in {"ollama", "vllm"} or not 1 <= replicas <= 4:
+    if backend not in {"ollama", "vllm", "vertex"} or not 1 <= replicas <= 4:
         raise ValueError("Unsupported backend or replica count")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", revision):
         raise ValueError("Expected a short DNS-safe release identifier")
+    if backend == "vertex":
+        if not vertex_project or not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", vertex_project):
+            raise ValueError("Vertex requires a GCP project ID")
+        if model_url != VERTEX_ORIGIN or model_egress_cidr:
+            raise ValueError("Global Vertex uses the Google private API VIP")
+        if not all(name.startswith("google/gemini-") for name in (model_name, writer_model)):
+            raise ValueError("Both Vertex models must be Gemini models")
     if public_origin:
         origin = urlsplit(public_origin)
         if (
@@ -237,11 +264,13 @@ def render(
             or origin.hostname in {"localhost", "127.0.0.1", "::1"}
         ):
             raise ValueError("Public demo requires a fixed HTTPS origin")
-        if not model_egress_cidr:
+        if not model_egress_cidr and backend != "vertex":
             raise ValueError("Public demo requires an explicit model egress boundary")
         public_origin = public_origin.rstrip("/")
     policies = []
-    if model_egress_cidr:
+    if backend == "vertex":
+        policies = network_policies(GOOGLE_API_VIP, 443, vertex=True)
+    elif model_egress_cidr:
         policies = network_policies(
             model_egress_cidr, url.port or (443 if url.scheme == "https" else 80)
         )
@@ -271,7 +300,7 @@ def render(
             "HEALTHOPS_ASSISTANT_MODEL_BACKEND": backend,
             "HEALTHOPS_ASSISTANT_MODEL_NAME": model_name,
             "HEALTHOPS_ASSISTANT_WRITER_MODEL_NAME": writer_model,
-            "HEALTHOPS_ASSISTANT_THINKING": "false",
+            **({"HEALTHOPS_ASSISTANT_THINKING": "false"} if backend == "ollama" else {}),
             "HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED": "true",
         },
     }
@@ -309,7 +338,10 @@ def render(
                 "spec": pod_spec(
                     [db],
                     uid=999,
-                    volumes=[{"name": "run", "emptyDir": {}}, {"name": "tmp", "emptyDir": {}}],
+                    volumes=[
+                        {"name": "run", "emptyDir": {}},
+                        {"name": "tmp", "emptyDir": {}},
+                    ],
                 ),
             },
             "volumeClaimTemplates": [
@@ -347,14 +379,20 @@ def render(
         "spec": {
             "backoffLimit": 1,
             "activeDeadlineSeconds": 120,
-            "template": {"metadata": {"labels": {"app": "demo-migrate"}}, "spec": migration_pod},
+            "template": {
+                "metadata": {"labels": {"app": "demo-migrate"}},
+                "spec": migration_pod,
+            },
         },
     }
     web = app_container("web", web_image, 3000)
     web["env"] = [
         {"name": "HEALTHOPS_WEB_API_URL", "value": "http://demo-api:8000"},
         {"name": "HEALTHOPS_WEB_DEMO_CONFIG", "value": "/demo-state/demo.json"},
-        {"name": "HEALTHOPS_WEB_LOCAL_SESSION", "value": "false" if public_origin else "true"},
+        {
+            "name": "HEALTHOPS_WEB_LOCAL_SESSION",
+            "value": "false" if public_origin else "true",
+        },
         {"name": "HEALTHOPS_WEB_PUBLIC_ORIGIN", "value": public_origin or ""},
     ]
     web["volumeMounts"].append({"name": "demo-state", "mountPath": "/demo-state", "readOnly": True})
@@ -378,6 +416,52 @@ def render(
             ),
         ],
     }
+    if backend == "vertex":
+        config["data"].update(
+            HEALTHOPS_VERTEX_PROJECT=vertex_project,
+            HEALTHOPS_VERTEX_LOCATION="global",
+            HEALTHOPS_ASSISTANT_WRITER_MODEL_BACKEND="vertex",
+        )
+        phases["storage"].append(
+            {
+                "apiVersion": "v1",
+                "kind": "ServiceAccount",
+                "metadata": metadata(VERTEX_KSA),
+            }
+        )
+        api_pod = phases["api"][1]["spec"]["template"]["spec"]
+        api_pod["serviceAccountName"] = VERTEX_KSA
+        api_pod["hostAliases"] = [
+            {"ip": "199.36.153.8", "hostnames": ["aiplatform.googleapis.com"]}
+        ]
+        phases["autoscaling"] = [
+            {
+                "apiVersion": "autoscaling/v2",
+                "kind": "HorizontalPodAutoscaler",
+                "metadata": metadata("demo-api"),
+                "spec": {
+                    "scaleTargetRef": {
+                        "apiVersion": "apps/v1",
+                        "kind": "Deployment",
+                        "name": "demo-api",
+                    },
+                    "minReplicas": replicas,
+                    "maxReplicas": 4,
+                    "metrics": [
+                        {
+                            "type": "Resource",
+                            "resource": {
+                                "name": "cpu",
+                                "target": {
+                                    "type": "Utilization",
+                                    "averageUtilization": 65,
+                                },
+                            },
+                        }
+                    ],
+                },
+            }
+        ]
     if policies:
         phases["network"] = policies
     return phases
@@ -388,14 +472,17 @@ def main():
     for option in ("api-image", "web-image", "model-url", "writer-model"):
         parser.add_argument("--" + option, required=True)
     parser.add_argument("--public-origin")
+    parser.add_argument("--vertex-project")
     parser.add_argument("--model-egress-cidr")
     parser.add_argument("--model-name", default="qwen3:8b")
-    parser.add_argument("--backend", choices=["ollama", "vllm"], default="ollama")
+    parser.add_argument("--backend", choices=["ollama", "vllm", "vertex"], default="ollama")
     parser.add_argument("--revision", default="local")
     parser.add_argument("--replicas", type=int, default=2)
     parser.add_argument("--local", action="store_true", help="Allow local image tags for kind")
     parser.add_argument(
-        "--phase", choices=["all", "storage", "migrate", "api", "web", "network"], default="all"
+        "--phase",
+        choices=["all", "storage", "migrate", "api", "web", "network", "autoscaling"],
+        default="all",
     )
     args = vars(parser.parse_args())
     phase = args.pop("phase")

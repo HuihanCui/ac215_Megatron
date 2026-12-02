@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 from deploy_local import ROOT, Cluster, bootstrap
+from render import VERTEX_MODEL, VERTEX_ORIGIN
 
 
 def validate_target(context, expected_uid, observed):
@@ -25,22 +26,23 @@ def main(argv=None):
         "expected-cluster-uid",
         "api-image",
         "web-image",
-        "model-url",
-        "writer-model",
         "public-origin",
-        "model-egress-cidr",
     ):
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--kubectl", type=Path, default=Path("kubectl"))
     parser.add_argument("--kubeconfig", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=ROOT / ".local/kubernetes-cloud/demo-state")
-    parser.add_argument("--model-name", default="qwen3:8b")
-    parser.add_argument("--backend", choices=["ollama", "vllm"], default="ollama")
+    parser.add_argument("--model-url", default=VERTEX_ORIGIN)
+    parser.add_argument("--model-egress-cidr")
+    parser.add_argument("--writer-model", default=VERTEX_MODEL)
+    parser.add_argument("--model-name", default=VERTEX_MODEL)
+    parser.add_argument("--backend", choices=["vertex", "ollama", "vllm"], default="vertex")
     parser.add_argument("--replicas", type=int, default=2)
     args = parser.parse_args(argv)
     cluster = Cluster(args.kubectl, args.kubeconfig, args.context)
     observed = cluster.get("namespace", "kube-system", namespaced=False)
     validate_target(args.context, args.expected_cluster_uid, observed)
+    args.vertex_project = args.context.split("_")[1]
     return bootstrap(
         args,
         cluster,

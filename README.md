@@ -8,15 +8,16 @@ Harvard APCOMP215 Course Project
 
 HealthOps answers questions about a person's own wearable data (Apple Watch through HealthKit,
 Fitbit through Google Health). An iOS app uploads observations to a FastAPI + PostgreSQL
-service; deterministic tools compute summaries and comparisons; a local open-weight model
-(`qwen3:8b` through Ollama) may only call those tools and cite their results, and a reference
-library (RAG) supplies quoted public guidance. A data pipeline maps real Apple Watch and Fitbit
+service. The synthetic browser assistant uses Vertex Gemini for journal intake and routing,
+Deep Agents for supported conditional analyses, and deterministic tools for recorded values.
+Visitors can log workouts and meals in the assistant and inspect their daily body map.
+A data pipeline maps real Apple Watch and Fitbit
 datasets to one canonical schema and generates a versioned synthetic cohort calibrated on them.
 Docker Compose provides the local baseline; all committed examples are synthetic or public.
 
 The optional [cross-device reconciliation tool](docs/reconciliation.md) connects the trained
-14-day Transformer to the assistant. It produces qualified daily estimates and intervals on CPU;
-Qwen selects the tool, and server-side checks enforce missing-data and short-history warnings.
+14-day Transformer to the assistant. It produces qualified daily estimates and intervals on CPU.
+The assistant selects the tool, and server-side checks enforce missing-data and short-history warnings.
 
 ## Milestone 5: verified delivery progress
 
@@ -25,17 +26,17 @@ The final acceptance plan is [PLAN.md](PLAN.md), with execution notes in
 local tests, actual model runs, cloud observations and work still awaiting verification.
 The [MS5 architecture](docs/ms5-architecture.md) traces request, isolation and release boundaries.
 
-- **Reproducible browser demo:** `make web-demo` initializes only synthetic records, prepares
-  the pinned models, starts the gateway/API/database and checks a real Step 32 Writer answer.
-  The new CPU container entry removes the host Ollama requirement; its public model artifact
-  release is awaiting approval, so fresh-machine distribution is not yet verified. See the
-  [startup prerequisites and status](src/web-frontend/README.md#start-and-explore).
-  Model artifacts are never committed. The personal iOS environment
-  remains separate.
+- **Browser demo:** After configuring Google Application Default Credentials with Vertex access,
+  run `HEALTHOPS_VERTEX_PROJECT=your-project make web-demo` and open http://localhost:3000.
+  The API listens on http://localhost:8001. Each request uses the configured Google project.
+  This synthetic profile supports journal and wearable queries. Cross-device reconciliation
+  requires its trained bundle, and vector retrieval requires its separate embedding service
+  and indexed corpus. Historical CPU deployment evidence uses `make web-demo-cpu`.
 - **Kubernetes:** [deployment instructions](src/deployment/kubernetes/README.md) cover local
   initialization, shared PostgreSQL rate limiting, persistent storage, replica scaling and
   release rollback. The approved temporary cloud session verified HTTPS, network isolation
-  and scaling, then cleaned up. Cloud model QA was blocked by L4 stockout.
+  and scaling, then cleaned up. The December [Vertex GKE deployment](src/deployment/kubernetes/VERTEX.md)
+  returned an evidence-backed Gemini answer and scaled the API from two to four replicas.
 - **CI/CD:** all eight application service images are in the CI build matrix, with a 70%
   Python coverage gate. [CD](.github/workflows/cd.yml) uses the successful main CI commit,
   immutable images, scoped keyless identities and a real-model release check. It remains
@@ -47,7 +48,7 @@ The [MS5 architecture](docs/ms5-architecture.md) traces request, isolation and r
   Code-only model retention and failed-image rollback passed with real Writer questions;
   automatic cloud retraining/deployment still requires runtime evidence.
 - **Serving decision:** the [same-L4 comparison](docs/evidence/serving-l4-comparison-20261126.md)
-  supports Ollama Q4 as the default for this deployment. vLLM is an optional shared backend
+  documents the earlier self-hosted Ollama Q4 deployment. vLLM is an optional shared backend
   for both Web and iOS; the experiment did not establish a framework-only speed ranking.
 - **Final acceptance:** [official-requirement crosswalk](docs/delivery/ms5-crosswalk.md) and
   [local material checks](docs/delivery/README.md) (`make delivery-check`).
@@ -401,7 +402,7 @@ service answering a request. The observed numbers behind them are in `docs/evide
 
 Design details: [API contract](docs/api-contract.md), [architecture](docs/architecture.md).
 
-## Quick start on a new machine
+## Reproducing the earlier local data pipeline and self-hosted chat experiments
 
 From nothing to a running system in six steps (macOS, Linux, or Windows with WSL 2 Ubuntu; on
 Windows run every command in the Ubuntu terminal).

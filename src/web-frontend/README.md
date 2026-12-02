@@ -7,97 +7,19 @@ an allowlist of authenticated API operations; it owns no health database or mode
 
 ## Start and explore
 
-The standard MS4 entry runs Ollama **inside Docker on the local CPU**. It does not
-require a host Ollama installation, Python environment, model files, cloud VM or token.
-Prerequisites are Git, `make`, Docker with Compose v2, internet for the initial downloads,
-at least 14 GB available to Docker (16 GB recommended), and about 25 GB free disk space.
-On Windows, run the command in WSL2 with Docker integration. Docker Desktop on macOS/Windows
-uses a local Linux VM backed by the same computer's CPU and RAM; no cloud is involved.
-The startup command checks Docker memory before building. CPU inference can take minutes.
+Install Docker Compose v2.24.4 or later, authorize Google Application Default Credentials
+for a Vertex-enabled project, and run the following from the repository root.
 
-**Distribution status:** the automatic downloader and pinned release manifest are implemented.
-Publication to the existing repository Release is awaiting team approval and clarification
-of the course pre-submission sharing policy. The repository is still private. Until those release assets are published and anonymously verified, a fresh clone
-cannot complete this entry. Do not present the distribution requirement as already satisfied.
-
-`compose.web-demo-cpu.yml` adds a one-shot `demo-artifacts` job and a private `demo-ollama`
-service. The job downloads the base Qwen3 blobs from the public Ollama registry and the
-Step 32 Writer / accepted reconciliation artifacts from the pinned release URLs in
-`healthops/demo-artifacts.json`. Each segment and complete file is checked with SHA-256;
-Ollama manifests are installed last. Downloads retry up to three times. Successful complete
-files are reused after verification on the next run; an interrupted file restarts its download.
-The two model stores are Docker named volumes, not files to copy manually into the repository.
-No model weights, tokens, account records or training data are included in Git or images.
-
-The routing model remains `qwen3:8b`; the Writer remains
-`healthops-writer-focused16-step32:q4_K_M`, with manifest SHA-256
-`bc05fa43cc211a45dc0e6385f920abde7a2410c0865e35f3dcf8b0725d7d9251`.
-Reconciliation remains the accepted checkpoint
-`aa0ade6eaac5c5c8f03a235268442afa66f38e90a630782517727e6c655c5fef`.
-A missing or corrupt artifact fails startup; it never substitutes a base Writer or disables
-reconciliation. The checkpoint's accepted evaluation and serving metadata are also pinned.
-
-For an existing developer setup with host-native Ollama or another prepared model endpoint,
-use `make web-demo-external`. That explicit alternative retains the old artifact/host setup
-requirements (`scripts/prepare_web_models.py` and `scripts/prepare_demo_reconciliation.py`).
-On Apple Silicon, native Ollama can use Metal and may be much faster than the portable CPU
-entry. `make web-demo-vllm` continues to use the external-server path; this change does not
-provision cloud VMs or Kubernetes. The vLLM target now selects both the router and
-Step 32 LoRA Writer on the same prepared vLLM server; it does not need an Ollama Writer.
-See the [shared Web/iOS vLLM configuration](../deployment/vllm/README.md).
-
-From the repository root:
-
-```bash
-make web-demo
-# Later, stop this demo while preserving its account and dates:
-make web-demo-stop
+```sh
+HEALTHOPS_VERTEX_PROJECT=your-project make web-demo
 ```
 
-1. Open <http://127.0.0.1:3000>.
-2. The synthetic demo connects automatically and opens **Overview**. There is no Account
-   screen or token form. Open `/#ask` to go directly to **Ask your assistant**. If the demo
-   is unavailable, use **Retry demo**; no question is automatically replayed.
-3. **Overview** shows all eight supported metrics for 7 or 30 days. Each
-   provider stays separate; gaps are not zeroes. Apple Health uses solid blue and Google Health
-   dashed orange. Hover, focus or tap a point to see its date/value and emphasize the
-   whole source series; the other source fades. Expand **View daily values** for the table.
-4. **Ask your assistant** offers questions with explicit dates taken from the demo manifest.
-   Choose a source, send a question, and expand **Evidence and sources**. Ambiguous requests
-   may ask for explicit clarification. After confirmation the choices collapse into **Submitted
-   scope**; cancelling or changing source also closes obsolete controls. **New question** clears the pending continuation while
-   retaining completed answers in the tab; **Clear chat** removes this tab's conversation and
-   cancels waiting without disconnecting the demo or deleting any stored records.
-
-In local mode the token lives only in JavaScript memory, not cookies, URLs, or browser storage.
-Public HTTPS sessions use a 256-bit visitor cookie (host-only, Secure, HttpOnly,
-SameSite=Strict, renewed for 30 days at connection). The API credential stays at the
-gateway. Sample device observations use the seeded account. Journal entries, dates,
-Assistant continuations and rate limits use the visitor's database identity. Reloads
-and tabs in the same browser profile share that identity. A fresh profile or clearing
-the cookie starts an empty journal. Cookie expiration does not delete database rows.
-Deploy the visitor-aware API and journal migration before the frontend. The gateway
-checks API support before forwarding public journal or Assistant requests.
-The opt-in local gateway mounts demo state read-only, outside the static directory.
-`POST /demo-session` checks a loopback Host, exact same Origin and a custom header, then validates
-the credential against the synthetic API and matching account before returning it to tab memory.
-It is disabled by default outside this localhost-only Compose profile. This convenience endpoint
-is not production login and must not be exposed through a public tunnel. `/demo-config` contains
-only dates/version/timezone and the availability flag, never credentials. The gateway checks `/v1/me` before every operation and rejects
-backends whose `data_mode` is not `synthetic`.
-
-
-`make web-demo` finishes by asking a real, explicit-date resting-heart-rate question through
-`/api/v1/assistant/ask` on the gateway. It requires an answered/complete response, evidence cards,
-`qwen3:8b` routing and a generated Step 32 narrative. A failed smoke makes the command fail while
-leaving the services running for diagnosis. Its credential-free summary is saved to
-`.local/web-demo/smoke.json`. The CPU request has a 20-minute assistant deadline and a 21-minute gateway timeout.
-The browser reads a gateway-derived deadline from `/demo-config` and waits five seconds
-longer (1265 seconds for CPU). These larger limits apply only to the CPU demo; the normal
-API and gateway defaults are unchanged.
-For presentation-only work, explicitly opt out with `WEB_DEMO_SMOKE=false make web-demo`.
-Skipping the smoke is not a real-model acceptance run. `make web-demo-stop` stops the
-private demo Ollama container while retaining downloaded models and synthetic history.
+Open http://localhost:3000. The API is at http://localhost:8001. The synthetic demo uses
+Gemini for chat and can run without a local chat model. Try recording a workout or meal,
+then open Workouts & meals and select its date. The rolling demo includes device readings.
+The local profile mounts the ADC file read-only in the API container. Use workload identity
+on GKE. Project vector retrieval and trained reconciliation require their respective assets.
+The historical CPU comparison entry is `make web-demo-cpu`.
 
 ## Service boundaries
 
@@ -108,8 +30,8 @@ private demo Ollama container while retaining downloaded models and synthetic hi
 | `demo-db` | Dedicated `healthops_web_demo` PostgreSQL database and volume |
 | `demo-migrate` | Existing Alembic revisions against this dedicated database |
 | `demo-init` | Operator-only account creation and synthetic upload through the existing API |
-| `demo-artifacts` | Existing API image runs pinned downloads into dedicated model volumes |
-| `demo-ollama` | CPU-only base and Step 32 serving, no published host port |
+| Historical CPU profile only · `demo-artifacts` | Existing API image runs pinned downloads into dedicated model volumes |
+| Historical CPU profile only · `demo-ollama` | CPU-only base and Step 32 serving, no published host port |
 
 The browser calls `/api/v1/me`, `/api/v1/tools/daily-summary`, and `/api/v1/assistant/ask`.
 Journal uses owner-scoped GETs to /api/v1/journal/events and /api/v1/journal/days. Public writes go through Assistant.

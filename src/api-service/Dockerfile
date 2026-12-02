@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM python:3.12-slim
 ARG APP_DIR=/app
 WORKDIR ${APP_DIR}
@@ -12,7 +13,7 @@ ENV HEALTHOPS_RECONCILE_MODEL_DIR=${RECONCILE_MODEL_DIR}
 RUN extras=""; if [ "$INSTALL_SYNTHETIC" = true ]; then extras="$extras --extra synthetic"; fi; \
     if [ "$INSTALL_RECONCILE" = true ]; then extras="$extras --extra reconcile"; fi; \
     uv sync --frozen $extras --no-install-project
-COPY . .
+COPY --chmod=u=rwX,go=rX . .
 RUN extras=""; if [ "$INSTALL_SYNTHETIC" = true ]; then extras="$extras --extra synthetic"; fi; \
     if [ "$INSTALL_RECONCILE" = true ]; then extras="$extras --extra reconcile"; fi; \
     uv sync --frozen $extras && useradd --uid 10001 --create-home appuser

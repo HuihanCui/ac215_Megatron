@@ -22,7 +22,13 @@ CONTEXT = "kind-healthops-ms5"
 class Cluster:
     def __init__(self, executable, kubeconfig, context=CONTEXT):
         self.context = context
-        self.command = [str(executable), "--kubeconfig", str(kubeconfig), "--context", context]
+        self.command = [
+            str(executable),
+            "--kubeconfig",
+            str(kubeconfig),
+            "--context",
+            context,
+        ]
 
     def run(self, *args, body=None):
         result = subprocess.run(
@@ -44,7 +50,12 @@ class Cluster:
         return json.loads(raw) if raw.strip() else None
 
     def apply(self, items):
-        self.run("apply", "-f", "-", body={"apiVersion": "v1", "kind": "List", "items": items})
+        self.run(
+            "apply",
+            "-f",
+            "-",
+            body={"apiVersion": "v1", "kind": "List", "items": items},
+        )
 
     def secret(self, name, values):
         self.apply(
@@ -62,7 +73,12 @@ class Cluster:
     def wait(self, kind, name):
         if kind == "job":
             self.run(
-                "wait", "--for=condition=complete", f"job/{name}", "-n", NAMESPACE, "--timeout=150s"
+                "wait",
+                "--for=condition=complete",
+                f"job/{name}",
+                "-n",
+                NAMESPACE,
+                "--timeout=150s",
             )
         else:
             self.run("rollout", "status", f"{kind}/{name}", "-n", NAMESPACE, "--timeout=180s")
@@ -137,6 +153,7 @@ def bootstrap(args, cluster=None, *, local=True, public_origin=None, model_egres
         writer_model=args.writer_model,
         model_name=args.model_name,
         backend=args.backend,
+        vertex_project=getattr(args, "vertex_project", None),
         revision=revision,
         replicas=args.replicas,
         local=local,
@@ -171,13 +188,18 @@ def bootstrap(args, cluster=None, *, local=True, public_origin=None, model_egres
     cluster.wait("job", phases["migrate"][0]["metadata"]["name"])
     cluster.apply(phases["api"])
     cluster.wait("deployment", "demo-api")
+    if "autoscaling" in phases:
+        cluster.apply(phases["autoscaling"])
     saved = secret_values(cluster.get("secret", "demo-state"))
     for name in ("demo.json", "credentials.json"):
         if name in saved:
             target = output / name
             target.write_text(saved[name])
             target.chmod(0o600)
-    with cluster.forward("demo-db", 5432) as db_port, cluster.forward("demo-api", 8000) as api_port:
+    with (
+        cluster.forward("demo-db", 5432) as db_port,
+        cluster.forward("demo-api", 8000) as api_port,
+    ):
         environment = dict(os.environ)
         environment.update(
             HEALTHOPS_ENVIRONMENT="local",

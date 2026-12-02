@@ -35,7 +35,18 @@ delivery-check:
 .PHONY: web-demo web-demo-stop web-demo-external
 CPU_DEMO = docker compose -f docker-compose.yml -f compose.web-demo-cpu.yml --profile web-demo
 
-web-demo:
+VERTEX_DEMO = docker compose -f docker-compose.yml -f compose.web-demo-vertex.yml --profile web-demo
+.PHONY: web-demo-vertex web-demo-cpu
+web-demo: web-demo-vertex
+
+web-demo-vertex:
+	mkdir -p src/api-service/.local/web-demo
+	$(VERTEX_DEMO) up -d --build --wait demo-api
+	$(VERTEX_DEMO) run --rm --no-deps demo-init
+	$(VERTEX_DEMO) up -d --build --no-deps --wait web-frontend
+	@echo "Gemini demo ready at http://localhost:3000 (API at http://localhost:8001)."
+
+web-demo-cpu:
 	@memory=$$(docker info --format '{{.MemTotal}}'); \
 	  [ "$$memory" -ge 14000000000 ] || { echo "The full CPU demo needs at least 14 GB assigned to Docker (16 GB recommended). Increase Docker Desktop Resources > Memory, then retry."; exit 1; }
 	mkdir -p src/api-service/.local/web-demo .local/web-demo

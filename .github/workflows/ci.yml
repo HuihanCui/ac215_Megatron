@@ -170,6 +170,7 @@ jobs:
           docker compose config -q
           (cd src && docker compose config -q)
           docker compose --profile web-demo config -q
+          HEALTHOPS_VERTEX_PROJECT=ci-project docker compose -f docker-compose.yml -f compose.web-demo-vertex.yml --profile web-demo config -q
           docker compose -f docker-compose.yml -f compose.web-demo-cpu.yml --profile web-demo config -q
           docker compose -f docker-compose.yml -f compose.vllm-client.yml config -q
           # Placeholder revision validates configuration only; CI does not download weights.

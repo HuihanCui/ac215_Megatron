@@ -11,10 +11,17 @@ import re
 import subprocess
 import time
 from datetime import date, timedelta
+from http.cookiejar import CookieJar
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import (
+    HTTPCookieProcessor,
+    HTTPRedirectHandler,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 
 from deploy_local import Cluster as LocalCluster
 from model_release import (
@@ -110,7 +117,7 @@ def verify_question(origin, writer_model, *, local=False, reconciliation=None):
         raise ValueError("Cloud verification requires HTTPS")
     origin = origin.rstrip("/")
 
-    opener = build_opener(ProxyHandler({}), NoRedirect())
+    opener = build_opener(ProxyHandler({}), NoRedirect(), HTTPCookieProcessor(CookieJar()))
 
     def call(path, body=None, headers=None):
         request = Request(
@@ -168,14 +175,27 @@ def verify_question(origin, writer_model, *, local=False, reconciliation=None):
         },
         headers,
     )
+    if writer_model.startswith("google/gemini-"):
+        verified_model = any(
+            span.get("model") == writer_model
+            and span.get("outcome") == "ok"
+            and (span.get("completion_tokens") or 0) > 0
+            for span in (answer.get("timing") or {}).get("spans", [])
+        )
+    else:
+        verified_model = (
+            answer.get("narrative_status") == "generated"
+            and (answer.get("narrative_model") or {}).get("name") == writer_model
+        )
     if not (
         answer.get("status") == "answered"
         and answer.get("completion_status") == "complete"
-        and answer.get("narrative_status") == "generated"
         and answer.get("cards")
-        and answer.get("narrative_model", {}).get("name") == writer_model
+        and verified_model
     ):
-        raise ValueError("Real model question did not produce a complete verified Writer answer")
+        raise ValueError(
+            "Expected a complete answer with evidence cards and a successful model call"
+        )
     return {
         **model_evidence,
         "real_model_verified": True,
