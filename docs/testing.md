@@ -5,6 +5,15 @@ package has a Swift test target. GitHub Actions runs everything except the Swift
 push and pull request ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)). Counts and
 the original service counts and percentages below are from CI run `45061958046` on `milestone4` (2026-11-22).
 
+## Vertex startup check
+
+On each push and pull request, the `vertex-startup` job runs `make web-demo` with
+a synthetic database, a dummy project and a placeholder ADC file. Restrictive file
+permissions exercise the images' non-root users. The job checks API readiness, reads
+the initialized gateway configuration and constructs both the chat and writer adapters.
+It also starts the application module with the rendered GKE ConfigMap in an isolated
+container. A real Vertex request and Workload Identity require a separate cloud smoke test.
+
 ## Tools
 
 | Tool | Used for |

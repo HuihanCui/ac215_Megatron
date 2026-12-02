@@ -182,6 +182,41 @@ jobs:
           SERVICE: ${{ matrix.service }}
         run: docker build --build-arg INSTALL_SYNTHETIC=true -t "healthops-${SERVICE}:ci" "src/${SERVICE}"
 
+  vertex-startup:
+    name: Vertex demo startup (Compose and GKE configuration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: vertex-ci
+      HEALTHOPS_VERTEX_PROJECT: ci-project
+    steps:
+      - uses: actions/checkout@v5
+      - name: Boot the default demo from a restrictive checkout
+        run: |
+          chmod 600 src/api-service/alembic.ini src/api-service/healthops/main.py src/web-frontend/web/main.py
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/ci-adc.json"
+          echo '{}' > "$GOOGLE_APPLICATION_CREDENTIALS"
+          make web-demo
+          curl --fail --silent http://localhost:8001/health/ready | jq -e '.status == "ready"'
+          curl --fail --silent http://localhost:3000/demo-config | jq -e '.local_session and .end_date'
+      - name: Instantiate the configured chat and writer adapters offline
+        run: |
+          check='from healthops.main import app
+          from healthops.assistant.vertex import VertexChatModel
+          assistant = app.state.assistant
+          assert all(isinstance(m, VertexChatModel) for m in (assistant.model, assistant.writer_model))'
+          api=$(docker compose --profile web-demo ps -q demo-api)
+          docker exec "$api" python -c "$check"
+          python3 src/deployment/kubernetes/render.py --phase storage --local \
+            --api-image api:ci --web-image web:ci --backend vertex --vertex-project ci-project \
+            --model-url https://aiplatform.googleapis.com --model-name google/gemini-3.5-flash-lite \
+            --writer-model google/gemini-3.5-flash-lite | jq -er \
+            '.items[] | select(.kind == "ConfigMap") | .data | to_entries[] | "\(.key)=\(.value)"' > "$RUNNER_TEMP/gke.env"
+          # GKE supplies the database URL separately from a Secret. No connection is needed here.
+          docker run --rm --network none -e HEALTHOPS_DATABASE_URL=postgresql+psycopg://healthops@demo-db/healthops_web_demo \
+            --env-file "$RUNNER_TEMP/gke.env" \
+            "$(docker inspect --format '{{.Image}}' "$api")" python -c "$check"
+
   web-frontend:
     name: Web frontend (unit, gateway and browser journey)
     runs-on: ubuntu-latest
