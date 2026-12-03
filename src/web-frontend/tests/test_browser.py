@@ -508,7 +508,7 @@ def test_chart_hover_focus_and_source_highlight(page):
     chart = page.locator(".interactive-chart").first
     google = chart.locator('.chart-channel[data-provider="google_health"]')
     apple = chart.locator('.chart-channel[data-provider="healthkit"]')
-    point = google.locator(".point-hit").last
+    point = google.locator('.point-hit[aria-label*="2026-11-19"]')
     point.hover()
     expect(chart.get_by_role("tooltip")).to_have_text(
         point.get_attribute("aria-label").split(" · ", 1)[1]

@@ -67,12 +67,36 @@ def build_fixture():
     app = create_app(Settings(database_url=database, data_mode="synthetic"), chat_model=model)
     token = json.loads(credential.read_text())["token"]
     with TestClient(app) as client:
-        result = client.post(
-            "/v1/observations/batch",
-            headers={"Authorization": f"Bearer {token}", "X-HealthOps-Data-Kind": "synthetic"},
-            json={"observations": observations(date(2026, 11, 24))},
-        )
-        result.raise_for_status()
+        # Give the UI fixed, distinguishable zero and missing values on the seven-day chart.
+        rows = observations(date(2026, 11, 24))
+        zero = {}
+        chart = []
+        for row in rows:
+            day = row["started_at"][:10]
+            if row["metric"] == "steps":
+                if day == "2026-11-21" or (day == "2026-11-19" and row["provider"] == "healthkit"):
+                    continue
+                if day == "2026-11-22":
+                    zero[row["provider"]] = row
+                    continue
+            chart.append(row)
+        for row in zero.values():
+            chart.append(
+                row
+                | {
+                    "value": 0,
+                    "aggregation": "daily_total",
+                    "started_at": "2026-11-22T00:00:00-05:00",
+                    "ended_at": "2026-11-23T00:00:00-05:00",
+                }
+            )
+        for offset in range(0, len(chart), 500):
+            result = client.post(
+                "/v1/observations/batch",
+                headers={"Authorization": f"Bearer {token}", "X-HealthOps-Data-Kind": "synthetic"},
+                json={"observations": chart[offset : offset + 500]},
+            )
+            result.raise_for_status()
     return app
 
 
