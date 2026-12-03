@@ -191,13 +191,15 @@ flowchart LR
 
 ### 4b. Offline: data versions and training
 
+Earlier experiments used synthetic-v0.2. The classroom reconciliation model comes from the [synthetic-v0.3 training run](evidence/retrain-synthetic-v0.3-20261129.md).
+
 ```mermaid
 flowchart LR
   subgraph DATA[1 Data versions, DVC in the bucket]
     direction TB
     SRC[Synthea patients<br/>NetHealth, BIDSleep] --> RAW[(raw-v1)]
     RAW --> CAN[(canonical-v0.1)]
-    CAN --> SV[(synthetic-v0.2)]
+    CAN --> SV[(synthetic-v0.3)]
   end
   subgraph TRAIN[2 Training on Vertex AI]
     direction TB
@@ -206,7 +208,7 @@ flowchart LR
   end
   subgraph SERVE[3 Serving]
     direction TB
-    PIN[reconcile-model.json<br/>SHA-256 pins] --> IMG[API image<br/>/app/models/reconcile]
+    PIN[demo-artifacts.json<br/>v0.3 bundle checksums] --> IMG[Classroom API image<br/>/app/models/reconciliation]
     IMG --> PRED[Transformer, CPU<br/>at request time]
   end
   DATA -.->|"e: plain copies read at /gcs"| TRAIN
@@ -217,7 +219,7 @@ flowchart LR
 |---|---|
 | 1 | `synthea-generator` (pinned Synthea JAR) and `data-collector` (publisher checksums) form the immutable `raw-v1`; `data-processor` maps to the canonical schema with provenance; `data-synthesizer` calibrates on the real data, writes LLM life-event context (cached) and two device models with the literature-based bias layer. Every version has a manifest and is immutable (`versioning.py`, identical in all four containers) |
 | e, 2 | DVC remote and plain copies in the team bucket; `make train-vertex` (one custom job) and `make pipeline` (prepare → train per window on L4 → compare) read from `/gcs/<bucket>`, log config, curves, metrics and the saved model to W&B, and write results back to the bucket |
-| f, 3 | `src/api-service/reconcile-model.json` pins the chosen run's `transformer.pt` and `meta.json` by SHA-256; `cloudbuild-reconcile.yaml` downloads, verifies and bundles them; the API loads them once per process and refuses a checksum mismatch |
+| f, 3 | The [classroom artifact lock](../src/api-service/healthops/demo-artifacts.json) pins the four reconciliation files from release `reconciliation-v0.3-models-v1`. The API image bundles the verified files. A [public classroom probe](evidence/model-replacement-cloud-20261203.md#public-classroom-verification) confirmed the served model version. |
 
 Rules that hold on every edge: identity is the token's user, never a body field; a missing day
 is reported as missing, never as zero; the model never receives the synthesizer's truth, only
