@@ -89,6 +89,10 @@ def test_complete_window_readings_deviations_attribution_and_provenance():
     r = result()
     assert (r.q05, r.q50, r.q95) == (6500, 7000, 7500)
     assert r.attribution == "google_health"
+    display = card(r).text
+    assert "Apple Health:" in display and "Google Health:" in display
+    assert "Google Health is farther" in display
+    assert "healthkit" not in display.lower() and "google_health" not in display
     assert [p.deviation for p in r.providers] == [-1000, 3000]
     assert r.window_days_with_any == r.window_days_with_both == r.history_days == 14
     assert r.window.start_date == DAY - timedelta(days=13)

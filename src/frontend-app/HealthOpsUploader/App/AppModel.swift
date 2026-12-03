@@ -191,9 +191,9 @@ final class AppModel: ObservableObject {
     // MARK: HealthKit authorization (reading on the phone; not upload consent)
 
     func requestHealthKitAuthorization() async {
-        note("Requesting HealthKit read access; iOS shows its sheet once per app install.")
+        note("Requesting Apple Health read access; iOS shows its sheet once per app install.")
         guard healthDataAvailable else {
-            note("HealthKit is not available on this device.")
+            note("Apple Health is not available on this device.")
             return
         }
         var share: Set<HKSampleType> = []
@@ -204,9 +204,9 @@ final class AppModel: ObservableObject {
             try await healthStore.requestAuthorization(
                 toShare: share, read: Set(SyncedType.allCases.map(\.sampleType)))
             healthKitRequested = true
-            note("HealthKit authorization sheet completed. HealthKit does not reveal denied read types.")
+            note("Apple Health authorization sheet completed. Apple Health does not reveal denied read types.")
         } catch {
-            note("HealthKit authorization failed: \(error.localizedDescription)")
+            note("Apple Health authorization failed: \(error.localizedDescription)")
         }
     }
 
@@ -354,7 +354,7 @@ final class AppModel: ObservableObject {
     func seedSyntheticSamples() async {
         do {
             let count = try await SyntheticSeeder.seed(into: healthStore, around: Date(), days: 10)
-            note("Wrote \(count) synthetic samples over 10 days (one day left empty) into the Simulator's HealthKit store.")
+            note("Wrote \(count) synthetic samples over 10 days (one day left empty) into the Simulator's Apple Health store.")
         } catch {
             note("Seeding failed: \(error.localizedDescription)")
         }

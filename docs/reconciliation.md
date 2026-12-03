@@ -80,7 +80,8 @@ remain available; server-owned warning text is preserved in the fallback as well
 
 ## Reproduce locally
 
-The artifact pin is [reconcile-model.json](../src/api-service/reconcile-model.json). Download the two
+The serving manifest pins `reconciliation-promotion-v1-6ca272c5afa00b68` from synthetic-v0.3.
+See [reconcile-model.json](../src/api-service/reconcile-model.json). Download the two
 files from its `uri` into ignored `src/api-service/.local/reconcile/w14/`, and copy that manifest as
 `serving.json` alongside them. Startup verifies both SHA-256 values, uses `torch.load(weights_only=True)`
 on CPU and strict state-dict loading. No request downloads models or accepts a model path.

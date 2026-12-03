@@ -47,3 +47,9 @@ test('request deadline follows deployment configuration with a bounded legacy de
   for (const value of [undefined, null, 0, -1, 100, 1805001, Infinity, '1265000'])
     assert.equal(requestTimeoutMs({ request_timeout_ms: value }), 155000);
 });
+
+test('evidence displays source names for both readings and attribution', async () => {
+  const { displaySourceNames } = await import('../web/static/domain.js');
+  assert.equal(displaySourceNames('healthkit: 9,032. google_health: 12,021. HealthKit is farther.'),
+    'Apple Health: 9,032. Google Health: 12,021. Apple Health is farther.');
+});

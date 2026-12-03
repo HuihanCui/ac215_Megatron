@@ -431,10 +431,10 @@ def _reconcile_card(evidence_id: str, result: dict[str, Any]) -> Card:
             f"{format_value(result['q95'], unit)}. "
         )
         display += " ".join(
-            f"{p['provider']}: {format_value(p['value'], unit)}." for p in result["providers"]
+            f"{provider_name(p['provider'])}: {format_value(p['value'], unit)}." for p in result["providers"]
         )
         display += (
-            f" {result['attribution']} is farther from the estimate."
+            f" {provider_name(result['attribution'])} is farther from the estimate."
             if result["attribution"]
             else " No channel attribution is supported."
         )

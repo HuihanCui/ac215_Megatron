@@ -226,6 +226,7 @@ readings for this account, and a date before its history returns null estimates 
 names the served model (then `model_version 20261107T231608Z/w14/transformer`, `data_version synthetic-v0.2`).
 Since 2026-12-03 revision `healthops-ms3-api-00024-rqq` serves the synthetic-v0.3 model
 (`model_version reconciliation-promotion-v1-6ca272c5afa00b68`, `data_version synthetic-v0.3`;
+[published bundle](https://github.com/HuihanCui/ac215_Megatron/releases/tag/reconciliation-v0.3-models-v1),
 [replacement record](../../../docs/evidence/model-replacement-cloud-20261203.md)); the
 `/v1/tools/reconcile` probe of that revision is still to be run and recorded.
 

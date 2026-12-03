@@ -41,7 +41,8 @@ quality of the assistant's answers. All numbers come from synthetic users.
 
 1. Register the data version (DVC pointer and manifest in `data/`), run the pipeline
    (`make pipeline`, 14-day window) with `--champion-bundle` pointing at the incumbent's
-   immutable bundle. The gate writes `runs/<run_id>/promotion/evaluation.json`; an accepted
+   immutable bundle directory containing `serving.json`. The current champion directory is
+   `pipelines/champions/20261129T221845Z-w14/`. The gate writes `runs/<run_id>/promotion/evaluation.json`; an accepted
    candidate also gets `serving.json`, `transformer.pt`, `meta.json` there.
 2. Re-prepare the previous data version with the current code and run `healthops-holdout
    --split test` with both bundles. The output has `evaluation.json` and `RESULTS.md`.

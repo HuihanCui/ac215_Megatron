@@ -1,4 +1,4 @@
-import { journalEntryLabel } from './domain.js';
+import { displaySourceNames, journalEntryLabel } from './domain.js';
 import { drawBody } from './body-map.js';
 import { METRICS, providerLabel, shiftDate, seriesFrom, segments, formatValue,
   explanationLabel, clarificationReply, requestTimeoutMs } from './domain.js';
@@ -11,11 +11,11 @@ const state = { token: '', user: null, config: null, range: 30, epoch: 0, chartE
   preparing: false };
 function el(tag, text, cls) {
   const node = document.createElement(tag);
-  if (text != null) node.textContent = text;
+  if (text != null) node.textContent = cls === 'user-question' ? text : displaySourceNames(text);
   if (cls) node.className = cls;
   return node;
 }
-function notice(id, message) { $(id).textContent = message; $(id).hidden = !message; }
+function notice(id, message) { $(id).textContent = displaySourceNames(message || ''); $(id).hidden = !message; }
 function route() {
   let page = location.hash.slice(1) || 'overview';
   if (!['overview', 'ask', 'journal'].includes(page)) page = 'overview';

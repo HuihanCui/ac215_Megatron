@@ -9,6 +9,10 @@ export const METRICS = [
   { id: 'active_energy', label: 'Active energy' },
   { id: 'exercise_duration', label: 'Exercise duration' },
 ];
+export function displaySourceNames(text) {
+  return String(text).replace(/\b(?:Apple\s+)?HealthKit\b/gi, 'Apple Health').replace(/\bgoogle_health\b/gi, 'Google Health');
+}
+
 export function providerLabel(value) {
   return ({ healthkit: 'Apple Health', google_health: 'Google Health' })[value] || value || 'All sources';
 }

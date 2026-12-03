@@ -159,14 +159,14 @@ struct SetupView: View {
     }
 
     private var healthKitSection: some View {
-        Section("2. HealthKit read access (on this phone)") {
-            Button("Request HealthKit authorization") {
+        Section("2. Apple Health read access (on this phone)") {
+            Button("Request Apple Health authorization") {
                 Task { await model.requestHealthKitAuthorization() }
             }
             .disabled(!model.healthDataAvailable)
             LabeledContent("Status", value: model.healthKitRequested
                 ? "Sheet completed this session. Change choices in Settings › Health › Data Access & Devices."
-                : (model.healthDataAvailable ? "Not requested in this session" : "HealthKit unavailable on this device"))
+                : (model.healthDataAvailable ? "Not requested in this session" : "Apple Health unavailable on this device"))
                 .font(.footnote)
             Text("Reading on the phone is separate from uploading. Grant consent in step 3, then explicitly sync in step 4.")
                 .font(.footnote).foregroundStyle(.secondary)
@@ -199,7 +199,7 @@ struct SetupView: View {
                     SyncRow(type: type, state: state)
                 }
             }
-            Text("Each page is stored before upload and its anchor commits only after the server confirms it. Deleted HealthKit samples are counted here but not removed from the server.")
+            Text("Each page is stored before upload and its anchor commits only after the server confirms it. Deleted Apple Health samples are counted here but not removed from the server.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -260,7 +260,7 @@ struct ConsentForm: View {
         } else if let rejection = model.uploadRejection {
             Text(rejection).font(.footnote).foregroundStyle(.red)
         } else {
-            Text("Uploads raw HealthKit samples (value, unit, start/end time, source and device labels, sample UUID) to the server above, under the connected account. No display strings, no other Health data.")
+            Text("Uploads raw Apple Health samples (value, unit, start/end time, source and device labels, sample UUID) to the server above, under the connected account. No display strings, no other Health data.")
                 .font(.footnote)
             Text("Start with steps from yesterday. Review the destination and selected fields before widening the history range.")
                 .font(.footnote).foregroundStyle(.secondary)

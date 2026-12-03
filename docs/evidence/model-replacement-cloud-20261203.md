@@ -66,18 +66,25 @@ and checked against `SHA256SUMS`, a model-only overlay image
 it with the same network, environment file, user, mounts and command; `demo-web` and `demo-db`
 were not touched. The container reports `Application startup complete`, `/health/ready` answers,
 and its `serving.json` reads `reconciliation-promotion-v1-6ca272c5afa00b68` (about 03:20 UTC).
-The previous container is kept stopped as `demo-api-aa0ade6e` for rollback; the checkout on the
-VM was pulled to `3bd144b`. The classroom's own incumbent (`aa0ade6e`) was not scored against
+The operator subsequently reported removing the previous container. The VM checkout was updated to `3bd144b`. The classroom's own incumbent (`aa0ade6e`) was not scored against
 the candidate; the comparisons above are against the Cloud Run champion.
+
+### Public classroom verification
+
+On 2026-12-03 at approximately 17:56 UTC, a fresh browser session opened the public
+[classroom URL](https://healthops-classroom-799925593771.us-central1.run.app) encoded in the QR
+code and submitted “For my step counts yesterday, which device should I trust?” through the
+Assistant. The reconciliation card in the successful `POST /api/v1/assistant/ask` response
+reported `model_version=reconciliation-promotion-v1-6ca272c5afa00b68`. The expanded evidence
+card displayed Apple Health (9,032 steps), Google Health (12,021 steps), and a model estimate
+of 10,730 steps with a nominal 90% interval of 9,760–11,899.
 
 ## Pending
 
-The classroom QR-code check (a device-steps question through the demo, expected
-`model_version` `reconciliation-promotion-v1-6ca272c5afa00b68`) is to be run by the teammate who
-reported the issue. The served-version probe (`GET /v1/tools/reconcile`, expected `model_version`
-`reconciliation-promotion-v1-6ca272c5afa00b68`) needs an application token of a synthetic
-account, which was not at hand; it is to be run and its response recorded here. No errors were
-logged by the new revision in its first 15 minutes.
+The independent Cloud Run service still needs an authenticated `GET /v1/tools/reconcile`
+response to verify the served version. On 2026-12-03, its IAM-authenticated readiness endpoint
+returned HTTP 503. Cloud SQL instance `healthops-ms3-synthetic` reported `STOPPED` with
+activation policy `NEVER`. The classroom check above used the classroom API only.
 
 ## Monitoring from here
 
