@@ -25,7 +25,7 @@ number below is copied from the linked records. Synthetic users only.
 | 7 | Missing-data rule | held exactly (gate) | yes |
 | 8 | Sample sizes | 7,527 validation users; identical counts for candidate, baseline and champion (gate) | yes |
 | 9 | Frozen test set: MAE, coverage, attribution | MAE lower in eight of nine cohort cells, tied in one; coverage inside the band; attribution (rerun 2026-12-02) candidate 0.853 / 0.784 / 0.886, champion 0.833 / 0.752 / 0.886 | yes |
-| 10 | Serving compatibility | no API image built from this bundle yet | **not done** |
+| 10 | Serving compatibility | API image `api@sha256:7063f222...` built from this bundle with both hashes verified; Cloud Run revision `healthops-ms3-api-00024-rqq` serving it since 2026-12-03 00:01 UTC ([record](model-replacement-cloud-20261203.md)) | yes; the served-version probe is pending a synthetic account token |
 
 Also recorded: coverage is lower than the champion's by 0.01 to 0.03 on every metric and set
 (intervals 5 to 8 % narrower), inside the band but a consistent direction worth watching across
@@ -45,7 +45,7 @@ predates the attribution rule, so under `v2` it stops at "invalid or missing evi
 judging any number. The owners chose not to retrain for that; the serving manifest of this
 candidate is the one the `v1` gate wrote on 2026-11-29. Criterion 10 is checked by the API image
 build during the replacement procedure. The champion in `src/api-service/reconcile-model.json`
-is unchanged until that procedure runs.
+was replaced on 2026-12-03 ([record](model-replacement-cloud-20261203.md)).
 
 ## Reruns with the `v2` code (2026-12-02, UTC)
 

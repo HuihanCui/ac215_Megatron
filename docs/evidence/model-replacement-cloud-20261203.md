@@ -1,0 +1,54 @@
+# Replacement of the serving reconciliation model: Cloud Run, 2026-12-02/03
+
+The synthetic-v0.3 candidate approved on the
+[decision page](model-replacement-decision-20261202.md) replaced the November 7 champion in the
+synthetic Cloud Run service. Observed in Cloud Shell by a team member (UTC). Synthetic data only.
+
+## What changed
+
+| | Before | After |
+|---|---|---|
+| `src/api-service/reconcile-model.json` | `20261107T231608Z/w14/transformer`, `synthetic-v0.2`, `transformer.pt` `cb1f14d6...` | `reconciliation-promotion-v1-6ca272c5afa00b68`, `synthetic-v0.3`, `transformer.pt` `6ca272c5...`, `meta.json` `3897026c...`, bundle `pipelines/runs/20261129T221845Z/promotion/` (commit `4512304`) |
+| API image | `api@sha256:c9fe20b6...` (revision `healthops-ms3-api-pyfix-1113`, 2026-11-13) | `api:7b66ba8-reconcile-v03` = `api@sha256:7063f222326efbffd18ddc008e6d36566ea32ea75c701430c6bcccbe69441ff2` (Cloud Build `8cec75d2`, 3 min 15 s) |
+| Cloud Run service `healthops-ms3-api` (us-east4) | 100 % `pyfix-1113` | 100 % `healthops-ms3-api-00024-rqq`, Ready at 2026-12-03 00:01:16 UTC, image-only change: every environment variable, the database secret, network and service account kept; `HEALTHOPS_RECONCILE_MODEL_DIR=/app/models/reconcile` was already set |
+| Next champion bundle | `pipelines/champions/20261107T231608Z-w14/` | `pipelines/champions/20261129T221845Z-w14/` (`transformer.pt`, `meta.json`, `serving.json`) |
+
+Criterion 10 (serving compatibility): the build downloaded both files from the manifest's URI
+and verified both SHA-256 values before packaging (`cloudbuild-reconcile.yaml`); the API
+verifies them again when it constructs the predictor at startup, and the revision became Ready,
+which it cannot without that. An import check inside the image before deployment printed
+`main ok` and listed the three model files readable by `appuser`.
+
+Rollback at any time: `gcloud run services update-traffic healthops-ms3-api --region=us-east4
+--to-revisions=healthops-ms3-api-pyfix-1113=100`. The failed revision `00023-jbh` (see below)
+carries no traffic.
+
+## Two build problems found and fixed on the way
+
+1. The reconcile build (`cloudbuild-reconcile.yaml`) failed in its Docker step: the API
+   Dockerfile had gained `COPY --chmod`, which needs BuildKit. Fixed by enabling BuildKit in
+   both Cloud Run build configs (commit `010d357`). The model download and checksum steps had
+   already passed.
+2. The next image built and its revision `00023-jbh` reported Ready while idle, but when
+   traffic was routed to it the container exited with `Could not import module "healthops.main"`.
+   Inside the image every copied file and folder had mode `000`: Cloud Build's docker builder
+   (an older BuildKit) turned the symbolic `COPY --chmod=u=rwX,go=rX` into no permissions, so
+   the non-root `appuser` could read neither the code nor the model; the GitHub Actions builder
+   had applied the same line correctly. Fixed with a `RUN chmod -R u=rwX,go=rX /app` after the
+   copy (commit `7b66ba8`), which behaves the same on every builder. Traffic never left
+   `pyfix-1113` during either failure.
+
+## Pending
+
+The served-version probe (`GET /v1/tools/reconcile`, expected `model_version`
+`reconciliation-promotion-v1-6ca272c5afa00b68`) needs an application token of a synthetic
+account, which was not at hand; it is to be run and its response recorded here. No errors were
+logged by the new revision in its first 15 minutes.
+
+## Monitoring from here
+
+As the procedure defines it: every future retraining runs the pipeline with
+`--champion-bundle .../pipelines/champions/20261129T221845Z-w14`, the two `healthops-holdout`
+comparisons (the frozen v0.2 test users and the new validation users) and a dated evidence file
+with the same tables, so each candidate is compared with this model on the same users. The Cloud
+Monitoring dashboard and 5xx alert in `src/deployment/monitoring/` watch the API's availability.
