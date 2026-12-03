@@ -1,4 +1,8 @@
 # Separate approval/configuration from the application-only two-hour cloud validation budget.
+# Starting a retraining is the only decision a person makes: either by hand (workflow_dispatch
+# on main) or by registering a synthetic dataset or changing reconciliation code on main. From
+# there, training, the validation gate, the candidate build and the guarded rollout run on their
+# own; the gate's verdict against the versioned promotion policy decides the replacement.
 name: Retrain and promote reconciliation
 
 on:
@@ -6,6 +10,12 @@ on:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      data_version:
+        description: Registered synthetic dataset to train on (empty = newest registered)
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -17,11 +27,14 @@ concurrency:
 jobs:
   changes:
     if: >-
-      vars.MS5_ML_ENABLED == 'true' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      vars.MS5_ML_ENABLED == 'true' && (
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'workflow_run' &&
+         github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_branch == 'main' &&
+         github.event.workflow_run.head_repository.full_name == github.repository)
+      )
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -29,12 +42,27 @@ jobs:
     outputs:
       retrain: ${{ steps.decision.outputs.retrain }}
       data_version: ${{ steps.decision.outputs.data_version }}
+      sha: ${{ steps.revision.outputs.sha }}
     steps:
+      - name: Name the tested commit (the CI head or the dispatched main)
+        id: revision
+        env:
+          DISPATCHED: ${{ github.event_name == 'workflow_dispatch' && github.sha || '' }}
+          CI_HEAD: ${{ github.event.workflow_run.head_sha }}
+        run: echo "sha=${DISPATCHED:-$CI_HEAD}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ steps.revision.outputs.sha }}
           persist-credentials: false
+      - name: Record the manual start
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REQUESTED: ${{ inputs.data_version }}
+        run: |
+          mkdir -p .local/retrain
+          python3 -c 'import json, os; json.dump({"manual": True, "requested_version": os.environ["REQUESTED"]}, open(".local/retrain/changes.json", "w"))'
       - uses: actions/github-script@v8
+        if: github.event_name == 'workflow_run'
         with:
           script: |
             const fs = require('fs');
@@ -84,7 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ needs.changes.outputs.sha }}
           persist-credentials: false
       - name: Select the explicitly configured training hardware
         id: hardware
@@ -112,7 +140,7 @@ jobs:
         with:
           context: src/model-training
           push: true
-          tags: ${{ vars.MS5_IMAGE_PREFIX }}/model-training:${{ github.event.workflow_run.head_sha }}-${{ steps.hardware.outputs.torch_variant }}
+          tags: ${{ vars.MS5_IMAGE_PREFIX }}/model-training:${{ needs.changes.outputs.sha }}-${{ steps.hardware.outputs.torch_variant }}
           build-args: TORCH_VARIANT=${{ steps.hardware.outputs.torch_variant }}
           provenance: true
       - uses: google-github-actions/auth@v3
@@ -181,16 +209,18 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ needs.changes.outputs.sha }}
           persist-credentials: false
       - name: Refuse an obsolete training revision
         uses: actions/github-script@v8
+        env:
+          RELEASE_SHA: ${{ needs.changes.outputs.sha }}
         with:
           script: |
             const branch = await github.rest.repos.getBranch({
               owner: context.repo.owner, repo: context.repo.repo, branch: 'main'
             });
-            if (branch.data.commit.sha !== context.payload.workflow_run.head_sha) {
+            if (branch.data.commit.sha !== process.env.RELEASE_SHA) {
               core.setFailed('Main advanced during training; this candidate cannot deploy.');
             }
       - uses: google-github-actions/auth@v3
@@ -205,7 +235,7 @@ jobs:
         env:
           BUCKET: ${{ vars.MS5_ML_BUCKET }}
           ML_RUN_ID: ms5-${{ github.run_id }}-${{ github.run_attempt }}
-          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_SHA: ${{ needs.changes.outputs.sha }}
           DATA_VERSION: ${{ needs.changes.outputs.data_version }}
         run: |
           mkdir -p .local/retrain/candidate
@@ -229,7 +259,7 @@ jobs:
         with:
           context: src/api-service
           push: true
-          tags: ${{ vars.MS5_IMAGE_PREFIX }}/api:${{ github.event.workflow_run.head_sha }}-ml-${{ github.run_id }}-${{ github.run_attempt }}
+          tags: ${{ vars.MS5_IMAGE_PREFIX }}/api:${{ needs.changes.outputs.sha }}-ml-${{ github.run_id }}-${{ github.run_attempt }}
           build-args: |
             INSTALL_RECONCILE=true
             RECONCILE_MODEL_DIR=/app/models/reconcile
@@ -240,7 +270,7 @@ jobs:
         with:
           context: src/web-frontend
           push: true
-          tags: ${{ vars.MS5_IMAGE_PREFIX }}/web:${{ github.event.workflow_run.head_sha }}-ml-${{ github.run_id }}-${{ github.run_attempt }}
+          tags: ${{ vars.MS5_IMAGE_PREFIX }}/web:${{ needs.changes.outputs.sha }}-ml-${{ github.run_id }}-${{ github.run_attempt }}
           provenance: true
       - uses: google-github-actions/auth@v3
         with:
@@ -254,17 +284,19 @@ jobs:
           location: ${{ vars.MS5_CLUSTER_LOCATION }}
       - name: Recheck main immediately before mutation
         uses: actions/github-script@v8
+        env:
+          RELEASE_SHA: ${{ needs.changes.outputs.sha }}
         with:
           script: |
             const branch = await github.rest.repos.getBranch({
               owner: context.repo.owner, repo: context.repo.repo, branch: 'main'
             });
-            if (branch.data.commit.sha !== context.payload.workflow_run.head_sha) {
+            if (branch.data.commit.sha !== process.env.RELEASE_SHA) {
               core.setFailed('Main advanced during the build; this release is superseded.');
             }
       - name: Promote only if the champion still matches and both models serve correctly
         env:
-          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_SHA: ${{ needs.changes.outputs.sha }}
           DATA_VERSION: ${{ needs.changes.outputs.data_version }}
           ML_RUN_ID: ms5-${{ github.run_id }}-${{ github.run_attempt }}
           BUCKET: ${{ vars.MS5_ML_BUCKET }}

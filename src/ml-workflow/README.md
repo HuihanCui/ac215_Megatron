@@ -209,7 +209,13 @@ into the image. A container compilation run is not cloud execution evidence.
 
 ## Automated candidate trigger (disabled until approved)
 
-`.github/workflows/retrain.yml` listens for successful CI push runs on main from this repository.
+`.github/workflows/retrain.yml` starts in one of two ways: by hand (`workflow_dispatch` on
+`main`, with an optional registered `synthetic-v*` data version; empty means the newest
+registered one, an unregistered name is refused before anything is submitted), or from a
+successful CI push run on main from this repository that changed reconciliation code or
+registered a dataset. Starting is the only manual step: training, the validation gate, the
+candidate build and the guarded rollout follow without a person, and the gate's verdict against
+the promotion policy decides the replacement ([criteria](../../docs/model-replacement.md)).
 Repository variable `MS5_ML_ENABLED=true` is a separate opt-in from application delivery and
 requires its own training budget/identity approval. The two-hour application validation plan
 does not authorize Vertex training jobs. The workflow has not been enabled or run remotely.
@@ -291,7 +297,8 @@ while retaining that init image, so it cannot accidentally erase the accepted mo
 and model deliveries share the `ms5-synthetic-release` concurrency group.
 
 The workflow requires a separate `MS5_ML_WIF_PROVIDER` restricted to this repository's main
-`workflow_run` events and exact `retrain.yml` workflow reference. The existing course CD provider
+branch, the `workflow_run` and `workflow_dispatch` events and the exact `retrain.yml` workflow
+reference. The existing course CD provider
 trusts only `cd.yml` and cannot authorize retraining. The build identity needs registry write
 and read access only to the approved candidate-output prefix. The submit identity needs the
 approved Vertex permissions and permission to use the worker; the worker needs synthetic-input

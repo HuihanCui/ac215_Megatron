@@ -26,13 +26,10 @@ on the same held-out users of a synthetic version; the synthetic ground truth
 `RESULTS.md`. For the Vertex AI Pipeline the same entry point runs one stage at a time:
 `--prepare-only` writes the daily table and stops; `--prepared <dir>` trains from a table
 written earlier instead of rebuilding it; `--run-suffix w30` and `--group` name the W&B runs.
-`healthops-holdout` (`holdout.py`) scores saved bundles (`serving.json`, `meta.json`, `transformer.pt`,
-hashes verified) on one split of a prepared table and writes `evaluation.json` and `RESULTS.md` with
-the differences to the first bundle (MAE, coverage, width and paired attribution per metric, MAE
-and coverage per cohort): the second held-out check of a retraining, both models on the
-frozen test users of the previous version (`--prepared <dir> --split test --bundle champion=<dir>
---bundle candidate=<dir> --out <new dir>`). The replacement criteria that use these outputs are in
-[docs/model-replacement.md](../../docs/model-replacement.md).
+`healthops-promote` (`promotion.py`) is the validation gate: it scores every trained window against the
+versioned policy, re-evaluates the serving champion on the same validation users (`champion.py`) and
+writes the accepted bundle or a rejection. Whether an accepted candidate replaces the champion is decided
+by that gate alone; the criteria are in [docs/model-replacement.md](../../docs/model-replacement.md).
 `healthops-compare` (`compare.py`) merges several runs into one table (`COMPARISON.md`,
 `comparison.json`, a W&B run) by run label: overall, by cohort, by history length, attribution.
 

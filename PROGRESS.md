@@ -774,3 +774,19 @@ extra model call. No GPU, real-data access, git commit or push.
 
 Final API integration: 914 passed, 6 skipped. Web gateway: 55 passed; JS: 6 passed;
 Ruff/format/ESLint and public-content checks passed. Existing main and stash are retained.
+
+## 2026-12-03: replacement decided by the gate alone
+
+The second held-out comparison on the previous version's test users (`healthops-holdout`,
+plan criterion 9) is removed from the replacement plan, the tool, its entry point and its test.
+`docs/model-replacement.md` now states nine criteria: 1 to 8 are the promotion policy enforced
+by the gate on validation users, 9 is the API image build. `retrain.yml` gained a manual start
+(`workflow_dispatch` on main with an optional registered data version, refused when not
+registered; `pipeline/trigger.py` handles the `manual` summary) and carries the tested commit
+through one job output for both start paths. Starting a retraining is the only manual step;
+the gate's verdict decides the replacement and the `promote` job builds and rolls out. The
+workflow stays disabled by repository variables and has not run in the cloud; it releases to
+the Kubernetes deployment, while the Cloud Run service is still rebuilt from
+`reconcile-model.json` by hand. Dated evidence files keep the comparison that was run by hand
+for the current champion. ML workflow: 52 passed; training and promotion tests passed;
+Ruff, link and public-content checks passed.

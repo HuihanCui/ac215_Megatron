@@ -34,7 +34,8 @@ gate run on `synthetic-v0.3`; `v2` adopts the replacement criteria of
 hash, so an `evaluation.json` written under `v1` cannot be mistaken for a `v2` verdict.
 
 Training now records validation scores for the rule baselines as well as the learned model.
-Only validation users select a window; test-set scores remain reporting-only. Accepted
+Only validation users select a window and decide replacement; test-set scores remain
+reporting-only and no other comparison takes part in the decision. Accepted
 windows must share data version, manifest, split and code identity. The lowest normalized
 validation MAE wins, with the window label as a deterministic tie-breaker.
 
@@ -90,7 +91,10 @@ model directory becomes part of the image configuration. Kubernetes retains the 
 image as an init container and mounts its copied weights read-only; rollback restores both
 the API image and model template. This does not replace validation-quality or HTTP checks.
 
-The disabled retraining workflow connects verified download, incumbent snapshot, image build
-and guarded rollout. See [workflow operations](../../ml-workflow/README.md). Local control tests
-do not establish cloud execution; enable only after the separate training budget and identities
-are approved.
+The retraining workflow (`.github/workflows/retrain.yml`) connects incumbent snapshot, training,
+this gate, verified download, image build and guarded rollout, so that once a person starts a
+retraining the gate's verdict alone decides whether the candidate replaces the champion. See
+[workflow operations](../../ml-workflow/README.md) and
+[docs/model-replacement.md](../../../docs/model-replacement.md). Local control tests do not
+establish cloud execution; the workflow is disabled until the separate training budget and
+identities are approved.

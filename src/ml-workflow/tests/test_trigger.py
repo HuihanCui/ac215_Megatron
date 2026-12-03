@@ -2,7 +2,7 @@
 
 import pytest
 
-from pipeline.trigger import decide, newest_dataset
+from pipeline.trigger import decide, newest_dataset, requested_dataset
 
 
 @pytest.fixture
@@ -58,3 +58,18 @@ def test_incomplete_dataset_registration_is_not_silently_ignored(registry):
     (registry / "data/manifests/synthetic-v0.10.yaml").unlink()
     with pytest.raises(ValueError, match="registration"):
         newest_dataset(registry)
+
+
+def test_manual_start_takes_the_newest_or_the_named_registered_version(registry):
+    result = decide({"manual": True}, registry)
+    assert result["retrain"] and result["data_version"] == "synthetic-v0.10"
+    assert result["reason"] == "started by hand"
+    named = decide({"manual": True, "requested_version": "synthetic-v0.2"}, registry)
+    assert named["retrain"] and named["data_version"] == "synthetic-v0.2"
+
+
+def test_manual_start_refuses_an_unregistered_version(registry):
+    with pytest.raises(ValueError, match="not a registered"):
+        requested_dataset(registry, "synthetic-v9.9")
+    with pytest.raises(ValueError, match="not a registered"):
+        decide({"manual": True, "requested_version": "synthetic-v0.2.dvc"}, registry)

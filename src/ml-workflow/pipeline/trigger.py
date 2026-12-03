@@ -1,7 +1,9 @@
-"""Decide whether a successful main-branch change needs reconciliation retraining.
+"""Decide whether a reconciliation retraining starts, and on which registered dataset.
 
-Input is a repository diff summary, not data rows. Dataset registration means committing a
-synthetic DVC pointer and its matching manifest. The newest numeric synthetic version wins.
+Two ways in. A successful main-branch change: the input is a repository diff summary, not
+data rows, and the newest registered synthetic version wins. A manual start (`workflow_dispatch`):
+the summary carries `manual: true` and an optional `requested_version`, which must be registered.
+Dataset registration means committing a synthetic DVC pointer and its matching manifest.
 """
 
 import argparse
@@ -38,7 +40,8 @@ def relevant(path):
     )
 
 
-def newest_dataset(root):
+def registered_datasets(root):
+    """Registered synthetic versions, oldest first by numeric version."""
     versions = []
     for pointer in (Path(root) / "data/synthetic").glob("synthetic-v*.dvc"):
         match = re.fullmatch(r"synthetic-v([0-9]+(?:\.[0-9]+)*)", pointer.stem)
@@ -55,10 +58,30 @@ def newest_dataset(root):
         versions.append((tuple(int(n) for n in match[1].split(".")), pointer.stem))
     if not versions:
         raise ValueError("No registered synthetic dataset")
-    return max(versions)[1]
+    return [name for _, name in sorted(versions)]
+
+
+def newest_dataset(root):
+    return registered_datasets(root)[-1]
+
+
+def requested_dataset(root, requested):
+    """A manual start names a registered version or takes the newest one."""
+    registered = registered_datasets(root)
+    if not requested:
+        return registered[-1]
+    if requested not in registered:
+        raise ValueError(f"{requested} is not a registered synthetic dataset")
+    return requested
 
 
 def decide(summary, root):
+    if summary.get("manual"):
+        return {
+            "retrain": True,
+            "data_version": requested_dataset(root, summary.get("requested_version")),
+            "reason": "started by hand",
+        }
     if summary.get("stale"):
         return {"retrain": False, "reason": "superseded main commit"}
     changed = (
