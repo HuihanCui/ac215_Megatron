@@ -39,9 +39,9 @@ Compose starts PostgreSQL, runs migrations, initializes the synthetic demo histo
 
 ## How the assistant works
 
-[![HealthOps assistant workflow showing Gemini journal intake, question routing, tool execution and evidence checks](docs/diagrams/assistant-workflow.svg)](docs/diagrams/assistant-workflow.svg)
+[![HealthOps assistant workflow showing the Gemini intent router branching to journal operations or question scope, followed by execution and evidence checks](docs/diagrams/assistant-workflow.svg)](docs/diagrams/assistant-workflow.svg)
 
-After authentication and input checks, Gemini distinguishes a reported workout or meal from a question. The backend validates proposed entries before saving them. Journal reads can also match logged workout dates to wearable measurements or pass a follow-up question to the scope router. Ambiguous requests return to the user for clarification.
+After input checks, Gemini selects a function. Journal operations can save, read or correct entries, undo a save, or use logged workout dates to look up wearable measurements. For a general question, Gemini selects `classify_journal_turn` with intent `other`. If no supported journal command matches, Python passes the question to Question Scope. A request can also combine a journal lookup with a follow-up question. The backend keeps the journal result and scopes the remaining question.
 
 The outer LangGraph routes questions and executes the confirmed scope. Within that scope, summaries, coverage checks and ordinary comparisons use deterministic tools. Deep Agents handles supported conditional comparisons: compare periods first, then inspect paired records only for eligible sources. Other scoped tasks, including device reconciliation, can enter the bounded LangGraph tool loop. The backend checks claims against tool evidence and checks any optional writer draft before display. Dedicated reference paths can add project or public sources.
 
