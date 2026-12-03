@@ -431,7 +431,8 @@ def _reconcile_card(evidence_id: str, result: dict[str, Any]) -> Card:
             f"{format_value(result['q95'], unit)}. "
         )
         display += " ".join(
-            f"{provider_name(p['provider'])}: {format_value(p['value'], unit)}." for p in result["providers"]
+            f"{provider_name(p['provider'])}: {format_value(p['value'], unit)}."
+            for p in result["providers"]
         )
         display += (
             f" {provider_name(result['attribution'])} is farther from the estimate."
