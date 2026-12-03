@@ -28,7 +28,7 @@ Retraining on `synthetic-v0.3` (criteria and procedure: [docs/model-replacement.
 | [Retraining run](retrain-synthetic-v0.3-20261129.md) | Vertex AI Pipeline, L4 | Candidate `w14` of run `20261129T221845Z`; gate `v1` accepted with the champion re-evaluated on the same validation users | Policy `v2` (attribution, narrower coverage band) |
 | [Two held-out comparisons](retrain-evaluation-v0.3-vs-champion-20261130.md) | Vertex custom jobs | Candidate and champion on v0.3 validation users and on the frozen v0.2 test users: MAE, coverage, width | Attribution on the same users |
 | [Replacement decision](model-replacement-decision-20261202.md) | Review of the records above, plus the v2 reruns of 2026-12-02 | Every criterion measured, attribution on the same users for both models, approval by hand (the v2 gate cannot read the run's pre-v2 evidence) | A formal v2 gate acceptance |
-| [Replacement on Cloud Run](model-replacement-cloud-20261203.md) | Cloud Build, Cloud Run us-east4 | `reconcile-model.json` and the API image point at the v0.3 bundle; revision `00024-rqq` serves it; two build fixes | The served-version probe (needs a synthetic account token) |
+| [Replacement on Cloud Run](model-replacement-cloud-20261203.md) | Cloud Build, Cloud Run us-east4 | `reconcile-model.json` and the API image point at the v0.3 bundle; revision `00024-rqq` serves it; two build fixes; the bundle published as release `reconciliation-v0.3-models-v1` (separate from `ms4-models-v1`) | The served-version probe (needs a synthetic account token) |
 
 
 The implementation was merged through [PR #2](https://github.com/HuihanCui/ac215_Megatron/pull/2)

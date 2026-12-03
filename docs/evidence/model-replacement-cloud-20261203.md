@@ -38,6 +38,16 @@ carries no traffic.
    copy (commit `7b66ba8`), which behaves the same on every builder. Traffic never left
    `pyfix-1113` during either failure.
 
+## Published as a GitHub release
+
+[`reconciliation-v0.3-models-v1`](https://github.com/HuihanCui/ac215_Megatron/releases/tag/reconciliation-v0.3-models-v1)
+(2026-12-03 00:09 UTC, target `milestone4`): `transformer.pt`, `meta.json`, `serving.json`,
+`evaluation.json`, the test-set report, the two held-out comparisons, `MODEL-NOTICE.md` and
+`SHA256SUMS`. All nine assets were downloaded anonymously afterwards and matched `SHA256SUMS`;
+the weights and `meta.json` match the hashes in `serving.json`. The MS4 demo release
+`ms4-models-v1` (15 assets, the previous reconciliation checkpoint among them) is unchanged and
+is still what `make web-demo` reads through `demo-artifacts.json`.
+
 ## Pending
 
 The served-version probe (`GET /v1/tools/reconcile`, expected `model_version`
