@@ -48,9 +48,33 @@ the weights and `meta.json` match the hashes in `serving.json`. The MS4 demo rel
 `ms4-models-v1` (15 assets, the previous reconciliation checkpoint among them) is unchanged and
 is still what `make web-demo` reads through `demo-artifacts.json`.
 
+## Classroom demo VM (2026-12-03)
+
+The QR-code classroom demo is a separate stack: VM `healthops-classroom-dec26` (us-central1-a)
+running three containers started with `docker run` (`demo-api`, `demo-web`, `demo-db`), the API
+image `healthops-class-api:apple-label-1202` built from the repository checkout at `334efac`
+with a classroom overlay, and the reconciliation model baked in at build time from
+`src/api-service/healthops/demo-artifacts.json`. That lock pinned the MS4 checkpoint
+`reconciliation-promotion-v1-aa0ade6eaac5c5c8` (release `ms4-models-v1`), so the demo kept
+answering with the v0.2 model after the Cloud Run replacement.
+
+Done: the lock now pins the four files of release `reconciliation-v0.3-models-v1` (commit
+`3bd144b`; `ms4-models-v1` itself is unchanged). On the VM, the release files were downloaded
+and checked against `SHA256SUMS`, a model-only overlay image
+`healthops-class-api:reconcile-v03-1203` (`FROM` the running image, the four files copied over,
+`healthops.reconciliation.validate` run at build) was built, and `demo-api` was recreated from
+it with the same network, environment file, user, mounts and command; `demo-web` and `demo-db`
+were not touched. The container reports `Application startup complete`, `/health/ready` answers,
+and its `serving.json` reads `reconciliation-promotion-v1-6ca272c5afa00b68` (about 03:20 UTC).
+The previous container is kept stopped as `demo-api-aa0ade6e` for rollback; the checkout on the
+VM was pulled to `3bd144b`. The classroom's own incumbent (`aa0ade6e`) was not scored against
+the candidate; the comparisons above are against the Cloud Run champion.
+
 ## Pending
 
-The served-version probe (`GET /v1/tools/reconcile`, expected `model_version`
+The classroom QR-code check (a device-steps question through the demo, expected
+`model_version` `reconciliation-promotion-v1-6ca272c5afa00b68`) is to be run by the teammate who
+reported the issue. The served-version probe (`GET /v1/tools/reconcile`, expected `model_version`
 `reconciliation-promotion-v1-6ca272c5afa00b68`) needs an application token of a synthetic
 account, which was not at hand; it is to be run and its response recorded here. No errors were
 logged by the new revision in its first 15 minutes.
