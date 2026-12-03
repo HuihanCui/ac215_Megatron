@@ -75,3 +75,12 @@ dates, notes, activities, duration phrases and body regions. Read-only turns mus
 the database unchanged. Wearable cases use a seeded heart-rate sample and grade its
 date and value on the evidence card. Report live scenario scores separately from the
 historical suites.
+
+[Workout-date journeys](workout_metric.synthetic.jsonl) add 10 two-turn cases in the same
+five languages. Each case logs an activity through the Assistant, seeds a wearable reading
+on the expected target date, a different reading on an unrelated date and a pre-window
+baseline, then asks about the workout. The assertions check the selected training dates,
+same-day or next-day alignment, observed value and baseline. Run
+`uv run pytest -q tests/test_workout_metric_journeys.py` with the live settings above.
+A separate PostgreSQL regression checks visitor isolation, duplicate workouts on one day,
+a missing observation and a genuine zero, using a scripted model decision.

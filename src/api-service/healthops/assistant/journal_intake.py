@@ -11,10 +11,18 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from healthops.assistant.model import ModelError
-from healthops.assistant.routing import quoted_window, resolve_window
+from healthops.assistant.routing import METRIC_ALIASES, quoted_window, resolve_window
 from healthops.assistant.vertex import vertex_parameters
-from healthops.assistant.workout_sleep import analyze_sleep
-from healthops.journal import REGIONS, Entry, journal_answer, journal_turn, query_journal
+from healthops.assistant.workout_metrics import analyze_workout_metric
+from healthops.journal import (
+    EXERCISES,
+    MUSCLE_NAMES,
+    REGIONS,
+    Entry,
+    journal_answer,
+    journal_turn,
+    query_journal,
+)
 from healthops.timing import model_call
 from healthops.tools.local_days import ToolInputError
 
@@ -66,12 +74,28 @@ class JournalWithFollowup:
     inherited_day: date | None
 
 
-class WorkoutSleepQuery(BaseModel):
+class WorkoutMetricQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
     language: Literal["en", "zh", "es", "it", "fr"]
     date_text: str
-    workout_text: str
-    sleep_text: str
+    workout_text: str = Field(description="Quote only the actual exercise, muscle or workout name")
+    metric_text: str
+    activity: str = Field(
+        description="Workout ID, muscle region, or unknown for an uncatalogued movement"
+    )
+    metric: Literal[
+        "sleep_duration",
+        "steps",
+        "heart_rate",
+        "resting_heart_rate",
+        "hrv",
+        "hrv_rmssd",
+        "hrv_sdnn",
+        "active_energy",
+        "exercise_duration",
+    ]
+    day_offset: int = Field(ge=0, le=1, description="1 only for an explicit next-day request")
+
     later_bedtime_text: str = Field(description="Exact follow-up excerpt, or empty if absent.")
 
 
@@ -91,12 +115,13 @@ def intake_tools():
     event = schema.pop("$defs")["ProposedEvent"]
     event["properties"]["activity"]["enum"] = list(REGIONS)
     schema["properties"]["events"]["items"] = event
+    workout = WorkoutMetricQuery.model_json_schema()
+    workout["properties"]["activity"]["enum"] = sorted(REGIONS.keys() | MUSCLE_NAMES.keys())
     return [
         function(
-            "read_leg_day_sleep",
-            "Analyze sleep after logged leg workouts within the quoted time window. "
-            "Can compare against usual sleep and check a later bedtime on shorter nights.",
-            WorkoutSleepQuery.model_json_schema(),
+            "read_workout_metric",
+            "Read wearable measurements on dates selected from the visitor’s logged workouts.",
+            workout,
         ),
         function("classify_journal_turn", "Route this turn or propose entries.", schema),
         function(
@@ -116,14 +141,26 @@ A single food without a workout, or a single workout without a meal, is sufficie
 explicit logging verb, portion size, duration or equipment is needed. An unfamiliar activity
 reported in the past is still a workout log with activity=unknown. For example, "Had
 toast at breakfast" is a meal log, while "Should I have toast?" is an advice question.
-For a question about sleep on nights after leg training, call read_leg_day_sleep if the user
-gives a supported date range and either no explicit baseline or just "usual". Quote date,
-workout, sleep and any conditional later-bedtime request from the input. This reads two
-sources and never creates an entry. Use other for different cohorts or explicit baselines.
+Decide what selects the dates. If the question names a calendar period and a wearable
+measurement but NO exercise, choose other (even if it says recorded, logged or tracked).
+If it asks for a wearable value on the day(s) of a named exercise, that exercise selects
+the dates. Always use the workout-metric function even when the request has two sentences.
+The date_text is the search period alone, excluding the part describing the workout.
+For a question about a wearable metric on dates selected by a logged workout, use
+read_workout_metric for any exercise and supported metric. This includes nights following a
+workout, workout-day steps and next-day HRV. Quote date, workout and metric phrases verbatim.
+Map exact movements to the logging catalog. Use a muscle ID for a body-area query,
+back_training or leg_training for a whole back/leg day, general_workout only for all workouts.
+For an unknown movement quote only the movement name, excluding day/session qualifiers.
+For unspecified HRV use hrv. A request
+for usual levels uses the 14 days before the window. Use other for an explicit alternative
+baseline, unrelated follow-ups, or multiple distinct requested metrics. An optional later
+bedtime follow-up applies only to sleep. This query never writes to the journal.
 For a question about meals or workouts logged on
 a specific day, call read_journal_day and quote its date phrase exactly (including contractions).
 If the same request also asks a wearable or knowledge question, use read_journal_day and copy
-that additional clause to followup_text. For a reference to the journal day use followup_period
+that additional clause to followup_text. An anaphoric date in that clause refers to the
+requested journal date, even when there are zero matching entries. Use followup_period
 day, for its calendar week versus the preceding week use week_comparison, otherwise independent.
 Quantitative exercise duration readings are device measurements unless explicitly asking about
 manually logged sessions. This tool only reads self-reported meals and workout entries.
@@ -154,7 +191,19 @@ Do not log content quoted as an example, third-party activities or unsupported l
     messages = [{"role": "system", "content": prompt}, {"role": "user", "content": question}]
     tools = intake_tools()
     for attempt in range(2):
-        turn = await model_call(model, messages, tools, "journal_intake", require_tool=True)
+        try:
+            turn = await model_call(model, messages, tools, "journal_intake", require_tool=True)
+        except ModelError as exc:
+            if attempt or str(exc) not in {
+                "model server returned HTTP 429",
+                "model server returned HTTP 500",
+                "model server returned HTTP 502",
+                "model server returned HTTP 503",
+                "model server returned HTTP 504",
+            }:
+                raise
+            await asyncio.sleep(0.5)
+            continue
         try:
             if len(turn.tool_calls) != 1:
                 raise ValueError("Select one function")
@@ -166,18 +215,37 @@ Do not log content quoted as an example, third-party activities or unsupported l
                 "role": "system",
                 "content": prompt
                 + "\nYour previous extraction was invalid. Check intent, local dates, catalog IDs "
-                "and exact source excerpts before calling one function. events must contain JSON "
+                "and exact excerpts before calling one function. A wearable question without "
+                "an explicit workout anchor is other. For a workout read, quote the window alone. "
+                "For a write, events must contain JSON "
                 "objects with kind, day, date_text, note, activity and duration_text, never "
                 "strings. Use an empty string when a duration or date phrase is absent.",
             }
 
 
 def parse_call(call, question, clock, message_id):
-    if call.name == "read_leg_day_sleep":
-        query = WorkoutSleepQuery.model_validate_json(call.arguments_json)
-        for phrase in (query.workout_text, query.sleep_text, query.date_text):
+    if call.name == "read_workout_metric":
+        query = WorkoutMetricQuery.model_validate_json(call.arguments_json)
+        # A model can select this read tool for an ordinary calendar-based question.
+        # Without a workout anchor, keep the request on the normal read-only Q&A route.
+        anchor = query.workout_text.strip().casefold()
+        if (
+            not anchor
+            or anchor in query.metric_text.casefold()
+            or anchor in query.date_text.casefold()
+            or anchor in query.metric.replace("_", " ")
+            or anchor in {"recorded", "logged", "tracked", "\u8bb0\u5f55", "\u8bb0\u5f55\u7684"}
+        ):
+            return "other", query.language, []
+        for phrase in (query.workout_text, query.metric_text, query.date_text):
             if not phrase.strip() or phrase.casefold() not in question.casefold():
-                raise ValueError("Ungrounded workout sleep query")
+                raise ValueError("Ungrounded workout or metric excerpt")
+        if not quoted_window(query.date_text):
+            return "other", query.language, []
+        if query.activity not in REGIONS.keys() | MUSCLE_NAMES.keys() or (
+            query.later_bedtime_text and query.metric != "sleep_duration"
+        ):
+            raise ValueError("Invalid workout metric selection")
         if query.later_bedtime_text.casefold() not in question.casefold():
             raise ValueError("Ungrounded bedtime follow-up")
         return query
@@ -190,6 +258,12 @@ def parse_call(call, question, clock, message_id):
             or read.day > clock.today
         ):
             raise ValueError("Invalid journal day")
+        if read.followup_period == "independent" and re.search(
+            r"\b(?:that day|ese d[ií]a|quel giorno|ce jour[- ]là)\b|\u90a3\u5929|\u5f53\u5929",
+            read.followup_text,
+            re.I,
+        ):
+            read.followup_period = "day"
         return read
     if call.name != "classify_journal_turn":
         raise ValueError("Invalid intake function")
@@ -219,38 +293,72 @@ def parse_call(call, question, clock, message_id):
     return decision.intent, decision.language, entries
 
 
-def offline_workout_sleep(question):
-    # Limited offline parser for the supported event cohort. Vertex uses tool selection.
-    for language, dates, legs, sleep, later in (
-        ("en", "last week", r"leg (?:days?|workouts?|training)", r"sleep|slept", "later"),
+def offline_workout_metric(question):
+    # Offline mode only interprets explicit calendar and catalog phrases.
+    if not re.search(r"[?？]|^\u770b\u770b|^\u67e5\u770b|^check|^compare", question, re.I):
+        return None
+    names = [(alias, activity) for activity, aliases in EXERCISES.items() for alias in aliases]
+    exercise = next(
+        (
+            (alias, activity)
+            for alias, activity in sorted(names, key=lambda x: -len(x[0]))
+            if re.search(r"(?<![a-z])" + re.escape(alias) + r"(?![a-z])", question, re.I)
+        ),
+        None,
+    )
+    if not exercise:
+        return None
+    for language, period, sleep, later in (
+        ("en", "last week", "sleep|slept", "later"),
         (
             "zh",
             "\u4e0a\u5468",
-            "\u7ec3\u817f|\u817f\u90e8\u8bad\u7ec3",
             "\u7761\u7720|\u7761\u4e86|\u7761\u5f97",
             "\u665a\u7761|\u7761\u5f97\u665a",
         ),
-        ("es", "semana pasada", "piernas", "dormí|sueño", "tarde"),
-        ("fr", "semaine dernière", "jambes", "dormi|sommeil", "tard"),
-        ("it", "settimana scorsa", "gambe", "dormito|sonno", "tardi"),
+        ("es", "semana pasada", "dormí|sueño", "tarde"),
+        ("fr", "semaine dernière", "dormi|sommeil", "tard"),
+        ("it", "settimana scorsa", "dormito|sonno", "tardi"),
     ):
-        matches = [re.search(p, question, re.I) for p in (dates, legs, sleep)]
-        if all(matches) and re.search(
-            r"[?？]|^\u770b\u770b|^\u67e5\u770b|^check|^compare", question, re.I
-        ):
-            followup = re.search(later, question, re.I)
-            return WorkoutSleepQuery(
-                language=language,
-                date_text=matches[0][0],
-                workout_text=matches[1][0],
-                sleep_text=matches[2][0],
-                later_bedtime_text=followup[0] if followup else "",
-            )
+        if period not in question.casefold():
+            continue
+        patterns = {
+            "sleep_duration": sleep,
+            **{k: v for k, v in METRIC_ALIASES.items() if k != "sleep_duration"},
+        }
+        matches = [
+            (k, m[0])
+            for k, v in patterns.items()
+            if (m := re.search(r"(?<![a-z])(?:" + v + r")(?![a-z])", question, re.I))
+        ]
+        if not matches:
+            continue
+        metric, phrase = max(matches, key=lambda item: len(item[1]))
+        followup = re.search(later, question, re.I) if metric == "sleep_duration" else None
+        return WorkoutMetricQuery(
+            language=language,
+            date_text=period,
+            workout_text=exercise[0],
+            activity=exercise[1],
+            metric_text=phrase,
+            metric=metric,
+            day_offset=int(
+                bool(
+                    re.search(
+                        "next day|day after|\u6b21\u65e5|\u7b2c\u4e8c\u5929|"
+                        "día siguiente|lendemain|giorno dopo",
+                        question,
+                        re.I,
+                    )
+                )
+            ),
+            later_bedtime_text=followup[0] if followup else "",
+        )
     return None
 
 
 async def handle_journal(assistant, body, clock, owner, request, records_owner):
-    async def read_sleep(query):
+    async def read_metric(query):
         from healthops.assistant.orchestrator import CHANNEL_WORDS
 
         window = resolve_window(quoted_window(query.date_text), [body.question], clock, 93)
@@ -263,14 +371,13 @@ async def handle_journal(assistant, body, clock, owner, request, records_owner):
 
         def read():
             with request.app.state.session_factory() as session:
-                return analyze_sleep(
+                return analyze_workout_metric(
                     session,
                     owner,
                     records_owner,
                     body,
                     window,
-                    query.language,
-                    bool(query.later_bedtime_text),
+                    query,
                 )
 
         try:
@@ -279,9 +386,9 @@ async def handle_journal(assistant, body, clock, owner, request, records_owner):
             raise HTTPException(422, str(exc)) from exc
 
     if request.app.state.settings.assistant_model_backend != "vertex":
-        query = offline_workout_sleep(body.question)
+        query = offline_workout_metric(body.question)
         if query:
-            return await read_sleep(query)
+            return await read_metric(query)
         return await asyncio.to_thread(journal_turn, body, clock, owner, request)
     journal_body = body.model_copy(update={"message_id": body.message_id or uuid4()})
     try:
@@ -294,8 +401,8 @@ async def handle_journal(assistant, body, clock, owner, request, records_owner):
             )
     except (ModelError, TimeoutError) as exc:
         raise HTTPException(503, "Journal intent could not be verified. No entry saved.") from exc
-    if isinstance(decision, WorkoutSleepQuery):
-        return await read_sleep(decision)
+    if isinstance(decision, WorkoutMetricQuery):
+        return await read_metric(decision)
     if isinstance(decision, JournalDay):
 
         def read_rows():

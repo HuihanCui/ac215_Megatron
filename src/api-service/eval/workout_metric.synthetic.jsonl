@@ -1,0 +1,10 @@
+{"log": "Last Saturday I trained back, had fried rice for lunch and noodles for dinner.", "ask": "How did I sleep after back day last week? Did I sleep less than usual?", "metric": "sleep_duration", "offset": 0}
+{"log": "\u4e0a\u5468\u516d\u6211\u505a\u4e86\u9ad8\u4f4d\u4e0b\u62c9\u3002", "ask": "\u4e0a\u5468\u6211\u505a\u9ad8\u4f4d\u4e0b\u62c9\u7684\u90a3\u5929\uff0c\u6b65\u6570\u662f\u591a\u5c11\uff1f", "metric": "steps", "offset": 0}
+{"log": "Last Saturday I did squats.", "ask": "The day after my squat session last week, what did my RMSSD look like?", "metric": "hrv_rmssd", "offset": 1}
+{"log": "Samedi dernier j\u2019ai fait du gainage.", "ask": "La semaine derni\u00e8re, combien de pas les jours o\u00f9 j\u2019ai fait du gainage ?", "metric": "steps", "offset": 0}
+{"log": "El s\u00e1bado pasado entren\u00e9 la espalda.", "ask": "\u00bfQu\u00e9 tal mi frecuencia card\u00edaca en reposo los d\u00edas de espalda de la semana pasada?", "metric": "resting_heart_rate", "offset": 0}
+{"log": "Sabato scorso ho fatto squat.", "ask": "Quanti passi ho fatto nei giorni di squat la settimana scorsa?", "metric": "steps", "offset": 0}
+{"log": "Last Saturday I went bouldering.", "ask": "How many steps on bouldering days last week?", "metric": "steps", "offset": 0}
+{"log": "I did bench presses last Saturday.", "ask": "What was my HRV on bench press days last week?", "metric": "hrv_sdnn", "offset": 0}
+{"log": "I did bench presses last Saturday.", "ask": "On chest days last week, how high was my heart rate?", "metric": "heart_rate", "offset": 0}
+{"log": "Last Saturday I did rows.", "ask": "How many steps on back days last week?", "metric": "steps", "offset": 0}

@@ -39,7 +39,13 @@ Compose starts PostgreSQL, runs migrations, initializes the synthetic demo histo
 
 ## How the assistant works
 
-<!-- Reserved for the current Vertex Gemini agent workflow diagram. -->
+[![HealthOps assistant workflow showing Gemini journal intake, question routing, tool execution and evidence checks](docs/diagrams/assistant-workflow.svg)](docs/diagrams/assistant-workflow.svg)
+
+After authentication and input checks, Gemini distinguishes a reported workout or meal from a question. The backend validates proposed entries before saving them. Journal reads can also match logged workout dates to wearable measurements or pass a follow-up question to the scope router. Ambiguous requests return to the user for clarification.
+
+The outer LangGraph routes questions and executes the confirmed scope. Within that scope, summaries, coverage checks and ordinary comparisons use deterministic tools. Deep Agents handles supported conditional comparisons: compare periods first, then inspect paired records only for eligible sources. Other scoped tasks, including device reconciliation, can enter the bounded LangGraph tool loop. The backend checks claims against tool evidence and checks any optional writer draft before display. Dedicated reference paths can add project or public sources.
+
+[Journal intake](src/api-service/healthops/assistant/journal_intake.py) · [Question routing](src/api-service/healthops/assistant/routed.py) · [Execution and verification](src/api-service/healthops/assistant/orchestrator.py) · [Conditional analysis](src/api-service/healthops/assistant/conditional.py)
 
 ## Tests and verification
 

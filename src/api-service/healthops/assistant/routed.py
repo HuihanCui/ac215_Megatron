@@ -112,17 +112,19 @@ class RoutedAssistant:
         journal_part = None
         if journal_handler:
             journal = await journal_handler(semantics)
-            from healthops.assistant.workout_sleep import WorkoutSleepReport
+            from healthops.assistant.workout_metrics import WorkoutMetricReport
 
-            if isinstance(journal, WorkoutSleepReport):
+            if isinstance(journal, WorkoutMetricReport):
                 if request.conversation_id:
                     await save(False)
                 response = reply(
-                    "answered" if journal.has_sleep else "insufficient_data",
+                    "answered" if journal.has_readings else "insufficient_data",
                     journal.answer,
                     "ready",
                 )
-                response.workout_sleep = journal.evidence
+                if journal.evidence["metric"] == "sleep_duration":
+                    response.workout_sleep = journal.evidence
+                response.workout_metric = journal.evidence
                 response.journal_evidence = journal.rows
                 return response
             from healthops.assistant.journal_intake import JournalWithFollowup

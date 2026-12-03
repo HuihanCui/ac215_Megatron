@@ -1,23 +1,25 @@
-"""Read-only comparison of sleep on journal-selected leg-training nights."""
+"""Read wearable measurements for dates selected from a visitor’s workout journal."""
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import timedelta
 from statistics import mean
 
-from healthops.journal import LEG_REGIONS, query_journal
-from healthops.schemas import Metric
+from healthops.assistant.presentation import provider_name
+from healthops.journal import BROAD_REGIONS, query_journal
+from healthops.schemas import UNITS, Metric
 from healthops.tools.daily_summary import summarize_days
 from healthops.tools.local_days import LocalDayWindow
 from healthops.tools.queries import fetch_metric_history
 
 
 @dataclass
-class WorkoutSleepReport:
+class WorkoutMetricReport:
     rows: list
     answer: str
     evidence: dict
-    has_sleep: bool
+    has_readings: bool
 
 
 # Daily vendor totals support a date comparison only. Only a sleep interval
@@ -149,31 +151,111 @@ def clock_text(minutes_after_noon):
     return f"{minutes // 60:02}:{minutes % 60:02}"
 
 
-def analyze_sleep(session, journal_owner, records_owner, body, window, language, check_later):
-    labels = LABELS[language]
+def workout_rows(session, owner, window, activity, phrase):
+    broad = {
+        "leg_training": {"legs", *BROAD_REGIONS["legs"]},
+        "back_training": {"whole_back", "back", *BROAD_REGIONS["whole_back"]},
+    }
+    # Unknown exercises use the quoted name, ignoring generic English cohort suffixes.
+    name = re.sub(r"\s+(?:days?|sessions?|workouts?)$", "", phrase.casefold()).strip()
+    rows = query_journal(window.start_date, owner, session, window.end_date)
+    return [
+        row
+        for row in rows
+        if row["kind"] == "workout"
+        and (
+            activity == "general_workout"
+            or (activity != "unknown" and row["activity"] == activity)
+            or activity in row["regions"]
+            or broad.get(activity, set()).intersection(row["regions"])
+            or (activity == "unknown" and name and name in row["note"].casefold())
+        )
+    ]
+
+
+def analyze_workout_metric(session, journal_owner, records_owner, body, window, query):
+    labels = LABELS[query.language]
     start, end = window.start_date, window.end_date
     baseline = start - timedelta(days=14)
-    rows = [
-        row
-        for row in query_journal(start, journal_owner, session, end)
-        if LEG_REGIONS.intersection(row["regions"])
-    ]
-    legs = sorted({row["day"] for row in rows})
+    rows = workout_rows(session, journal_owner, window, query.activity, query.workout_text)
+    dates = sorted({row["day"] for row in rows})
+    check_later = bool(query.later_bedtime_text)
     evidence = dict(
+        metric=query.metric,
+        day_offset=query.day_offset,
         start=str(start),
         end=str(end),
         timezone=body.timezone,
         baseline_start=str(baseline),
         baseline_end=str(start - timedelta(days=1)),
-        training_dates=list(map(str, legs)),
+        training_dates=list(map(str, dates)),
         comparisons=[],
     )
     lines = [
-        f"{labels['training_dates']} ({start} – {end}): "
-        + (", ".join(map(str, legs)) or labels["no_workouts"])
+        f"{query.workout_text} ({start} – {end}): "
+        + (", ".join(map(str, dates)) or labels["no_workouts"])
     ]
-    if legs:
-        bounds = LocalDayWindow.from_dates(body.timezone, baseline, end + timedelta(days=1), 110)
+    if dates and query.metric != "sleep_duration":
+        bounds = LocalDayWindow.from_dates(
+            body.timezone, baseline, end + timedelta(days=query.day_offset), 110
+        )
+        metrics = (
+            [Metric.HRV_SDNN, Metric.HRV_RMSSD] if query.metric == "hrv" else [Metric(query.metric)]
+        )
+        for metric in metrics:
+            history = fetch_metric_history(
+                session, records_owner, metric, bounds, body.provider, include_overlap_context=True
+            )
+            summary = summarize_days(history.records, metric, bounds, history.context_intervals)
+            for source in summary.providers:
+                for kind in ("daily_total", "interval_total_sum", "sample_mean", "daily_summary"):
+                    values = {
+                        d.date: float(getattr(d, kind))
+                        for d in source.days
+                        if getattr(d, kind) is not None
+                    }
+                    usual = [v for d, v in values.items() if baseline <= d < start]
+                    for training_day in dates:
+                        day = training_day + timedelta(days=query.day_offset)
+                        if day not in values:
+                            continue
+                        value = values[day]
+                        point = dict(
+                            day=str(day),
+                            training_day=str(training_day),
+                            metric=metric.value,
+                            provider=source.provider,
+                            kind=kind,
+                            value=value,
+                            unit=UNITS[metric],
+                            baseline_n=len(usual),
+                        )
+                        label = (
+                            metric.value.replace("_", " ")
+                            .replace("hrv", "HRV")
+                            .replace("rmssd", "RMSSD")
+                            .replace("sdnn", "SDNN")
+                        )
+                        line = (
+                            f"{day} · {provider_name(source.provider)} · {label} "
+                            f"({kind.replace('_', ' ')}): {value:g} {UNITS[metric]}"
+                        )
+                        if usual:
+                            point["baseline_mean"] = mean(usual)
+                            line += f" · 14d: {mean(usual):g} {UNITS[metric]} (n={len(usual)})"
+                        else:
+                            line += f" · {labels['no_baseline']}"
+                        evidence["comparisons"].append(point)
+                        lines.append(line)
+        for training_day in dates:
+            if not any(p["training_day"] == str(training_day) for p in evidence["comparisons"]):
+                lines.append(
+                    f"{training_day + timedelta(days=query.day_offset)} · {query.metric_text}: —"
+                )
+    elif dates:
+        bounds = LocalDayWindow.from_dates(
+            body.timezone, baseline, end + timedelta(days=1 + query.day_offset), 110
+        )
         history = fetch_metric_history(
             session,
             records_owner,
@@ -184,7 +266,8 @@ def analyze_sleep(session, journal_owner, records_owner, body, window, language,
         )
         series = sleep_series(history, bounds)
         lines.append(f"{labels['usual']}: {baseline} – {start - timedelta(days=1)}")
-        for day in legs:
+        for training_day in dates:
+            day = training_day + timedelta(days=query.day_offset)
             matched = False
             for provider in sorted({key[0] for key in series}):
                 for kind in ("interval", "daily"):
@@ -195,13 +278,17 @@ def analyze_sleep(session, journal_owner, records_owner, body, window, language,
                     seconds, onset = values[day]
                     usual = [pair for d, pair in values.items() if baseline <= d < start]
                     point = dict(
+                        training_day=str(training_day),
                         day=str(day),
                         provider=provider,
                         kind=kind,
                         seconds=seconds,
                         baseline_n=len(usual),
                     )
-                    info = [f"{day} · {provider} · {labels[kind]}: {seconds / 3600:.2f} h"]
+                    info = [
+                        f"{day} · {provider_name(provider)} · {labels[kind]}: "
+                        f"{seconds / 3600:.2f} h"
+                    ]
                     if usual:
                         average = mean(x[0] for x in usual)
                         point.update(baseline_seconds=average, shorter=seconds < average)
@@ -231,4 +318,4 @@ def analyze_sleep(session, journal_owner, records_owner, body, window, language,
                     break
             if not matched:
                 lines.append(f"{day} · {labels['missing']}")
-    return WorkoutSleepReport(rows, "\n".join(lines), evidence, bool(evidence["comparisons"]))
+    return WorkoutMetricReport(rows, "\n".join(lines), evidence, bool(evidence["comparisons"]))

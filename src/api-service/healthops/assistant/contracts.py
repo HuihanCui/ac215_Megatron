@@ -162,6 +162,7 @@ class ClarificationForm(BaseModel):
 
 
 class AskResponse(BaseModel):
+    workout_metric: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
     workout_sleep: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
     journal_receipt: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
     journal_evidence: list[dict[str, Any]] | None = Field(
