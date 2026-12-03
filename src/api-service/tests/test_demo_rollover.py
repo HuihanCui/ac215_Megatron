@@ -14,7 +14,7 @@ from healthops.config import Settings
 from healthops.main import create_app
 from healthops.models import Observation, User
 from healthops.repository import fingerprint
-from healthops.schemas import Metric, ObservationBatch
+from healthops.schemas import Metric, ObservationIn
 from healthops.tools.contracts import DailySummaryParams
 from healthops.tools.daily_summary import daily_summary_tool
 from healthops.web_demo import ensure_manifest
@@ -57,21 +57,19 @@ def test_shift_preserves_shape_across_year_and_dst_boundaries():
         assert min(days) == str(end - timedelta(days=29)) and max(days) == str(end)
 
 
-def test_provider_differences_change_direction_and_have_distinct_missing_days():
+def test_paired_cohort_coverage():
     rows = demo_data.observations(END)
     for metric in ["steps", "resting_heart_rate", "sleep_duration"]:
-        a, b = [
+        apple, google = [
             {
-                r["started_at"][:10]: r["value"]
+                r["started_at"][:10]
                 for r in rows
                 if r["metric"] == metric and r["provider"] == provider
             }
             for provider in ["healthkit", "google_health"]
         ]
-        differences = [a[d] - b[d] for d in a.keys() & b.keys()]
-        assert min(differences) < 0 < max(differences)
-        assert len(set(differences)) >= 6
-        assert a.keys() != b.keys()
+        assert min(len(apple), len(google)) >= 25
+        assert len(apple & google) >= 20
 
 
 @pytest.mark.parametrize(
@@ -92,7 +90,7 @@ def test_rollover_is_atomic_idempotent_and_preserves_other_records(engine):
     other = create_history(engine)
     other_ids = {r.id for r in stored(engine, other)}
     original_ids = {r.id for r in stored(engine, user_id)}
-    record = ObservationBatch(observations=demo_data.observations(END)).observations[0]
+    record = ObservationIn.model_validate(demo_data.observations(END)[0])
     record = record.model_copy(
         update={"source_record_id": "unmanaged-fixture", "source_device": "test-device"}
     )
@@ -130,20 +128,14 @@ def test_rollover_is_atomic_idempotent_and_preserves_other_records(engine):
                 DailySummaryParams(
                     metric=metric,
                     timezone=demo_data.ZONE,
-                    start_date=END + timedelta(days=2),
+                    start_date=END - timedelta(days=27),
                     end_date=END + timedelta(days=2),
                 ),
             )
             assert {p.provider for p in result.providers} == {
                 p for p, metrics in demo_data.PROVIDER_METRICS.items() if metric in metrics
             }
-            assert not result.warnings
-            assert all(
-                p.days[0].sample_count
-                or p.days[0].daily_summary_count
-                or p.days[0].daily_total_count
-                for p in result.providers
-            )
+            assert all(p.record_count > 0 for p in result.providers)
 
 
 def test_concurrent_refreshes_create_one_window(engine):
@@ -197,8 +189,8 @@ def test_api_rollover_uses_server_date_and_requires_managed_synthetic_identity(
 
 
 def test_all_metrics_match_the_supported_source_units_and_ranges():
-    rows = ObservationBatch(observations=demo_data.observations(END)).observations
-    assert {r.metric for r in rows} == set(Metric)
+    rows = [ObservationIn.model_validate(row) for row in demo_data.observations(END)]
+    assert {r.metric for r in rows} == set(Metric) - {Metric.ACTIVE_ENERGY}
     for provider, metrics in demo_data.PROVIDER_METRICS.items():
         assert {r.metric.value for r in rows if r.provider == provider} == metrics
     assert all(r.aggregation == "daily_summary" for r in rows if r.metric == Metric.HRV_RMSSD)

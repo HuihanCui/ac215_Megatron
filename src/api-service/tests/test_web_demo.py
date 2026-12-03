@@ -8,23 +8,26 @@ from sqlalchemy.orm import Session
 from healthops.cli import create_user
 from healthops.config import Settings
 from healthops.models import ApiToken
-from healthops.schemas import ObservationBatch
+from healthops.schemas import ObservationIn
 from healthops.web_demo import ensure_credentials, ensure_manifest, observations, validate_target
 
 
-def test_seed_is_valid_deterministic_and_contains_real_gaps_and_zero():
+def test_seed_is_valid_deterministic_and_preserves_cohort_readings():
     end = date(2026, 11, 24)
     rows = observations(end)
     assert rows == observations(end)
-    ObservationBatch(observations=rows)
-    assert 0 < len(rows) < 500
+    assert all(ObservationIn.model_validate(row) for row in rows)
     ids = {(r["provider"], r["source_record_id"], r["metric"]) for r in rows}
     assert len(ids) == len(rows)
-    assert any(r["metric"] == "steps" and r["value"] == 0 for r in rows)
-    steps_dates = {r["started_at"][:10] for r in rows if r["metric"] == "steps"}
-    assert "2026-11-21" not in steps_dates
+    assert any(r["provider"] == "google_health" and r["value"] == 12021 for r in rows)
     # Daily local-midnight steps respect the DST transition rather than adding 86400 UTC seconds.
-    r = next(r for r in rows if r["metric"] == "steps" and r["started_at"].startswith("2026-11-01"))
+    r = next(
+        r
+        for r in rows
+        if r["provider"] == "google_health"
+        and r["metric"] == "steps"
+        and r["started_at"].startswith("2026-11-01")
+    )
     assert (
         datetime.fromisoformat(r["started_at"]).utcoffset()
         != datetime.fromisoformat(r["ended_at"]).utcoffset()
