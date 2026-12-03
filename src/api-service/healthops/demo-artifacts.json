@@ -133,49 +133,49 @@
     },
     {
       "path": "reconciliation/transformer.pt",
-      "size": 293338,
-      "sha256": "aa0ade6eaac5c5c8f03a235268442afa66f38e90a630782517727e6c655c5fef",
+      "size": 293786,
+      "sha256": "6ca272c5afa00b680d441ad19a9b456e80a35ec5e6ab38ece2f65f0f96b87311",
       "parts": [
         {
-          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/reconciliation__transformer.pt.part1",
-          "size": 293338,
-          "sha256": "aa0ade6eaac5c5c8f03a235268442afa66f38e90a630782517727e6c655c5fef"
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/reconciliation-v0.3-models-v1/transformer.pt",
+          "size": 293786,
+          "sha256": "6ca272c5afa00b680d441ad19a9b456e80a35ec5e6ab38ece2f65f0f96b87311"
         }
       ]
     },
     {
       "path": "reconciliation/meta.json",
       "size": 489,
-      "sha256": "cfda1d3df118e8d545a2f61f13cf1a24c5481b5ae406f82c15595ab1a18b79df",
+      "sha256": "3897026ce153d0e9e6955cec370852b8e4980cecdd87e3bb5ed9943feabd261e",
       "parts": [
         {
-          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/reconciliation__meta.json.part1",
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/reconciliation-v0.3-models-v1/meta.json",
           "size": 489,
-          "sha256": "cfda1d3df118e8d545a2f61f13cf1a24c5481b5ae406f82c15595ab1a18b79df"
+          "sha256": "3897026ce153d0e9e6955cec370852b8e4980cecdd87e3bb5ed9943feabd261e"
         }
       ]
     },
     {
       "path": "reconciliation/evaluation.json",
-      "size": 13126,
-      "sha256": "fba15ec0973b968457d0c0465791bf36de1660b77847257770b424d06de04889",
+      "size": 13161,
+      "sha256": "27f759090ec142b8adb4a3a32b1360c370f5a528196b9307a9ec67d1381b6bfb",
       "parts": [
         {
-          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/reconciliation__evaluation.json.part1",
-          "size": 13126,
-          "sha256": "fba15ec0973b968457d0c0465791bf36de1660b77847257770b424d06de04889"
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/reconciliation-v0.3-models-v1/evaluation.json",
+          "size": 13161,
+          "sha256": "27f759090ec142b8adb4a3a32b1360c370f5a528196b9307a9ec67d1381b6bfb"
         }
       ]
     },
     {
       "path": "reconciliation/serving.json",
-      "size": 5859,
-      "sha256": "88f64a7836e50f4d1b0e09d036347d78db490d31360154bafd3bb33d37ad36db",
+      "size": 5890,
+      "sha256": "c6e1aaa930b9a7777fbd780c13696cac35e219480663563ed8d8ab3776e0ccfd",
       "parts": [
         {
-          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/ms4-models-v1/reconciliation__serving.json.part1",
-          "size": 5859,
-          "sha256": "88f64a7836e50f4d1b0e09d036347d78db490d31360154bafd3bb33d37ad36db"
+          "url": "https://github.com/HuihanCui/ac215_Megatron/releases/download/reconciliation-v0.3-models-v1/serving.json",
+          "size": 5890,
+          "sha256": "c6e1aaa930b9a7777fbd780c13696cac35e219480663563ed8d8ab3776e0ccfd"
         }
       ]
     }

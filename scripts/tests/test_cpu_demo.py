@@ -28,8 +28,9 @@ def test_cpu_compose_is_isolated_and_uses_full_models():
 def test_release_lock_has_exact_accepted_models_and_small_release_segments():
     lock = json.loads((ROOT / "src/api-service/healthops/demo-artifacts.json").read_text())
     files = {item["path"]: item for item in lock["files"]}
+    # The synthetic-v0.3 model (release reconciliation-v0.3-models-v1), serving since 2026-12-03.
     assert files["reconciliation/transformer.pt"]["sha256"] == (
-        "aa0ade6eaac5c5c8f03a235268442afa66f38e90a630782517727e6c655c5fef"
+        "6ca272c5afa00b680d441ad19a9b456e80a35ec5e6ab38ece2f65f0f96b87311"
     )
     writer = files[
         "ollama/manifests/registry.ollama.ai/library/healthops-writer-focused16-step32/q4_K_M"
