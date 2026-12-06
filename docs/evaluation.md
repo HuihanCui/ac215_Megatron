@@ -89,10 +89,12 @@ prompt tokens and 110 completion tokens in December 2026
 | --- | --- | ---: | --- | --- | --- |
 | 2026-12-02 | [`95704ee`](https://github.com/HuihanCui/ac215_Megatron/commit/95704ee47c46ec4eed1b366d3ad382e3d34ba3eb) | 113 (90 + 5 + 18) | 113 met their scoring criteria | not recorded | not retained in the repository |
 | 2026-12-04 | public demo, prompt `2026-11-29.2` | 2 questions × 4 | latency probe only | median 1.70 s ([record](evidence/gemini-public-latency-20261204.md)) | ignored local directory |
+| 2026-12-05 | `5beb429` and the journal-day fallback, prompt `2026-12-05.2` | 133 (all five banks) | 126/133 (94.7%; Wilson 95% 89.5% to 97.4%) | p50 2.15 s, p95 4.46 s over 150 requests ([record](evidence/live-eval-20261205.md)) | ignored local directory |
 
 The 2026-12-02 run predates the workout-date and conditional banks, and its scoring script
-is not in the repository; the scoring rules above were written on 2026-12-05. No run of the
-current 133 cases is on record yet, and neither result describes the current revision.
+is not in the repository; the scoring rules above were written on 2026-12-05. All seven
+failures of the 2026-12-05 run are source lookups that found nothing to cite; the record lists
+the cause of each and a fix made during the run after a smoke failure.
 
 ## Keeping evaluation questions out of the code
 
@@ -112,5 +114,7 @@ path, which never consults those commands.
 
 ## Next run
 
-Run `scripts/eval_live.py` on the current revision and replace the table above with its pass
-rate, p50 and p95 and their intervals.
+The seven failures point at retrieval rather than routing: scope rules that exclude the right
+project document, vector-only recall, a Wikipedia relevance check that misses acronyms, and
+router topics that exceed the public-lookup limit. After fixing them, run `scripts/eval_live.py`
+again and add a row; three runs would also measure run-to-run variation.

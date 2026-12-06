@@ -91,6 +91,7 @@ class LiveEvaluation:
     def __init__(self):
         self.case_id = self.group = None
         self.latencies = []
+        self.http_errors = []
         self.prompt_tokens = self.completion_tokens = 0
 
     def case(self, case_id, group):
@@ -104,6 +105,8 @@ class LiveEvaluation:
             for span in response.json().get("timing", {}).get("spans", []):
                 self.prompt_tokens += span.get("prompt_tokens") or 0
                 self.completion_tokens += span.get("completion_tokens") or 0
+        else:
+            self.http_errors.append(f"{response.status_code} {response.text[:300]}")
         return response
 
 
@@ -129,6 +132,7 @@ def pytest_runtest_makereport(item, call):
         latency_s=recorder.latencies,
         prompt_tokens=recorder.prompt_tokens,
         completion_tokens=recorder.completion_tokens,
+        http_errors=recorder.http_errors or None,
         failure=report.longreprtext[-800:] if report.failed else None,
     )
     with open(path, "a", encoding="utf-8") as results:

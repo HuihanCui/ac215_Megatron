@@ -6,7 +6,8 @@ in ignored local directories; these summaries contain only publishable aggregate
 
 | Evidence | Environment | What it establishes | What it does not establish |
 | --- | --- | --- | --- |
-| [Gemini latency on the public demo](gemini-public-latency-20261204.md) | Public classroom demo, Vertex Gemini 3.5 Flash-Lite | Median 1.70 s on the two serving-comparison questions; per-stage spans showing two model calls on the fast path | Latency of the full 123-case set, the current router revision, equal-settings model comparison |
+| [Live assistant evaluation, 133 cases](live-eval-20261205.md) | Local API and PostgreSQL, Vertex Gemini 3.5 Flash-Lite, revision of 2026-12-05 | 126/133 cases passed (Wilson 95% 89.5% to 97.4%); p50 2.15 s and p95 4.46 s over 150 requests; per-bank results and the cause of each failure | Latency through the public gateway, run-to-run variation (one run), answer wording beyond the scored fields |
+| [Gemini latency on the public demo](gemini-public-latency-20261204.md) | Public classroom demo, Vertex Gemini 3.5 Flash-Lite | Median 1.70 s on the two serving-comparison questions; per-stage spans showing two model calls on the fast path | The current router revision, equal-settings model comparison |
 | [Serving comparison](serving-l4-comparison-20261126.md) | One isolated L4, deleted after testing | Actual vLLM/LoRA and Ollama/merged-Writer question timings and accepted outputs | Framework-only speed, concurrent load capacity, clinical quality |
 | [Coverage inventory](ms5-coverage-20261126.md) | Local service suites; training in Linux | Current local coverage, untested functions and linked green CI | Successful cloud delivery |
 | [Kubernetes baseline](kubernetes-local-20261126.md) | Local kind cluster and Mac Ollama | Bootstrap, real Writer QA, idempotency and replica scaling | Public cloud hosting, network-policy enforcement or multi-node availability |

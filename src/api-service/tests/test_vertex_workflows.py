@@ -190,3 +190,32 @@ def test_guidance_needs_live_support_and_network_failures_are_distinct(monkeypat
     assert asyncio.run(public.lookup("sleep hygiene", "guidance"))["status"] == "no_match"
     status = 429
     assert asyncio.run(public.lookup("sleep hygiene", "guidance"))["status"] == "unavailable"
+
+
+def test_undated_journal_read_returns_to_question_routing():
+    """A journal-day read without a quoted date is an ordinary question, not a 503."""
+    from datetime import date
+    from uuid import uuid4
+
+    from test_assistant import call
+
+    from healthops.assistant.journal_intake import parse_call
+
+    class Clock:
+        today = date(2026, 12, 2)
+        yesterday = date(2026, 12, 1)
+
+    undated = call(
+        "read_journal_day",
+        day="2026-12-02",
+        date_text="",
+        definition_topic="interval warning",
+        kind="all",
+        language="en",
+    )
+    question = "What does an interval warning mean on a card?"
+    assert parse_call(undated, question, Clock(), uuid4()) == ("other", "en", [])
+    dated = call(
+        "read_journal_day", day="2026-12-01", date_text="yesterday", kind="all", language="en"
+    )
+    assert parse_call(dated, "What did I log yesterday?", Clock(), uuid4()).day == date(2026, 12, 1)

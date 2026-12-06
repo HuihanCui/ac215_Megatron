@@ -256,9 +256,12 @@ def parse_call(call, question, clock, message_id):
         return query
     if call.name == "read_journal_day":
         read = JournalDay.model_validate_json(call.arguments_json)
+        # Like a workout read without an anchor: with no quoted date this is not a request for
+        # one day's entries, so the question stays on the normal read-only Q&A route.
+        if not read.date_text.strip():
+            return "other", read.language, []
         if (
-            not read.date_text.strip()
-            or read.date_text.casefold() not in question.casefold()
+            read.date_text.casefold() not in question.casefold()
             or read.followup_text not in question
             or read.day > clock.today
         ):

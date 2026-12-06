@@ -44,9 +44,9 @@ Each request used about 5,086 prompt tokens and 112 completion tokens across bot
 
 ## Limits
 
-- Two questions, both on the fast path. The live evaluation banks (133 cases since
-  2026-12-05) include clarification, journal writes, conditional analysis and reconciliation;
-  their latency distribution has not been measured and will differ.
+- Two questions, both on the fast path. The 133-case live run of 2026-12-05, which includes
+  journal writes, conditional analysis and reconciliation, measured p50 2.15 s and p95 4.46 s
+  per request on a local API ([record](live-eval-20261205.md)).
 - The configurations differ in more than the model: the Qwen run generated a Writer narrative,
   ran on one GPU behind an IAP tunnel and used the full tool loop of that revision, while the
   Gemini run used the routed fast path with narrative off. The comparison is between the two
