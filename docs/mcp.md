@@ -95,10 +95,13 @@ number with `verify_claim` or `verify_trend` before answering, and logs a report
 
 ## Deployment status
 
-The GKE renderer sets `HEALTHOPS_MCP_PUBLIC_URL` to the showcase's HTTPS origin, so the next
-continuous-delivery release serves OAuth there. The classroom demo behind the QR code runs an
-older image until it is updated. Requests appear in Cloud Trace as `POST /mcp` with one
-`mcp_<tool>` stage per tool call.
+The classroom demo behind the QR code serves MCP with OAuth at
+`https://healthops-classroom-799925593771.us-central1.run.app/mcp` since 2026-12-06
+([record](evidence/classroom-update-20261206.md)). Its classroom override removes
+`ask_healthops`, because the classroom caps Gemini use with a shared question allowance; the
+other ten tools are available. The GKE renderer sets `HEALTHOPS_MCP_PUBLIC_URL` to the
+showcase's HTTPS origin, so the next continuous-delivery release serves OAuth there as well, and
+requests appear in Cloud Trace as `POST /mcp` with one `mcp_<tool>` stage per tool call.
 
 ## Tests
 

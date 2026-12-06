@@ -6,6 +6,7 @@ in ignored local directories; these summaries contain only publishable aggregate
 
 | Evidence | Environment | What it establishes | What it does not establish |
 | --- | --- | --- | --- |
+| [Classroom demo updated to the MCP release](classroom-update-20261206.md) | QR-code classroom VM behind Cloud Run, commit `2d568c4` | Migration `0009`, container swap with rollback copies, a real answer through the public URL (1.86 s, two cards), and the full OAuth and MCP flow at the public origin including a journal write and delete | A connection from a real hosted agent (ChatGPT), load, Cloud Trace on the VM |
 | [Live assistant evaluation, 133 cases](live-eval-20261205.md) | Local API and PostgreSQL, Vertex Gemini 3.5 Flash-Lite, revision of 2026-12-05 | 126/133 cases passed (Wilson 95% 89.5% to 97.4%); p50 2.15 s and p95 4.46 s over 150 requests; per-bank results and the cause of each failure | Latency through the public gateway, run-to-run variation (one run), answer wording beyond the scored fields |
 | [Gemini latency on the public demo](gemini-public-latency-20261204.md) | Public classroom demo, Vertex Gemini 3.5 Flash-Lite | Median 1.70 s on the two serving-comparison questions; per-stage spans showing two model calls on the fast path | The current router revision, equal-settings model comparison |
 | [Serving comparison](serving-l4-comparison-20261126.md) | One isolated L4, deleted after testing | Actual vLLM/LoRA and Ollama/merged-Writer question timings and accepted outputs | Framework-only speed, concurrent load capacity, clinical quality |
