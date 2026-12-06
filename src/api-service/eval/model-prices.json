@@ -1,0 +1,12 @@
+{
+  "source": "Cloud Billing Catalog API, service C7E2-9256-1C43 (Vertex AI), on-demand global text predictions, retrieved 2026-12-06",
+  "currency": "USD",
+  "per_million_tokens": {
+    "google/gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50, "skus": ["255D-4FF7-8DB3", "EF3E-6ED9-3CD1"]},
+    "google/gemini-3.5-flash": {"input": 1.50, "output": 9.00, "skus": ["9733-FF95-45E3", "4E73-15BD-0D78"]},
+    "openai/gpt-oss-120b-maas": {"input": 0.09, "output": 0.36, "skus": ["8DFC-88DE-E809", "D74B-8F9A-24C9"]}
+  },
+  "local": {
+    "note": "Models served by local Ollama have no per-token price; hardware and electricity are not counted."
+  }
+}

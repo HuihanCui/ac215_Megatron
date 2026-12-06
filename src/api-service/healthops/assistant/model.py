@@ -4,6 +4,10 @@ Any OpenAI-compatible server can back
 ``OpenAICompatibleChatModel``, but a compatible HTTP shape does not guarantee identical
 behaviour: tool-call parsing, chat templates and context settings differ per server. Changing
 the server requires rerunning the protocol tests and the model evaluation.
+
+What differs between endpoints is declared, not inferred from model names: each adapter
+carries ``ModelCapabilities``, and each can build the LangChain model that the Deep Agents
+analysis runs on (``langchain_model``).
 """
 
 import copy
@@ -37,6 +41,40 @@ class ModelTurn:
 
 class ModelError(Exception):
     """The model server failed or returned something the client cannot use."""
+
+
+@dataclass(frozen=True)
+class ModelCapabilities:
+    """What the serving endpoint supports, whichever model it serves."""
+
+    # Honours tool_choice="required", so a structured step always returns a tool call.
+    required_tool_choice: bool = False
+    # Constrained decoding accepts only an OpenAPI subset of JSON Schema (no anyOf).
+    schema_subset: bool = False
+
+
+def capabilities(model) -> ModelCapabilities:
+    """The adapter's declared capabilities; none for test doubles that declare nothing."""
+    return getattr(model, "capabilities", None) or ModelCapabilities()
+
+
+def openapi_subset(schema):
+    """Reduce a Pydantic JSON Schema to the subset every structured-output endpoint accepts.
+
+    Pydantic enforces the full contract on the returned arguments before anything is used.
+    """
+    if "anyOf" in schema:
+        # Optional fields may be omitted. Expose their concrete type when supplied.
+        (concrete,) = (item for item in schema["anyOf"] if item.get("type") != "null")
+        return openapi_subset(concrete)
+    parameters = {k: schema[k] for k in ("type", "enum", "description", "required") if k in schema}
+    if "properties" in schema:
+        parameters["properties"] = {
+            name: openapi_subset(field) for name, field in schema["properties"].items()
+        }
+    if "items" in schema:
+        parameters["items"] = openapi_subset(schema["items"])
+    return parameters
 
 
 MODEL_UNAVAILABLE = "The model service is temporarily unavailable. Please try again shortly."
@@ -87,7 +125,8 @@ class OpenAICompatibleChatModel:
                 "leave assistant_thinking unset"
             )
         self._base_url = base_url.rstrip("/")
-        self._completion_url = f"{self._base_url}/v1/chat/completions"
+        self._api_base = f"{self._base_url}/v1"
+        self._completion_url = f"{self._api_base}/chat/completions"
         self._model = model
         self._timeout = model_timeout(timeout_seconds, connect_timeout_seconds)
         self._extra_body = extra_body or {}
@@ -139,6 +178,22 @@ class OpenAICompatibleChatModel:
 
     async def request_headers(self) -> dict[str, str]:
         return {}
+
+    async def langchain_model(self, *, max_tokens: int):
+        """The same endpoint and model as a LangChain chat model, for the analysis agent."""
+        from langchain_openai import ChatOpenAI
+
+        return ChatOpenAI(
+            model=self._model,
+            base_url=self._api_base,
+            # Authentication, when the endpoint needs it, travels in the request headers.
+            api_key="not-used",
+            default_headers=await self.request_headers(),
+            temperature=self.info.temperature,
+            max_tokens=max_tokens,
+            max_retries=0,
+            extra_body=self._extra_body or None,
+        )
 
     def parse_response(self, payload: Any) -> ModelTurn:
         return parse_chat_completion(payload)
@@ -211,15 +266,16 @@ def parse_chat_completion(payload: Any) -> ModelTurn:
             )
         )
     usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+    prompt, completion, total = (
+        usage.get(key) if isinstance(usage.get(key), int) else None
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+    )
+    if None not in (prompt, completion, total) and total - prompt > completion:
+        # Vertex reports a thinking model's reasoning tokens outside completion_tokens, but
+        # bills them as output. total - prompt counts every generated token either way.
+        completion = total - prompt
     return ModelTurn(
-        text=content,
-        tool_calls=calls,
-        prompt_tokens=usage.get("prompt_tokens")
-        if isinstance(usage.get("prompt_tokens"), int)
-        else None,
-        completion_tokens=usage.get("completion_tokens")
-        if isinstance(usage.get("completion_tokens"), int)
-        else None,
+        text=content, tool_calls=calls, prompt_tokens=prompt, completion_tokens=completion
     )
 
 
@@ -350,8 +406,24 @@ class OllamaChatModel:
             native.append(item)
         return native
 
+    async def langchain_model(self, *, max_tokens: int):
+        """The same server and model through LangChain, keeping the reasoning setting."""
+        from langchain_ollama import ChatOllama
+
+        return ChatOllama(
+            model=self._model,
+            base_url=self._base_url,
+            temperature=self.info.temperature,
+            num_predict=max_tokens,
+            reasoning=self.info.thinking,
+        )
+
     async def complete(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        *,
+        require_tool: bool = False,  # /api/chat has no tool_choice; capabilities say so
     ) -> ModelTurn:
         body: dict[str, Any] = {
             "model": self._model,

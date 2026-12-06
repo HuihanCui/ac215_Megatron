@@ -53,7 +53,16 @@ External agents can use the same record tools through an MCP server at `/mcp`. H
 
 On pushes and pull requests, CI builds the service images, runs lint checks, exercises FastAPI against PostgreSQL, and tests the web gateway and Chromium user journeys. The API and Python backend coverage gates are **70%**, above the course minimum of **50%**. Each run publishes test results and coverage artifacts. [Test commands and reports](docs/testing.md)
 
-Live model evaluation runs separately from CI. On December 5 the current workflow passed **126 of 133** synthetic live cases (94.7%; Wilson 95% interval 89.5% to 97.4%), with **p50 2.15 s** and **p95 4.46 s** over 150 requests. The banks cover tool selection, compound journal questions, multilingual journal journeys, workout-date lookups and 10 conditional analyses on the Deep Agents path. All seven failures were source lookups that found nothing to cite. One command runs and summarizes the evaluation. [Run record and failures](docs/evidence/live-eval-20261205.md) · [Evaluation method](docs/evaluation.md) · [Evaluation cases](src/api-service/eval)
+Live model evaluation runs separately from CI, and every release to the GKE showcase must pass it as a gate. The 133 synthetic live cases cover tool selection, compound journal questions, multilingual journal journeys, workout-date lookups and 10 conditional analyses on the Deep Agents path. The harness is model-agnostic: on December 6 the same cases ran on three models through the same pipeline.
+
+| Model | Pass rate (Wilson 95%) | p50 | p95 | Cost per 1,000 requests |
+|---|---:|---:|---:|---:|
+| **Gemini 3.5 Flash-Lite (deployed)** | **128/133, 96.2%** (91.5–98.4%) | **2.17 s** | **4.58 s** | **$1.65** |
+| Gemini 3.5 Flash, thinking minimal | 128/133, 96.2% (91.5–98.4%) | 2.87 s | 16.85 s | $7.91 |
+| Gemini 3.5 Flash, default thinking | 115/133, 86.5% (79.6–91.3%) | 5.27 s | 28.33 s | over $7.83 |
+| gpt-oss-120b (Vertex Model Garden) | 112/133, 84.2% (77.1–89.4%) | 2.31 s | 5.13 s | $0.56 |
+
+Flash-Lite matches Flash on accuracy (paired McNemar p = 1.0) at a fifth of the cost and a much shorter latency tail; Flash with default thinking spent its output limit on reasoning, and gpt-oss-120b misread more requests. The pipeline was developed on Flash-Lite, so the table compares models on this pipeline rather than in general. Costs are list prices from the Cloud Billing Catalog. [Model comparison and failure analysis](docs/evidence/model-comparison-20261206.md) · [Evaluation method](docs/evaluation.md) · [Evaluation cases](src/api-service/eval)
 
 ## Deployment and scaling evidence
 

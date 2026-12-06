@@ -26,6 +26,8 @@ dependencies = [
   "opentelemetry-sdk>=1.30,<2",
   "opentelemetry-exporter-gcp-trace>=1.9,<2",
   "mcp>=2.3,<3",
+  "langchain-openai>=1,<2",
+  "langchain-ollama>=1,<2",
 ]
 
 [project.optional-dependencies]

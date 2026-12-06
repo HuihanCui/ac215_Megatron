@@ -2,13 +2,18 @@
 
 Every live case (90 tool questions, 5 compound questions, 18 multilingual journeys, 10
 workout-date journeys and 10 conditional analyses) goes through the authenticated API with
-Vertex Gemini, each on its own synthetic account in the dedicated test database. Per-case rows,
-a summary and a Markdown table are written to .local/eval/live-<timestamp>/, never committed.
+the model under evaluation, each on its own synthetic account in the dedicated test database.
+Per-case rows, a summary and a Markdown table are written to .local/eval/live-<timestamp>/,
+never committed.
 
-Requires HEALTHOPS_TEST_DATABASE_URL (database healthops_test), HEALTHOPS_EVAL_VERTEX_PROJECT
-and Application Default Credentials. Project-reference cases also need
-HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL (the Ollama embedder) and reconciliation cases
-HEALTHOPS_RECONCILE_MODEL_DIR. Vertex AI bills every run.
+The model comes from the environment (tests/conftest.py): HEALTHOPS_EVAL_MODEL_BACKEND
+(default vertex), HEALTHOPS_EVAL_MODEL_NAME (default google/gemini-3.5-flash-lite) and either
+HEALTHOPS_EVAL_VERTEX_PROJECT with Application Default Credentials (vertex; Vertex AI bills
+every run) or HEALTHOPS_EVAL_MODEL_BASE_URL (ollama, vllm, openai_compatible).
+HEALTHOPS_EVAL_MODEL_THINKING=false turns reasoning off where the backend supports it.
+Requires HEALTHOPS_TEST_DATABASE_URL (database healthops_test). Project-reference cases also
+need HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL (the Ollama embedder) and reconciliation cases
+HEALTHOPS_RECONCILE_MODEL_DIR.
 
     uv run python scripts/eval_live.py --check          # report the settings; call nothing
     uv run python scripts/eval_live.py                  # the full run
@@ -55,12 +60,23 @@ def check() -> tuple[list[str], list[str]]:
     url = os.environ.get("HEALTHOPS_TEST_DATABASE_URL")
     if not url or make_url(url).database != "healthops_test":
         missing.append("HEALTHOPS_TEST_DATABASE_URL (database healthops_test)")
-    if not os.environ.get("HEALTHOPS_EVAL_VERTEX_PROJECT"):
-        missing.append("HEALTHOPS_EVAL_VERTEX_PROJECT")
+    if model_backend() == "vertex":
+        if not os.environ.get("HEALTHOPS_EVAL_VERTEX_PROJECT"):
+            missing.append("HEALTHOPS_EVAL_VERTEX_PROJECT")
+    elif not os.environ.get("HEALTHOPS_EVAL_MODEL_BASE_URL"):
+        missing.append("HEALTHOPS_EVAL_MODEL_BASE_URL")
     for name, keyword in OPTIONAL.items():
         if not os.environ.get(name):
             skipped.append(keyword)
     return missing, skipped
+
+
+def model_backend() -> str:
+    return os.environ.get("HEALTHOPS_EVAL_MODEL_BACKEND", "vertex")
+
+
+def model_name() -> str:
+    return os.environ.get("HEALTHOPS_EVAL_MODEL_NAME", "google/gemini-3.5-flash-lite")
 
 
 def revision() -> str:
@@ -83,6 +99,7 @@ def main() -> int:
     )
     args = parser.parse_args()
     missing, skipped = check()
+    print(f"model    {model_backend()} {model_name()}")
     for name in missing:
         print(f"missing  {name}")
     for keyword in skipped:
@@ -133,7 +150,9 @@ def main() -> int:
     summary = summarize(rows) | {
         "revision": revision(),
         "started_at": started.isoformat(),
-        "model": "google/gemini-3.5-flash-lite",
+        "backend": model_backend(),
+        "model": model_name(),
+        "thinking": os.environ.get("HEALTHOPS_EVAL_MODEL_THINKING"),
         "prompt_version": PROMPT_VERSION,
         "router_version": RequestSpec.model_fields["router_version"].default,
         "cases_in_banks": sum(size for _, size in LIVE_TESTS.values()),

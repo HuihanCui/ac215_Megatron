@@ -1,12 +1,12 @@
 """Live, opt-in API journeys on isolated synthetic PostgreSQL accounts."""
 
 import json
-import os
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from conftest import live_model, live_model_settings
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
@@ -43,7 +43,7 @@ def check_entries(actual, expected):
         remaining.remove(match)
 
 
-@pytest.mark.skipif(not os.getenv("HEALTHOPS_EVAL_VERTEX_PROJECT"), reason="Live Vertex opt-in")
+@live_model
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
 def test_live_journey(case, migrated_database, credentials, record, engine, live_eval):
     live_eval.case(case["id"], "multilingual_journeys")
@@ -51,9 +51,7 @@ def test_live_journey(case, migrated_database, credentials, record, engine, live
         database_url=migrated_database,
         environment="local",
         data_mode="synthetic",
-        assistant_model_backend="vertex",
-        vertex_project=os.environ["HEALTHOPS_EVAL_VERTEX_PROJECT"],
-        assistant_model_name="google/gemini-3.5-flash-lite",
+        **live_model_settings(),
         assistant_allow_today_override=True,
     )
     headers = credentials[0] | {"X-HealthOps-Data-Kind": "synthetic"}
