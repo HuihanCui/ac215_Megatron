@@ -25,6 +25,7 @@ dependencies = [
   "langchain-google-genai>=4,<5",
   "opentelemetry-sdk>=1.30,<2",
   "opentelemetry-exporter-gcp-trace>=1.9,<2",
+  "mcp>=2.3,<3",
 ]
 
 [project.optional-dependencies]

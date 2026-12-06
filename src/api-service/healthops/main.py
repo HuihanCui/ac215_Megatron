@@ -1,5 +1,5 @@
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import date
 from typing import Annotated
 from uuid import UUID
@@ -69,6 +69,22 @@ from healthops.tools.reconcile import reconcile_tool
 TimezoneQuery = Annotated[str, Query(min_length=1, max_length=80)]
 
 
+def build_toolbox(settings: Settings, session_factory: sessionmaker, predictor=None) -> Toolbox:
+    """Tools over the user's records; shared by the assistant and the MCP server."""
+    knowledge = None
+    if settings.knowledge_embedding_url:
+        knowledge = KnowledgeContext(
+            embedder=OllamaEmbedder(
+                settings.knowledge_embedding_url,
+                settings.knowledge_embedding_model,
+                settings.knowledge_embedding_dimensions,
+            ),
+            top_k=settings.knowledge_top_k,
+            min_similarity=settings.knowledge_min_similarity,
+        )
+    return Toolbox(session_factory, knowledge=knowledge, predictor=predictor)
+
+
 def build_assistant(
     settings: Settings, session_factory: sessionmaker, chat_model: ChatModel | None, predictor=None
 ):
@@ -126,20 +142,9 @@ def build_assistant(
                 temperature=settings.assistant_temperature,
                 thinking=settings.assistant_thinking,
             )
-    knowledge = None
-    if settings.knowledge_embedding_url:
-        knowledge = KnowledgeContext(
-            embedder=OllamaEmbedder(
-                settings.knowledge_embedding_url,
-                settings.knowledge_embedding_model,
-                settings.knowledge_embedding_dimensions,
-            ),
-            top_k=settings.knowledge_top_k,
-            min_similarity=settings.knowledge_min_similarity,
-        )
     return Assistant(
         chat_model,
-        Toolbox(session_factory, knowledge=knowledge, predictor=predictor),
+        build_toolbox(settings, session_factory, predictor),
         AssistantSettings(
             vertex_project=settings.vertex_project
             if settings.assistant_model_backend == "vertex"
@@ -176,7 +181,10 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        yield
+        async with AsyncExitStack() as stack:
+            if app.state.mcp is not None:
+                await stack.enter_async_context(app.state.mcp.session_manager.run())
+            yield
         engine.dispose()
 
     app = FastAPI(title="HealthOps local ingestion API", version="0.1.0", lifespan=lifespan)
@@ -189,6 +197,18 @@ def create_app(
     app.state.assistant = build_assistant(
         settings, app.state.session_factory, chat_model, app.state.reconcile_predictor
     )
+    app.state.toolbox = (
+        app.state.assistant.toolbox
+        if app.state.assistant
+        else build_toolbox(settings, app.state.session_factory, app.state.reconcile_predictor)
+    )
+    app.state.mcp = None
+    if settings.mcp_enabled and (
+        settings.data_mode != "personal" or settings.mcp_allow_personal_data
+    ):
+        from healthops import mcp_server
+
+        app.state.mcp = mcp_server.mount(app)
     app.state.assistant_limiter = (
         PostgresRateLimiter(settings.assistant_rate_limit_per_minute, app.state.session_factory)
         if settings.assistant_rate_limit_backend == "postgres"

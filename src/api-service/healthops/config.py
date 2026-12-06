@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     # Trusted local artifact directory; disabled when unset. No download during requests.
     reconcile_model_dir: str | None = None
 
+    # MCP server at /mcp (healthops.mcp_server): read-only tools for an agent the user brings.
+    # Records then reach that agent's model provider, so personal data needs an explicit opt-in.
+    mcp_enabled: bool = True
+    mcp_allow_personal_data: bool = False
+
     # Request tracing (healthops.tracing). Off by default; "gcp" exports to Cloud Trace with the
     # workload's Google credentials, "console" prints spans. Spans hold timings, never content.
     trace_exporter: Literal["none", "gcp", "console"] = "none"
