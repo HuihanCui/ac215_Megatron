@@ -100,3 +100,19 @@ def test_assistant_request_is_one_trace_without_content(spans, migrated_database
 def test_health_probes_are_not_traced(spans, client):
     assert client.get("/health/live").status_code == 200
     assert spans.get_finished_spans() == ()
+
+
+def test_missing_google_credentials_disable_export_instead_of_startup(monkeypatch, caplog):
+    """The GKE settings in a container without credentials must still start the API."""
+    import google.auth.exceptions
+    from opentelemetry.exporter import cloud_trace
+
+    def no_credentials(**kwargs):
+        raise google.auth.exceptions.DefaultCredentialsError("synthetic: no ADC")
+
+    monkeypatch.setattr(cloud_trace, "CloudTraceSpanExporter", no_credentials)
+    settings = Settings(trace_exporter="gcp", trace_project="example-project")
+    assert tracing.configure(settings) is None
+    assert "Trace export disabled: DefaultCredentialsError" in caplog.text
+    with span("router"):  # stages still work with the no-op tracer
+        pass

@@ -10,6 +10,7 @@ Export is off unless ``HEALTHOPS_TRACE_EXPORTER`` is ``gcp`` (Cloud Trace throug
 workload's Google credentials) or ``console`` (standard output, for local inspection).
 """
 
+import logging
 from contextlib import contextmanager
 
 from opentelemetry import trace
@@ -51,7 +52,15 @@ def configure(settings, provider=None):
         if settings.trace_exporter == "gcp":
             from opentelemetry.exporter.cloud_trace import CloudTraceSpanExporter
 
-            exporter = CloudTraceSpanExporter(project_id=settings.trace_project)
+            try:
+                exporter = CloudTraceSpanExporter(project_id=settings.trace_project)
+            except Exception as exc:  # noqa: BLE001 - tracing must never block startup
+                # Without Google credentials (an offline container check, a laptop without
+                # ADC) the API still starts; only trace export is off.
+                logging.getLogger("healthops.tracing").warning(
+                    "Trace export disabled: %s", type(exc).__name__
+                )
+                return None
         else:
             exporter = ConsoleSpanExporter()
         provider.add_span_processor(BatchSpanProcessor(exporter))
