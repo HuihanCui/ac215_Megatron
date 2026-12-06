@@ -110,6 +110,39 @@ def test_tools_are_discoverable_and_read_only(migrated_database, credentials):
     assert "user" not in json.dumps(schema).lower()  # identity is never a tool argument
 
 
+def test_both_protocol_eras_reach_the_tools_and_no_stream_is_offered(
+    migrated_database, credentials
+):
+    """Hosted agents such as ChatGPT speak MCP 2026-07-28: no initialize handshake, a protocol
+    envelope in every request and an Mcp-Method header. Older clients use the handshake. Both
+    must reach the same tools, and neither may be told to wait on a stream that never comes."""
+    from mcp.client.client import Client
+
+    async def modern(url):
+        async with httpx2.AsyncClient(headers=credentials[0], timeout=30) as http:
+            transport = streamable_http_client(url + "/mcp", http_client=http)
+            # "auto" probes server/discover at 2026-07-28 and falls back to the handshake on
+            # any error, so a 2026-07-28 protocol version proves the modern path worked.
+            async with Client(transport, mode="auto") as client:
+                tools = await client.list_tools()
+                return client.protocol_version, client.server_capabilities, tools
+
+    with serve(create_app(settings(migrated_database))) as url:
+        version, capabilities, tools = asyncio.run(modern(url))
+        legacy, _ = session_calls(url, credentials[0], lambda s: s.list_tools())
+        started = time.monotonic()
+        stream = httpx2.get(
+            url + "/mcp", headers=credentials[0] | {"Accept": "text/event-stream"}, timeout=10
+        )
+        waited = time.monotonic() - started
+    assert version == "2026-07-28"
+    assert {t.name for t in tools.tools} == TOOLS
+    assert not capabilities.tools.list_changed  # no subscriptions/listen stream to open
+    assert not legacy.capabilities.tools.list_changed
+    assert stream.status_code == 405 and stream.headers["allow"] == "POST"
+    assert waited < 5  # answered at once instead of holding an empty stream open
+
+
 @pytest.mark.parametrize("header", [None, "Bearer not-a-real-token", "Basic abc"])
 def test_requests_without_a_valid_token_are_refused(migrated_database, header):
     with serve(create_app(settings(migrated_database))) as url:

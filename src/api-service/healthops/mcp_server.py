@@ -199,6 +199,10 @@ def build(app, *, provider=None):
         title="HealthOps wearable and journal records",
         instructions=INSTRUCTIONS,
         version="0.2.0",
+        # No subscriptions/listen stream: the tool list never changes, stateless replicas have
+        # no shared bus to fan events out, and the web gateway relays whole responses. Both
+        # protocol eras then advertise listChanged false, so clients do not open a stream.
+        subscriptions=False,
         **auth,
     )
 
@@ -577,6 +581,18 @@ class CurrentSessions:
         self.server = server
 
     async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "GET":
+            # A stateless server never sends messages of its own, so it offers no GET stream.
+            # The specification's answer is 405; the SDK's handshake-era path would instead
+            # hold an empty stream open until a proxy times out.
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 405,
+                    "headers": [(b"allow", b"POST"), (b"content-length", b"0")],
+                }
+            )
+            return await send({"type": "http.response.body", "body": b""})
         await self.server.session_manager.asgi_app(scope, receive, send)
 
 

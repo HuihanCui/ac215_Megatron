@@ -10,9 +10,21 @@ bounded, verified results. The server lives in the API process:
 ## Endpoint and identity
 
 `POST /mcp` speaks MCP over Streamable HTTP in stateless mode with JSON responses. Each request
-is complete on its own, so any API replica can answer it without session affinity. Every
-request carries `Authorization: Bearer <token>`; the token decides whose records are read and
-whose journal is written, and no tool takes a user argument. There are two kinds of token:
+is complete on its own, so any API replica can answer it without session affinity. Both
+protocol eras are served:
+
+- **MCP 2026-07-28**, which ChatGPT uses: no handshake; every request carries its protocol
+  version and client capabilities in `params._meta` and repeats its method in the `Mcp-Method`
+  header (and the tool name in `Mcp-Name` for `tools/call`). A request whose headers are missing
+  or disagree with its body is rejected with 400.
+- **The initialize handshake** (versions 2024-11-05 to 2025-11-25), used by most other clients.
+
+The server never sends messages of its own: `GET /mcp` answers 405 instead of opening a stream,
+and neither era advertises change notifications (`listChanged: false`), so no client waits on a
+stream the web gateway could not relay.
+
+Every request carries `Authorization: Bearer <token>`; the token decides whose records are read
+and whose journal is written, and no tool takes a user argument. There are two kinds of token:
 
 - **OAuth access tokens**, for hosted agents such as ChatGPT. On a synthetic deployment with
   `HEALTHOPS_MCP_PUBLIC_URL` set to its public HTTPS origin, the server is also an OAuth 2.1
@@ -80,8 +92,8 @@ days within the last 93 days and catalogued activities, and write only to the to
 with the URL `https://<public origin>/mcp` and OAuth authentication. The agent registers, opens
 the HealthOps consent page, and connects after Allow. The web gateway forwards `/mcp`, the
 discovery documents and the OAuth endpoints to the API with the agent's own Authorization
-header; it never adds the demo credential or browser cookies
-([`web/main.py`](../src/web-frontend/web/main.py)).
+header and every `Mcp-*` header in both directions; it never adds the demo credential or
+browser cookies ([`web/main.py`](../src/web-frontend/web/main.py)).
 
 **Claude Code and header-based clients.**
 
@@ -106,14 +118,16 @@ requests appear in Cloud Trace as `POST /mcp` with one `mcp_<tool>` stage per to
 ## Tests
 
 - [`tests/test_mcp_server.py`](../src/api-service/tests/test_mcp_server.py) starts the API with
-  uvicorn and uses the official MCP Python client over HTTP: discovery and annotations, refusal
-  of bad tokens, the data and verification tools, isolation between tokens, `ask_healthops` with
-  its rate limit and a clarification answered in a second call, writes, and the personal-data
-  opt-in.
+  uvicorn and uses the official MCP Python client over HTTP: discovery and annotations, both
+  protocol eras (the 2026-07-28 client stays on 2026-07-28 rather than falling back), `GET`
+  answered with 405 at once, refusal of bad tokens, the data and verification tools, isolation
+  between tokens, `ask_healthops` with its rate limit and a clarification answered in a second
+  call, writes, and the personal-data opt-in.
 - [`tests/test_mcp_oauth.py`](../src/api-service/tests/test_mcp_oauth.py) performs the hosted
   client's flow: discovery, registration, consent, PKCE (a wrong verifier and a replayed code
   fail), denial, private journals per connection, refresh rotation, revocation, and API tokens
   working alongside OAuth.
 - [`tests/test_gateway.py`](../src/web-frontend/tests/test_gateway.py) checks that agent paths
-  keep the agent's token, never receive the demo credential or cookies, pass OAuth redirects and
-  the consent page's policy through, and bound request size.
+  keep the agent's token and MCP's routing headers, never receive the demo credential, cookies
+  or the visitor header, pass OAuth redirects and the consent page's policy through, and bound
+  request size.

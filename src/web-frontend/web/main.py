@@ -40,12 +40,13 @@ AGENT_PATHS = (
     "/.well-known/oauth-protected-resource/mcp",
     "/.well-known/oauth-authorization-server",
 )
+# Besides these, every header in MCP's own "mcp-" namespace passes in both directions. MCP
+# 2026-07-28 requires Mcp-Method (and Mcp-Name for tools/call) on every request and rejects one
+# without it, so a fixed list would break agents whenever the protocol adds a routing header.
 AGENT_REQUEST_HEADERS = (
     "authorization",
     "content-type",
     "accept",
-    "mcp-protocol-version",
-    "mcp-session-id",
     "last-event-id",
 )
 AGENT_RESPONSE_HEADERS = (
@@ -56,8 +57,6 @@ AGENT_RESPONSE_HEADERS = (
     "pragma",
     "content-security-policy",
     "x-frame-options",
-    "mcp-session-id",
-    "mcp-protocol-version",
     "access-control-allow-origin",
     "access-control-allow-methods",
     "access-control-allow-headers",
@@ -356,7 +355,7 @@ def create_app(
             body.extend(chunk)
             if len(body) > 1_048_576:
                 raise HTTPException(413, "Request is too large.")
-        headers = {k: request.headers[k] for k in AGENT_REQUEST_HEADERS if k in request.headers}
+        headers = agent_headers(request.headers, AGENT_REQUEST_HEADERS)
         started = time.perf_counter()
         try:
             result = await request.app.state.upstream.request(
@@ -374,7 +373,7 @@ def create_app(
             request.state.timings.append(
                 f"web_agent;dur={(time.perf_counter() - started) * 1000:.3f}"
             )
-        kept = {k: result.headers[k] for k in AGENT_RESPONSE_HEADERS if k in result.headers}
+        kept = agent_headers(result.headers, AGENT_RESPONSE_HEADERS)
         # OAuth redirects (to the consent page, then to the agent's callback) pass through.
         return Response(result.content, status_code=result.status_code, headers=kept)
 
@@ -383,6 +382,11 @@ def create_app(
 
     app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))
     return app
+
+
+def agent_headers(headers, names):
+    """The listed headers plus MCP's own ("mcp-" prefixed); never cookies or other headers."""
+    return {k: v for k, v in headers.items() if k in names or k.startswith("mcp-")}
 
 
 def relay(response):

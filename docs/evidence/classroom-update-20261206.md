@@ -44,6 +44,27 @@ journal tools, which make no model calls.
   `ask_healthops`), read both channels' steps, logged a workout, read it back from the
   connection's private journal and deleted it.
 
+## Follow-up: ChatGPT connected but found no tools
+
+The same day, a ChatGPT connector pointed at the public `/mcp` URL completed OAuth (dynamic
+registration, consent, token exchange) and then reported that no tools were available.
+
+- **Observation.** The edge's request log shows ChatGPT's MCP client (`openai-mcp/1.0.0`) sending
+  one authenticated `POST /mcp` right after the token exchange, answered with 400. No request
+  from ChatGPT reached the MCP transport's handshake-era code path.
+- **Cause.** ChatGPT speaks MCP 2026-07-28, which requires an `Mcp-Method` header on every
+  request. The web gateway forwarded only a fixed list of headers that predated that revision,
+  so it dropped `Mcp-Method`, and the MCP SDK rejected the request (`-32020`, header does not
+  match the body's method).
+- **Reproduction.** With a synthetic OAuth client, the same 2026-07-28 `tools/list` request sent
+  through the public URL returned 400; sent directly to the API on the VM with `Mcp-Method`, it
+  returned 200 and the tool list, and without the header it returned the same 400.
+- **Fix.** The gateway now forwards every `Mcp-*` header in both directions. Two related gaps
+  found while probing were closed in the API: `GET /mcp` answers 405 instead of holding an empty
+  stream open until the edge returns 502 (observed after 47 and 63 s), and the server no longer
+  advertises change notifications in the 2026-07-28 era, so clients do not open a stream the
+  gateway cannot relay.
+
 ## Rollback
 
 The previous containers and images remain on the VM. Restoring them takes four commands; the

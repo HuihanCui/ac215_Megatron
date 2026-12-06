@@ -524,7 +524,11 @@ def test_agent_paths_keep_the_agents_token_and_never_add_the_demo_credential(con
 
     def handler(request):
         seen.append(request)
-        return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": {}})
+        return httpx.Response(
+            200,
+            json={"jsonrpc": "2.0", "id": 1, "result": {}},
+            headers={"Mcp-Future-Header": "kept", "Set-Cookie": "upstream=1"},
+        )
 
     app = create_app(
         config_path=config,
@@ -535,15 +539,28 @@ def test_agent_paths_keep_the_agents_token_and_never_add_the_demo_credential(con
         web.cookies.set("__Host-healthops-visitor", "a" * 64)
         response = web.post(
             "/mcp",
-            headers={"Authorization": "Bearer agent-oauth-token", "MCP-Protocol-Version": "x"},
-            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            # The routing headers of MCP 2026-07-28, as ChatGPT sends them; the API rejects a
+            # request without Mcp-Method with 400.
+            headers={
+                "Authorization": "Bearer agent-oauth-token",
+                "MCP-Protocol-Version": "2026-07-28",
+                "Mcp-Method": "tools/call",
+                "Mcp-Name": "daily_summary",
+                "X-HealthOps-Demo-Visitor": "b" * 64,
+            },
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call"},
         )
     assert response.status_code == 200
+    assert response.headers["mcp-future-header"] == "kept"
+    assert "set-cookie" not in response.headers
     (upstream,) = seen
     assert upstream.url.path == "/mcp"
     assert upstream.headers["authorization"] == "Bearer agent-oauth-token"
-    assert upstream.headers["mcp-protocol-version"] == "x"
+    assert upstream.headers["mcp-protocol-version"] == "2026-07-28"
+    assert upstream.headers["mcp-method"] == "tools/call"
+    assert upstream.headers["mcp-name"] == "daily_summary"
     assert "cookie" not in upstream.headers
+    assert "x-healthops-demo-visitor" not in upstream.headers
     assert b"synthetic-secret" not in json.dumps(dict(upstream.headers)).encode()
 
 
