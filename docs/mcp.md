@@ -1,72 +1,116 @@
 # MCP server
 
 HealthOps exposes its record tools through the [Model Context Protocol](https://modelcontextprotocol.io)
-(MCP), so an agent the user already works with can read and check HealthOps data. The client's
-own model plans the steps and writes the answer; HealthOps supplies bounded, verified results.
-The server lives in the API process: [`healthops/mcp_server.py`](../src/api-service/healthops/mcp_server.py).
+(MCP), so an agent the user already works with can read and check HealthOps data and keep a
+journal. The client's own model plans the steps and writes the answer; HealthOps supplies
+bounded, verified results. The server lives in the API process:
+[`healthops/mcp_server.py`](../src/api-service/healthops/mcp_server.py), with OAuth in
+[`healthops/mcp_oauth.py`](../src/api-service/healthops/mcp_oauth.py).
 
 ## Endpoint and identity
 
-- `POST /mcp` speaks MCP over Streamable HTTP in stateless mode with JSON responses. Each
-  request is complete on its own, so any API replica can answer it without session affinity.
-- Every request needs `Authorization: Bearer <HealthOps API token>`, the same token the iOS
-  app and REST API use. Without a valid token the server answers 401 before MCP parses the
-  body. The token selects whose records are read; no tool takes a user argument.
-- The OAuth login flow that some hosted chat products require for remote servers is not
-  implemented; clients that accept a configured header can connect.
-- The server is on by default for development and synthetic data. With `HEALTHOPS_DATA_MODE=personal`
-  it stays off unless `HEALTHOPS_MCP_ALLOW_PERSONAL_DATA=true`, because tool results reach the
-  client's model provider. `HEALTHOPS_MCP_ENABLED=false` turns it off everywhere.
+`POST /mcp` speaks MCP over Streamable HTTP in stateless mode with JSON responses. Each request
+is complete on its own, so any API replica can answer it without session affinity. Every
+request carries `Authorization: Bearer <token>`; the token decides whose records are read and
+whose journal is written, and no tool takes a user argument. There are two kinds of token:
+
+- **OAuth access tokens**, for hosted agents such as ChatGPT. On a synthetic deployment with
+  `HEALTHOPS_MCP_PUBLIC_URL` set to its public HTTPS origin, the server is also an OAuth 2.1
+  authorization server (below).
+- **HealthOps API tokens** (`healthops create-user` or `healthops issue-token`), for clients that
+  accept a configured header, such as Claude Code or Cursor. They read and write the token
+  holder's own data.
+
+The server is on by default for development and synthetic data. With
+`HEALTHOPS_DATA_MODE=personal` it stays off unless `HEALTHOPS_MCP_ALLOW_PERSONAL_DATA=true`,
+because tool results reach the client's model provider. OAuth is offered only on synthetic
+deployments. `HEALTHOPS_MCP_ENABLED=false` turns everything off.
+
+## OAuth for hosted agents
+
+The flow follows the MCP authorization specification; the MCP Python SDK implements the
+endpoints and their validation, and HealthOps stores their state in PostgreSQL (migration
+`0009`), so any replica can serve any step.
+
+1. An unauthenticated request to `/mcp` gets 401 with a `resource_metadata` link.
+   `/.well-known/oauth-protected-resource/mcp` names the authorization server, and
+   `/.well-known/oauth-authorization-server` lists its endpoints.
+2. The agent registers itself at `/register` (dynamic client registration, RFC 7591).
+3. The agent sends the person to `/authorize` with a PKCE challenge. The server records the
+   request and shows `/oauth/consent`: the client's name, the synthetic nature of the data and
+   the two scopes in plain words, with Allow and Deny.
+4. On Allow, the server binds the grant to the synthetic demo account (`Synthetic web demo`)
+   and creates a **private journal for this connection**, then redirects to the agent's
+   registered callback with a single-use code valid for five minutes.
+5. The agent exchanges the code and its PKCE verifier at `/token` for an access token (one
+   hour) and a refresh token (seven days). Refreshing rotates both and revokes the old pair;
+   `/revoke` on either token revokes the pair.
+
+Codes, consent requests and tokens are random and stored only as SHA-256 hashes. Scopes are
+`healthops:read` (required for every tool) and `journal:write` (the two write tools). The
+consent page's Content-Security-Policy allows its form to post only to itself and then to the
+agent's own callback origin.
 
 ## Tools
 
-All tools are read-only and say so in their MCP annotations.
+| Tool | Returns | Scope | Model calls |
+| --- | --- | --- | --- |
+| `availability` | Which metrics have records in a window, per channel | read | none |
+| `daily_summary` | One value per local day for a metric, per channel, with warnings | read | none |
+| `period_comparison` | Baseline versus current window for a metric, per channel | read | none |
+| `reconcile_devices` | Model estimate of one day's value from both channels, with an interval | read | local reconciliation model |
+| `lookup_reference` | Quoted excerpts from HealthOps documentation | read | local embeddings |
+| `read_journal_day` | Logged workouts and meals for one day, with body regions | read | none |
+| `verify_claim` | Whether a stated number (mean, total, min, max, latest, days with data) matches the records, per channel | read | none |
+| `verify_trend` | Whether a stated direction of change between two windows matches the records | read | none |
+| `ask_healthops` | The HealthOps assistant's verified answer and evidence cards; returns `conversation_id` and `conversation_version` when it asks a clarifying question, which the next call passes back | read | Gemini; shares the assistant's per-user rate limit |
+| `log_journal_entries` | Saves up to ten reported workouts or meals; maps workouts to the exercise catalog and body regions | write | none |
+| `delete_journal_entry` | Deletes one entry by id, for example to undo a wrong log | write | none |
 
-| Tool | Returns | Model calls |
-| --- | --- | --- |
-| `availability` | Which metrics have records in a window, per channel | none |
-| `daily_summary` | One value per local day for a metric, per channel, with warnings | none |
-| `period_comparison` | Baseline versus current window for a metric, per channel | none |
-| `reconcile_devices` | Model estimate of one day's value from both channels, with an interval | none (local reconciliation model) |
-| `lookup_reference` | Quoted excerpts from HealthOps documentation | none (local embeddings) |
-| `read_journal_day` | Logged workouts and meals for one day, with body regions | none |
-| `verify_claim` | Whether a stated number (mean, total, min, max, latest, days with data) matches the records, per channel | none |
-| `verify_trend` | Whether a stated direction of change between two windows matches the records | none |
-| `ask_healthops` | The HealthOps assistant's verified answer and evidence cards | Gemini; shares the assistant's per-user rate limit |
-
-The data tools return the same bounded results the internal assistant's model receives, built
+The read tools return the same bounded results the internal assistant's model receives, built
 by the shared [`Toolbox`](../src/api-service/healthops/assistant/toolbox.py). Channels are never
 merged: when Apple Health and Google Health disagree, `verify_claim` reports `mixed` with each
-channel's observed value instead of choosing one. Journal writes are not exposed; adding them
-would need explicit user confirmation for every write.
+channel's observed value. The write tools carry MCP annotations (`readOnlyHint: false`; delete
+is `destructiveHint: true`) so hosts can ask the person before calling them, accept only local
+days within the last 93 days and catalogued activities, and write only to the token's journal.
 
 ## Connecting a client
 
-Issue a token with `healthops create-user` or `healthops issue-token` (the command writes it
-to a credential file and never prints it); `scripts/seed_synthetic_user.py` loads synthetic
-history for that account. Then register the server in a client that supports Streamable HTTP
-with headers. For Claude Code:
+**ChatGPT and other hosted agents.** In the agent's connector settings, add a remote MCP server
+with the URL `https://<public origin>/mcp` and OAuth authentication. The agent registers, opens
+the HealthOps consent page, and connects after Allow. The web gateway forwards `/mcp`, the
+discovery documents and the OAuth endpoints to the API with the agent's own Authorization
+header; it never adds the demo credential or browser cookies
+([`web/main.py`](../src/web-frontend/web/main.py)).
+
+**Claude Code and header-based clients.**
 
 ```bash
 claude mcp add --transport http healthops http://127.0.0.1:8000/mcp --header "Authorization: Bearer $HEALTHOPS_TOKEN"
 ```
 
-Other clients take the same URL and header in their MCP configuration. A typical session asks
-`availability`, reads `daily_summary` or `period_comparison`, and checks each number with
-`verify_claim` or `verify_trend` before answering.
+A typical session asks `availability`, reads `daily_summary` or `period_comparison`, checks each
+number with `verify_claim` or `verify_trend` before answering, and logs a reported workout with
+`log_journal_entries` after the person confirms.
 
 ## Deployment status
 
-The endpoint runs wherever the API runs. The public GKE showcase does not route `/mcp` yet: its
-gateway forwards only browser paths and keeps the shared synthetic token server-side, so public
-MCP access needs per-visitor tokens first. Requests to `/mcp` appear in Cloud Trace as
-`POST /mcp` with one `mcp_<tool>` stage per tool call.
+The GKE renderer sets `HEALTHOPS_MCP_PUBLIC_URL` to the showcase's HTTPS origin, so the next
+continuous-delivery release serves OAuth there. The classroom demo behind the QR code runs an
+older image until it is updated. Requests appear in Cloud Trace as `POST /mcp` with one
+`mcp_<tool>` stage per tool call.
 
 ## Tests
 
-[`tests/test_mcp_server.py`](../src/api-service/tests/test_mcp_server.py) starts the API with
-uvicorn and connects with the official MCP Python client over HTTP. It checks tool discovery and
-annotations, refusal of missing and invalid tokens, the data tools, `verify_claim` and
-`verify_trend` verdicts on seeded synthetic steps (supported, contradicted, mixed), isolation
-between two tokens, `ask_healthops` through the assistant and its rate limit, and the
-personal-data opt-in.
+- [`tests/test_mcp_server.py`](../src/api-service/tests/test_mcp_server.py) starts the API with
+  uvicorn and uses the official MCP Python client over HTTP: discovery and annotations, refusal
+  of bad tokens, the data and verification tools, isolation between tokens, `ask_healthops` with
+  its rate limit and a clarification answered in a second call, writes, and the personal-data
+  opt-in.
+- [`tests/test_mcp_oauth.py`](../src/api-service/tests/test_mcp_oauth.py) performs the hosted
+  client's flow: discovery, registration, consent, PKCE (a wrong verifier and a replayed code
+  fail), denial, private journals per connection, refresh rotation, revocation, and API tokens
+  working alongside OAuth.
+- [`tests/test_gateway.py`](../src/web-frontend/tests/test_gateway.py) checks that agent paths
+  keep the agent's token, never receive the demo credential or cookies, pass OAuth redirects and
+  the consent page's policy through, and bound request size.

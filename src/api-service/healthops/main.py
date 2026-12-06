@@ -203,12 +203,6 @@ def create_app(
         else build_toolbox(settings, app.state.session_factory, app.state.reconcile_predictor)
     )
     app.state.mcp = None
-    if settings.mcp_enabled and (
-        settings.data_mode != "personal" or settings.mcp_allow_personal_data
-    ):
-        from healthops import mcp_server
-
-        app.state.mcp = mcp_server.mount(app)
     app.state.assistant_limiter = (
         PostgresRateLimiter(settings.assistant_rate_limit_per_minute, app.state.session_factory)
         if settings.assistant_rate_limit_backend == "postgres"
@@ -524,6 +518,13 @@ def create_app(
     from healthops.journal import router as journal_router
 
     app.include_router(journal_router)
+    if settings.mcp_enabled and (
+        settings.data_mode != "personal" or settings.mcp_allow_personal_data
+    ):
+        from healthops import mcp_server
+
+        # Last: with OAuth the MCP application is mounted at the root as a fallback.
+        app.state.mcp = mcp_server.mount(app)
     return app
 
 

@@ -142,6 +142,7 @@ def test_vertex_deployment_uses_workload_identity_bounded_egress_and_cpu_scaling
         "gcp",
         "example-project",
     )
+    assert config["HEALTHOPS_MCP_PUBLIC_URL"] == "https://demo.example"
     (alias,) = phases["api"][1]["spec"]["template"]["spec"]["hostAliases"]
     assert alias["ip"] in kube.GOOGLE_API_VIP.replace("8/30", "8")
     assert alias["hostnames"] == ["aiplatform.googleapis.com", "cloudtrace.googleapis.com"]

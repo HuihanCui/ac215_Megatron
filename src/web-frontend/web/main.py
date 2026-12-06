@@ -27,6 +27,43 @@ PUBLIC_SESSION = "public-synthetic-demo"  # A UI marker, never an API credential
 VISITOR_COOKIE = "__Host-healthops-visitor"
 VISITOR_HEADER = "X-HealthOps-Demo-Visitor"
 PUBLIC_CONFIG_KEYS = {"version", "timezone", "start_date", "end_date"}
+# MCP and its OAuth endpoints belong to the agent that connects, not to this browser UI: the
+# request keeps the agent's own Authorization header and never receives the demo credential.
+AGENT_PATHS = (
+    "/mcp",
+    "/authorize",
+    "/token",
+    "/register",
+    "/revoke",
+    "/oauth/consent",
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource/mcp",
+    "/.well-known/oauth-authorization-server",
+)
+AGENT_REQUEST_HEADERS = (
+    "authorization",
+    "content-type",
+    "accept",
+    "mcp-protocol-version",
+    "mcp-session-id",
+    "last-event-id",
+)
+AGENT_RESPONSE_HEADERS = (
+    "content-type",
+    "www-authenticate",
+    "location",
+    "cache-control",
+    "pragma",
+    "content-security-policy",
+    "x-frame-options",
+    "mcp-session-id",
+    "mcp-protocol-version",
+    "access-control-allow-origin",
+    "access-control-allow-methods",
+    "access-control-allow-headers",
+    "server-timing",
+    "x-request-id",
+)
 SECURITY_HEADERS = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
@@ -128,7 +165,13 @@ def create_app(
             f"web_total;dur={(time.perf_counter() - started) * 1000:.3f}",
         ]
         response.headers["Server-Timing"] = ", ".join(item for item in timings if item)
-        response.headers.update(SECURITY_HEADERS)
+        if request.url.path in AGENT_PATHS:
+            # The consent page posts and then redirects to the agent's registered callback;
+            # its own policy names that origin, which the UI's form-action 'self' would block.
+            for key, value in SECURITY_HEADERS.items():
+                response.headers.setdefault(key, value)
+        else:
+            response.headers.update(SECURITY_HEADERS)
         return response
 
     @app.get("/health/ready")
@@ -306,6 +349,37 @@ def create_app(
             return JSONResponse({"detail": "The API timed out. Start a new question."}, 504)
         except (httpx.RequestError, ValueError):
             return JSONResponse({"detail": "The API is temporarily unavailable."}, 502)
+
+    async def agent(request: Request):
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > 1_048_576:
+                raise HTTPException(413, "Request is too large.")
+        headers = {k: request.headers[k] for k in AGENT_REQUEST_HEADERS if k in request.headers}
+        started = time.perf_counter()
+        try:
+            result = await request.app.state.upstream.request(
+                request.method,
+                request.url.path,
+                params=request.query_params.multi_items(),
+                content=bytes(body),
+                headers=headers,  # never cookies, never the demo credential
+            )
+        except httpx.TimeoutException:
+            return JSONResponse({"detail": "The API timed out."}, 504)
+        except httpx.RequestError:
+            return JSONResponse({"detail": "The API is temporarily unavailable."}, 502)
+        finally:
+            request.state.timings.append(
+                f"web_agent;dur={(time.perf_counter() - started) * 1000:.3f}"
+            )
+        kept = {k: result.headers[k] for k in AGENT_RESPONSE_HEADERS if k in result.headers}
+        # OAuth redirects (to the consent page, then to the agent's callback) pass through.
+        return Response(result.content, status_code=result.status_code, headers=kept)
+
+    for path in AGENT_PATHS:
+        app.add_api_route(path, agent, methods=["GET", "POST", "OPTIONS", "DELETE"])
 
     app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))
     return app

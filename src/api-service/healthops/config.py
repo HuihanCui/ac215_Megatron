@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     # Records then reach that agent's model provider, so personal data needs an explicit opt-in.
     mcp_enabled: bool = True
     mcp_allow_personal_data: bool = False
+    # Public HTTPS origin of a synthetic deployment, e.g. the gateway's. When set, /mcp also
+    # offers OAuth 2.1 (discovery, registration, consent, PKCE) for hosted agents such as ChatGPT;
+    # consent grants the account below plus a private journal per connection.
+    mcp_public_url: str | None = None
+    mcp_oauth_account_name: str = "Synthetic web demo"
 
     # Request tracing (healthops.tracing). Off by default; "gcp" exports to Cloud Trace with the
     # workload's Google credentials, "console" prints spans. Spans hold timings, never content.

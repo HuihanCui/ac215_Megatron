@@ -514,3 +514,59 @@ def test_public_journal_requires_cookie_and_compatible_api(config):
         assert web.get(path, headers=headers).status_code == 503
         assert web.post("/api/v1/assistant/ask", headers=headers, json={}).status_code == 503
         assert calls == ["/v1/me"] * 3
+
+
+def test_agent_paths_keep_the_agents_token_and_never_add_the_demo_credential(config):
+    (config.parent / "credentials.json").write_text(
+        json.dumps({"token": "synthetic-secret", "user_id": "demo"})
+    )
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": {}})
+
+    app = create_app(
+        config_path=config,
+        transport=httpx.MockTransport(handler),
+        public_origin="https://demo.example",
+    )
+    with TestClient(app) as web:
+        web.cookies.set("__Host-healthops-visitor", "a" * 64)
+        response = web.post(
+            "/mcp",
+            headers={"Authorization": "Bearer agent-oauth-token", "MCP-Protocol-Version": "x"},
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        )
+    assert response.status_code == 200
+    (upstream,) = seen
+    assert upstream.url.path == "/mcp"
+    assert upstream.headers["authorization"] == "Bearer agent-oauth-token"
+    assert upstream.headers["mcp-protocol-version"] == "x"
+    assert "cookie" not in upstream.headers
+    assert b"synthetic-secret" not in json.dumps(dict(upstream.headers)).encode()
+
+
+def test_oauth_redirects_and_the_consent_policy_pass_through(config):
+    policy = "default-src 'none'; form-action 'self' https://chatgpt.example"
+
+    def handler(request):
+        if request.url.path == "/authorize":
+            return httpx.Response(302, headers={"Location": "https://demo.example/oauth/consent"})
+        return httpx.Response(
+            200, text="<form></form>", headers={"Content-Security-Policy": policy}
+        )
+
+    with client(config, handler) as web:
+        start = web.get("/authorize?client_id=c&state=s", follow_redirects=False)
+        page = web.get("/oauth/consent?request=r")
+        ui = web.get("/")
+    assert start.status_code == 302
+    assert start.headers["location"] == "https://demo.example/oauth/consent"
+    assert page.headers["content-security-policy"] == policy
+    assert "form-action 'self'" in ui.headers["content-security-policy"]  # the UI is unchanged
+
+
+def test_agent_request_size_is_bounded(config):
+    with client(config, lambda r: httpx.Response(200)) as web:
+        assert web.post("/mcp", content=b"x" * 1_048_577).status_code == 413

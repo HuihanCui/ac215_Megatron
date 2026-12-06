@@ -425,6 +425,10 @@ def render(
             HEALTHOPS_TRACE_EXPORTER="gcp",
             HEALTHOPS_TRACE_PROJECT=vertex_project,
         )
+    if public_origin:
+        # The gateway forwards /mcp and the OAuth endpoints; hosted agents such as ChatGPT
+        # discover the authorization server at this origin (healthops.mcp_oauth).
+        config["data"]["HEALTHOPS_MCP_PUBLIC_URL"] = public_origin
         phases["storage"].append(
             {
                 "apiVersion": "v1",

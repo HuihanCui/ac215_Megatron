@@ -13,24 +13,32 @@ only tool that uses a model and it shares the assistant's per-user rate limit.
 
 The transport is stateless Streamable HTTP with JSON responses: each POST is complete on its
 own, so any API replica behind the load balancer can serve any request.
+
+Two ways to authenticate. With ``HEALTHOPS_MCP_PUBLIC_URL`` set on a synthetic deployment, the
+server is also an OAuth 2.1 authorization server (``healthops.mcp_oauth``): hosted agents such
+as ChatGPT discover it, register, ask the person for consent and receive tokens for the demo
+account plus a private journal for that connection. Without it, clients send a HealthOps API
+token in the Authorization header. Both resolve to the same identity: whose records are read
+and whose journal is written, never a tool argument.
 """
 
 import asyncio
 import json
 from contextvars import ContextVar
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
+from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from healthops.auth import current_user
 from healthops.schemas import Metric
@@ -39,6 +47,7 @@ from healthops.timing import span
 PATH = "/mcp"
 CURRENT_USER: ContextVar[UUID | None] = ContextVar("mcp_user", default=None)
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
+ALL_SCOPES = frozenset({"healthops:read", "journal:write"})
 INSTRUCTIONS = """HealthOps holds one person's synthetic wearable records from two channels
 (Apple Health as healthkit, Google Health as google_health) and their workout and meal journal.
 Dates are local calendar days (YYYY-MM-DD) in the given IANA timezone; windows are at most
@@ -62,11 +71,29 @@ def _timezone(name: str) -> str:
     return name
 
 
-def _user() -> UUID:
-    user = CURRENT_USER.get()
-    if user is None:  # unreachable behind BearerUser; kept as a hard stop
+def _identity() -> tuple[UUID, UUID, frozenset[str]]:
+    """Records owner, journal owner and scopes of the current request."""
+    if (user := CURRENT_USER.get()) is not None:  # API token in the header
+        return user, user, ALL_SCOPES
+    token = get_access_token()  # OAuth (or API token) checked by the SDK's bearer middleware
+    if token is None or not token.subject:
         raise ToolError("Not authenticated")
-    return user
+    return UUID(token.subject), UUID((token.claims or {})["owner"]), frozenset(token.scopes)
+
+
+def _user() -> UUID:
+    return _identity()[0]
+
+
+class NewEntry(BaseModel):
+    kind: Literal["workout", "meal"]
+    day: date
+    note: str = Field(min_length=1, max_length=500, description="The person's own words")
+    activity: str | None = Field(
+        default=None,
+        description="Workout catalog ID such as squat or lat_pulldown; omit to map it from note",
+    )
+    duration: str | None = Field(default=None, max_length=100, description="Workouts only")
 
 
 class BearerUser:
@@ -136,15 +163,42 @@ def _overall(verdicts: list[str]) -> str:
     return "mixed"
 
 
-def build(app):
-    """Create the MCP server over the application's toolbox and assistant."""
+def build(app, *, provider=None):
+    """Create the MCP server over the application's toolbox and assistant.
+
+    ``provider`` (healthops.mcp_oauth.Provider) turns on the OAuth authorization endpoints.
+    """
     from healthops.assistant.cards import build_cards
 
+    auth = {}
+    if provider is not None:
+        from mcp.server.auth.settings import (
+            AuthSettings,
+            ClientRegistrationOptions,
+            RevocationOptions,
+        )
+
+        from healthops.mcp_oauth import READ, SCOPES
+
+        auth = dict(
+            auth_server_provider=provider,
+            auth=AuthSettings(
+                issuer_url=provider.public_url,
+                resource_server_url=provider.resource,
+                required_scopes=[READ],
+                client_registration_options=ClientRegistrationOptions(
+                    enabled=True, valid_scopes=SCOPES, default_scopes=SCOPES
+                ),
+                revocation_options=RevocationOptions(enabled=True),
+                validate_token_resource=False,  # load_access_token checks the resource itself
+            ),
+        )
     server = MCPServer(
         name="HealthOps",
         title="HealthOps wearable and journal records",
         instructions=INSTRUCTIONS,
-        version="0.1.0",
+        version="0.2.0",
+        **auth,
     )
 
     async def run(tool, arguments, timezone, provider=None):
@@ -230,11 +284,11 @@ def build(app):
         """Workouts and meals the person logged on one day, with mapped body regions."""
         from healthops.journal import query_journal
 
-        user = _user()
+        owner = _identity()[1]
 
         def read():
             with app.state.session_factory() as session:
-                return query_journal(day, user, session)
+                return query_journal(day, owner, session)
 
         with span("mcp_read_journal_day"):
             rows = await asyncio.to_thread(read)
@@ -343,29 +397,143 @@ def build(app):
             "channels": channels,
         }
 
+    @server.tool(
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=False, idempotent_hint=False
+        )
+    )
+    async def log_journal_entries(
+        entries: Annotated[list[NewEntry], Field(min_length=1, max_length=10)],
+        timezone: TimezoneArg = "UTC",
+    ) -> dict[str, Any]:
+        """Save workouts or meals the person reported doing or eating, in their journal.
+
+        Log only what the person said happened, after they confirm. Dates are local days
+        within the last 93 days. Returns the saved entries with ids for delete_journal_entry."""
+        from healthops.journal import (
+            REGIONS,
+            Entry,
+            resolve_exercise,
+            save_journal_events,
+            workout_regions,
+        )
+
+        _, owner, scopes = _identity()
+        if "journal:write" not in scopes:
+            raise ToolError("This connection was not granted journal:write")
+        today = datetime.now(ZoneInfo(_timezone(timezone))).date()
+        saved = []
+        for item in entries:
+            if not today - timedelta(days=93) <= item.day <= today:
+                raise ToolError(f"{item.day} is outside the last 93 days ending {today}")
+            if item.kind == "meal":
+                if item.activity not in (None, "unknown") or item.duration:
+                    raise ToolError("Meals take no activity or duration")
+                activity = "unknown"
+            elif item.activity is None:
+                activity = resolve_exercise(item.note)
+            elif item.activity in REGIONS:
+                activity = item.activity
+            else:
+                raise ToolError(f"Unknown activity {item.activity!r}; omit it to map from note")
+            saved.append(
+                Entry(
+                    id=uuid4(),
+                    day=item.day,
+                    kind=item.kind,
+                    note=item.note,
+                    activity=activity,
+                    duration_text=item.duration if item.kind == "workout" else None,
+                )
+            )
+
+        def write():
+            with app.state.session_factory() as session:
+                save_journal_events(saved, owner, session)
+
+        with span("mcp_log_journal_entries"):
+            await asyncio.to_thread(write)
+        return {
+            "saved": [
+                dict(id=str(e.id), day=str(e.day), kind=e.kind, note=e.note, activity=e.activity)
+                | dict(
+                    regions=["digestive"]
+                    if e.kind == "meal"
+                    else workout_regions(e.activity, e.note)
+                )
+                for e in saved
+            ]
+        }
+
+    @server.tool(
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=True, idempotent_hint=True
+        )
+    )
+    async def delete_journal_entry(entry_id: UUID) -> dict[str, Any]:
+        """Delete one journal entry by id, for example to undo a wrong log."""
+        from sqlalchemy import text
+
+        _, owner, scopes = _identity()
+        if "journal:write" not in scopes:
+            raise ToolError("This connection was not granted journal:write")
+
+        def delete():
+            with app.state.session_factory() as session:
+                result = session.execute(
+                    text("DELETE FROM journal_events WHERE user_id=:owner AND id=:id"),
+                    {"owner": owner, "id": entry_id},
+                )
+                session.commit()
+                return result.rowcount
+
+        with span("mcp_delete_journal_entry"):
+            deleted = await asyncio.to_thread(delete)
+        return {"deleted": deleted}
+
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))
-    async def ask_healthops(question: str, timezone: TimezoneArg = "UTC") -> dict[str, Any]:
+    async def ask_healthops(
+        question: str,
+        timezone: TimezoneArg = "UTC",
+        conversation_id: UUID | None = None,
+        conversation_version: int | None = None,
+    ) -> dict[str, Any]:
         """Ask the HealthOps assistant a question about the records in plain language.
 
         It routes, queries and verifies with its own model (Gemini) and returns the answer
         with evidence cards. Slower and rate limited; prefer the data tools when you can.
-        Journal entries are read with read_journal_day; this tool never writes."""
+        When it asks a clarifying question, answer by calling again with the returned
+        conversation_id and conversation_version. Journal entries are read with
+        read_journal_day; this tool never writes."""
         from healthops.assistant.contracts import AskRequest
-        from healthops.assistant.conversations import ConversationStore
+        from healthops.assistant.conversations import ConversationConflict, ConversationStore
         from healthops.assistant.routed import RoutedAssistant
 
         assistant = app.state.assistant
         if assistant is None:
             raise ToolError("The HealthOps assistant has no model configured on this server")
-        user = _user()
+        records, owner, _ = _identity()
         limiter = app.state.assistant_limiter
-        if not await asyncio.to_thread(limiter.allow, user):
-            wait = await asyncio.to_thread(limiter.retry_after_seconds, user)
+        if not await asyncio.to_thread(limiter.allow, owner):
+            wait = await asyncio.to_thread(limiter.retry_after_seconds, owner)
             raise ToolError(f"Rate limit reached; retry in {wait} s")
-        request = AskRequest(question=question[:2000], timezone=_timezone(timezone))
+        try:
+            request = AskRequest(
+                question=question[:2000],
+                timezone=_timezone(timezone),
+                conversation_id=conversation_id,
+                conversation_version=conversation_version,
+            )
+        except ValueError as exc:
+            raise ToolError(str(exc).splitlines()[0]) from None
         store = ConversationStore(app.state.session_factory)
-        response = await RoutedAssistant(assistant, store).ask(request, user)
-        return {
+        try:
+            response = await RoutedAssistant(assistant, store).ask(
+                request, owner, records_owner=records
+            )
+        except ConversationConflict:
+            raise ToolError("That clarification expired or was answered; ask again") from None
+        result = {
             "status": response.status,
             "completion_status": response.completion_status,
             "answer": response.answer,
@@ -375,15 +543,33 @@ def build(app):
                 for c in response.cards
             ],
         }
+        if response.conversation_id:
+            result |= dict(
+                conversation_id=str(response.conversation_id),
+                conversation_version=response.conversation_version,
+            )
+        return result
 
     return server
 
 
 def mount(app):
-    """Serve the MCP server at ``/mcp`` and return it; the caller runs its session manager."""
+    """Serve MCP (and OAuth, when configured) and return the server.
+
+    Call last in create_app: in OAuth mode the SDK's application is mounted at the root and
+    answers every path that no earlier route matched. The caller runs its session manager.
+    """
     from starlette.routing import Route
 
-    server = build(app)
+    from healthops.mcp_oauth import Provider, consent_router
+
+    settings = app.state.settings
+    provider = None
+    if settings.mcp_public_url and settings.data_mode == "synthetic":
+        provider = Provider(
+            app.state.session_factory, settings.mcp_public_url, settings.mcp_oauth_account_name
+        )
+    server = build(app, provider=provider)
     # Every request carries a bearer token, so a page rebinding DNS to this host still cannot
     # authenticate. The SDK's localhost-only Host check would reject the cluster's host names.
     http_app = server.streamable_http_app(
@@ -392,6 +578,10 @@ def mount(app):
         json_response=True,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
-    endpoint = next(route.endpoint for route in http_app.routes if route.path == PATH)
-    app.router.routes.append(Route(PATH, BearerUser(endpoint, app.state.session_factory)))
+    if provider is None:
+        endpoint = next(route.endpoint for route in http_app.routes if route.path == PATH)
+        app.router.routes.append(Route(PATH, BearerUser(endpoint, app.state.session_factory)))
+    else:
+        app.include_router(consent_router(provider))
+        app.mount("/", http_app)
     return server
