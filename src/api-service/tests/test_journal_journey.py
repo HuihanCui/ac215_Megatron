@@ -406,3 +406,118 @@ def test_body_map_refines_each_area_without_losing_journal_entries(client, crede
     assert regions()["\u9ad8\u4f4d\u4e0b\u62c9"] == {"lats"}
     assert regions()["unmapped movement"] == set()
     assert len(regions()) == 5
+
+
+def test_model_classifies_correction_and_undo_in_any_wording(migrated_database, credentials):
+    """On the Vertex path undo and correction come from the intake model, not fixed phrases."""
+    from fastapi.testclient import TestClient
+    from test_assistant import call
+
+    from healthops.assistant.model import ModelTurn, ScriptedChatModel
+    from healthops.config import Settings
+    from healthops.main import create_app
+
+    def event(note, activity, date_text):
+        return dict(
+            kind="workout",
+            day="2026-11-30",
+            date_text=date_text,
+            note=note,
+            activity=activity,
+            duration_text="",
+        )
+
+    log = call(
+        "classify_journal_turn",
+        intent="log",
+        language="en",
+        events=[event("bench press", "bench_press", "today")],
+    )
+    correct = call(
+        "classify_journal_turn",
+        intent="correct",
+        language="en",
+        events=[event("lat pulldowns", "lat_pulldown", "")],
+    )
+    undo = call("classify_journal_turn", intent="undo", language="en", events=[])
+    model = ScriptedChatModel([ModelTurn(tool_calls=[c]) for c in [log, correct, undo]])
+    settings = Settings(
+        database_url=migrated_database,
+        assistant_model_backend="vertex",
+        data_mode="synthetic",
+        assistant_allow_today_override=True,
+    )
+    headers = credentials[0] | {"X-HealthOps-Data-Kind": "synthetic"}
+    with TestClient(create_app(settings, chat_model=model)) as client:
+
+        def ask(question, **kwargs):
+            result = client.post(
+                "/v1/assistant/ask",
+                headers=headers,
+                json={"question": question, "today": "2026-11-30", "timezone": "UTC", **kwargs},
+            )
+            result.raise_for_status()
+            return result.json()
+
+        def rows():
+            return client.get("/v1/journal/events?day=2026-11-30", headers=headers).json()
+
+        receipt = ask("Did some bench press today.")["journal_receipt"]
+        (saved,) = rows()
+        # Neither wording below is one of the offline fixed commands.
+        result = ask("Oops, it was lat pulldowns rather than bench.", journal_receipt=receipt)
+        assert result["journal_receipt"] == receipt
+        (corrected,) = rows()
+        assert (corrected["id"], corrected["activity"], corrected["note"]) == (
+            saved["id"],
+            "lat_pulldown",
+            "lat pulldowns",
+        )
+        result = ask("Scratch that entry, please.", journal_receipt=receipt)
+        assert result["answer"] == "Entry removed: 1"
+        assert rows() == []
+
+
+@pytest.mark.parametrize(
+    "events",
+    [
+        [],
+        [dict(kind="meal", activity="unknown", note="lat pulldowns")],
+        [dict(kind="workout", activity="unknown", note="lat pulldowns")],
+    ],
+)
+def test_invalid_model_correction_changes_nothing(migrated_database, credentials, events):
+    from fastapi.testclient import TestClient
+    from test_assistant import call
+
+    from healthops.assistant.model import ModelTurn, ScriptedChatModel
+    from healthops.config import Settings
+    from healthops.main import create_app
+
+    events = [e | dict(day="2026-11-30", date_text="", duration_text="") for e in events]
+    turn = ModelTurn(
+        tool_calls=[call("classify_journal_turn", intent="correct", language="en", events=events)]
+    )
+    settings = Settings(
+        database_url=migrated_database,
+        assistant_model_backend="vertex",
+        data_mode="synthetic",
+        assistant_allow_today_override=True,
+    )
+    entry = dict(id=str(uuid4()), day="2026-11-30", kind="workout", activity="squat", note="x")
+    with TestClient(create_app(settings, chat_model=ScriptedChatModel([turn, turn]))) as client:
+        headers = credentials[0] | {"X-HealthOps-Data-Kind": "synthetic"}
+        client.post("/v1/journal/events", json=entry, headers=headers).raise_for_status()
+        result = client.post(
+            "/v1/assistant/ask",
+            headers=headers,
+            json={
+                "question": "Make that lat pulldowns.",
+                "timezone": "UTC",
+                "today": "2026-11-30",
+                "journal_receipt": str(uuid4()),
+            },
+        )
+        assert result.status_code == 503
+        (row,) = client.get("/v1/journal/events?day=2026-11-30", headers=headers).json()
+        assert row["activity"] == "squat"

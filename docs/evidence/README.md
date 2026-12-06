@@ -6,6 +6,7 @@ in ignored local directories; these summaries contain only publishable aggregate
 
 | Evidence | Environment | What it establishes | What it does not establish |
 | --- | --- | --- | --- |
+| [Gemini latency on the public demo](gemini-public-latency-20261204.md) | Public classroom demo, Vertex Gemini 3.5 Flash-Lite | Median 1.70 s on the two serving-comparison questions; per-stage spans showing two model calls on the fast path | Latency of the full 123-case set, the current router revision, equal-settings model comparison |
 | [Serving comparison](serving-l4-comparison-20261126.md) | One isolated L4, deleted after testing | Actual vLLM/LoRA and Ollama/merged-Writer question timings and accepted outputs | Framework-only speed, concurrent load capacity, clinical quality |
 | [Coverage inventory](ms5-coverage-20261126.md) | Local service suites; training in Linux | Current local coverage, untested functions and linked green CI | Successful cloud delivery |
 | [Kubernetes baseline](kubernetes-local-20261126.md) | Local kind cluster and Mac Ollama | Bootstrap, real Writer QA, idempotency and replica scaling | Public cloud hosting, network-policy enforcement or multi-node availability |

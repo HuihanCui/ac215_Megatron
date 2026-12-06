@@ -72,10 +72,13 @@ def pair_cards(cards, next_day=False):
     return result
 
 
-def explain_pairs(state, next_day=False, providers=None):
+def explain_pairs(state, next_day=False, providers=None, metric_pairs=None):
+    """Describe within-source pairs; optionally only some providers or metric pairs."""
     pairs = pair_cards(build_cards(state.evidence), next_day)
     if providers is not None:
         pairs = [series for series in pairs if series["provider"] in providers]
+    if metric_pairs is not None:
+        pairs = [s for s in pairs if frozenset((s["x_metric"], s["y_metric"])) in metric_pairs]
     state.paired_analysis = {"series": pairs, "reference": None, "agent_status": "not_run"}
     summaries = []
     for series in pairs:

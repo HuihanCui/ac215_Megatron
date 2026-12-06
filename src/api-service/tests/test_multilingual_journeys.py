@@ -45,7 +45,8 @@ def check_entries(actual, expected):
 
 @pytest.mark.skipif(not os.getenv("HEALTHOPS_EVAL_VERTEX_PROJECT"), reason="Live Vertex opt-in")
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
-def test_live_journey(case, migrated_database, credentials, record, engine):
+def test_live_journey(case, migrated_database, credentials, record, engine, live_eval):
+    live_eval.case(case["id"], "multilingual_journeys")
     settings = Settings(
         database_url=migrated_database,
         environment="local",
@@ -94,7 +95,7 @@ def test_live_journey(case, migrated_database, credentials, record, engine):
                 client.post(
                     "/v1/observations/batch", headers=headers, json={"observations": [obs]}
                 ).raise_for_status()
-            response = client.post("/v1/assistant/ask", headers=headers, json=args)
+            response = live_eval.ask(client, headers, args)
             response.raise_for_status()
             answer = response.json()
             after = rows()

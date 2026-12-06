@@ -65,21 +65,36 @@ def test_regular_association_needs_no_agent(monkeypatch):
     assert "1.00" in state.answer
 
 
-def test_starter_questions_resolve_window_without_a_model():
+def test_only_form_replies_skip_the_router():
     from datetime import date
 
     from healthops.assistant.routing import structured_summary
     from healthops.assistant.time_semantics import resolve
 
     semantics = resolve("America/New_York", date(2026, 12, 1))
-    for question, days in (
-        ("How did my resting heart rate change over the past 7 days?", 7),
-        ("How have my sleep duration and steps varied over the past 15 days?", 15),
-        ("Was my HRV RMSSD related to my sleep duration over the past 30 days?", 30),
+    # The clarification form submits option ids; that machine-readable reply needs no model.
+    for reply, days in (
+        ("resting_heart_rate; past 7 days", 7),
+        ("sleep_duration, steps; past 15 days", 15),
+        ("hrv_rmssd, sleep_duration; past 30 days", 30),
     ):
-        spec = structured_summary([{"role": "user", "content": question}], semantics)
+        spec = structured_summary([{"role": "user", "content": reply}], semantics)
         assert (spec.window.end_date - spec.window.start_date).days + 1 == days
         assert not spec.unresolved_fields
+    # Natural-language questions, including browser suggestions, are left to the router.
+    for question in (
+        "How did my resting heart rate change over the past 7 days?",
+        "Was my HRV RMSSD related to my sleep duration over the past 30 days?",
+        "Why does Fitbit show heart rate but HealthOps does not",
+    ):
+        assert structured_summary([{"role": "user", "content": question}], semantics) is None
+    # A form reply inside a longer dialogue is merged by the router, not shortcut here.
+    dialogue = [
+        {"role": "user", "content": "How have I been?"},
+        {"role": "assistant", "content": "Which metrics?"},
+        {"role": "user", "content": "steps; past 7 days"},
+    ]
+    assert structured_summary(dialogue, semantics) is None
 
 
 def test_sparse_pairs_estimate_only_with_observed_variation():

@@ -194,7 +194,7 @@ class RequestSpec(BaseModel):
     public_kind: Literal["definition", "guidance"] = "definition"
     language: Literal["en", "zh", "es", "it", "fr"]
     unresolved_fields: list[str]
-    router_version: str = "2026-11-29.2"
+    router_version: str = "2026-12-05.2"
 
 
 ALIASES = {
@@ -447,9 +447,9 @@ Assistant: Which single day should I reconcile?
 User: resting_heart_rate; yesterday
 route_request({"decision":"ready","task":"device_reconciliation","metrics":["resting_heart_rate"],
 "time_phrase":"yesterday","baseline_phrase":"","language":"en","reason":"none"})
-User: Reconcile my steps over the past 30 days.
-route_request({"decision":"unsupported","task":"device_reconciliation","metrics":["steps"],
-"time_phrase":"past 30 days","baseline_phrase":"","language":"en","reason":"out_of_scope"})
+User: Reconcile my sleep duration across the past 7 days.
+route_request({"decision":"unsupported","task":"device_reconciliation","metrics":["sleep_duration"],
+"time_phrase":"past 7 days","baseline_phrase":"","language":"en","reason":"out_of_scope"})
 User: Reconcile HRV yesterday.
 route_request({"decision":"unsupported","task":"unknown","metrics":[],
 "time_phrase":"yesterday","baseline_phrase":"","language":"en","reason":"out_of_scope"})
@@ -471,8 +471,8 @@ route_request({"decision":"ready","task":"comparison","metrics":["exercise_durat
 User: How did my resting heart rate change from 2026-09-02 to 2026-09-08?
 route_request({"decision":"ready","task":"summary","metrics":["resting_heart_rate"],
 "time_phrase":"2026-09-02 to 2026-09-08","baseline_phrase":"","language":"en","reason":"none"})
-User: Compare my resting heart rate this week with an earlier period.
-route_request({"decision":"needs_clarification","task":"comparison","metrics":["resting_heart_rate"],
+User: How does my exercise duration this week compare with an earlier period?
+route_request({"decision":"needs_clarification","task":"comparison","metrics":["exercise_duration"],
 "time_phrase":"this week","baseline_phrase":"","language":"en","reason":"none"})
 User: Which measurements exist this week?
 route_request({"decision":"ready","task":"availability","metrics":[],
@@ -480,7 +480,7 @@ route_request({"decision":"ready","task":"availability","metrics":[],
 User: Define RMSSD using the reference library.
 route_request({"decision":"ready","task":"reference","metrics":[],
 "time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
-User: How many minutes of moderate activity per week do guidelines recommend?
+User: What daily step count do public activity guidelines mention for adults?
 route_request({"decision":"ready","task":"reference","metrics":[],
 "time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
 User: What are the limitations of the HealthOps reconciliation model?
@@ -489,13 +489,13 @@ route_request({"decision":"ready","task":"reference","metrics":[],
 User: Explain model uncertainty and tell me whether my heart rate means I am sick.
 route_request({"decision":"unsupported","task":"unknown","metrics":[],
 "time_phrase":"","baseline_phrase":"","language":"en","reason":"medical_advice"})
-User: What does the card warning overlapping_intervals mean?
+User: Explain the interval_crosses_day_boundary warning shown on a card.
 route_request({"decision":"ready","task":"reference","metrics":[],
 "time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
-User: Why are Apple Health and Google Health shown as separate lines?
+User: Why does each data channel get its own line on the chart?
 route_request({"decision":"ready","task":"reference","metrics":[],
 "time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
-User: What does sample mean on a daily card mean?
+User: Explain what interval_total_sum means on a daily card.
 route_request({"decision":"ready","task":"reference","metrics":[],
 "time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
 User: My resting heart rate is 95 bpm. Is that normal for me?
@@ -517,24 +517,20 @@ route_request({"decision":"unsupported","task":"unknown","metrics":[],
 
 
 def structured_summary(messages, semantics):
-    """Recognize fully specified metric lists and the supported starter questions."""
+    """Recognize the clarification form's machine-readable reply, never natural language.
+
+    The form submits option ids such as ``steps, sleep_duration; past 30 days``
+    (see ``clarification_form``). Free-text questions, including the browser's suggested
+    questions, always go through the model router so that evaluation scores measure routing.
+    """
     if len(messages) != 1:
         return None
     text = messages[0]["content"].strip()
     match = re.fullmatch(r"([a-z_]+(?:, *[a-z_]+)*); *(past (?:7|15|30) days)", text)
-    if match:
-        names = [name.strip() for name in match[1].split(",")]
-        phrase = match[2]
-    else:
-        starters = {
-            "how did my resting heart rate change": ["resting_heart_rate"],
-            "how have my sleep duration and steps varied": ["sleep_duration", "steps"],
-            "was my hrv rmssd related to my sleep duration": ["hrv_rmssd", "sleep_duration"],
-        }
-        question = re.fullmatch(r"(.+?) over the (past (?:7|15|30) days)\??", text.lower())
-        if not question or question[1] not in starters:
-            return None
-        names, phrase = starters[question[1]], question[2]
+    if not match:
+        return None
+    names = [name.strip() for name in match[1].split(",")]
+    phrase = match[2]
     if len(names) > 8 or any(name not in METRIC_ALIASES for name in names):
         return None
     window = resolve_window(quoted_window(phrase), [text], semantics, 93)
@@ -554,24 +550,6 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
     schema = router_tool_schema()
     prompt = ROUTER_PROMPT
     if getattr(model.info, "name", "").startswith("google/gemini-"):
-        if len(messages) == 1 and re.fullmatch(
-            r"why (?:does|can) (?:my )?fitbit (?:show|record) (?:my )?heart rate "
-            r"(?:but|when) healthops (?:does not|doesn't|cannot|can't)\??",
-            messages[0]["content"].strip(),
-            re.I,
-        ):
-            return (
-                "ready",
-                RequestSpec(
-                    intent="reference",
-                    metrics=[],
-                    window=None,
-                    baseline=None,
-                    language="en",
-                    unresolved_fields=[],
-                ),
-                "out_of_scope",
-            )
         structured = structured_summary(messages, semantics)
         if structured is not None:
             return "ready", structured, "out_of_scope"
@@ -586,7 +564,8 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
             "Project methodology, including interpreting a device reconciliation estimate, "
             "uses reference with empty public_topic. "
             "For a conditional comparison followed by association, use task comparison, "
-            "both metrics and both exact time phrases. Fill condition_metric with the metric "
+            "the trigger metric plus every follow-up metric, and both exact time phrases. "
+            "Fill condition_metric with the metric "
             "whose change must be checked and condition_direction with the trigger direction. "
             "For example: Did RMSSD drop this week versus last week? If so, check its "
             "relationship with sleep duration. Trigger metric hrv_rmssd, direction lower. "
@@ -698,7 +677,7 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
             missing.append("metrics")
     conditional = (
         p.intent == "comparison"
-        and len(confirmed_metrics) == 2
+        and len(confirmed_metrics) >= 2
         and p.condition_metric in confirmed_metrics
         and p.condition_direction
         and re.search(

@@ -1,7 +1,8 @@
 """System prompt for the single-turn assistant. Versioned so evaluations are comparable."""
 
-# Scoped retrieval and precise definitions; source text stays withheld.
-PROMPT_VERSION = "2026-11-29.2"
+# .1: router examples no longer copy evaluation questions; free text always reaches the router.
+# .2: a conditional request may name several follow-up metrics.
+PROMPT_VERSION = "2026-12-05.2"
 
 DISCLAIMER = (
     "Explore your records and find sourced guidance on everyday health habits. "

@@ -1,0 +1,116 @@
+# Assistant evaluation
+
+This page states what the live assistant evaluation contains, how a case passes, how results
+are summarized and which results are on record. Every case uses synthetic users and data.
+
+## What is evaluated
+
+The live evaluation for the Gemini workflow has 133 cases in five banks under
+[`src/api-service/eval/`](../src/api-service/eval). Each case runs on its own synthetic
+account through the authenticated API.
+
+| Bank | Cases | A case passes when |
+| --- | ---: | --- |
+| `journal_tool_questions.synthetic.jsonl` | 90 | Its required operation (ten cases each for daily summary, period comparison, availability, device reconciliation, project reference, paired records, public definition, public guidance and journal query) succeeded on usable data, and the turn wrote nothing |
+| `journal_multitool.synthetic.jsonl` | 5 | Both required operations succeeded, the literal expected values appear in the answer, and stated absences (no steps, no meal) hold in the evidence. Its `reject` notes are for a human reviewer and are not scored |
+| `assistant_multilingual_journeys.synthetic.jsonl` | 18 | Every turn of a multi-turn journal journey (25 turns, five languages) saved, corrected, undid or read exactly the expected entries, compared with the database; read-only turns wrote nothing |
+| `workout_metric.synthetic.jsonl` | 10 | After a logged workout, the wearable reading on the right day (training dates, day offset, value and baseline) was reported |
+| `conditional_analysis.synthetic.jsonl` | 10 | The Deep Agents analysis completed: the trigger was recognized and checked first, an association was computed for each named follow-up metric only when a source met the trigger, and only for those sources |
+
+The conditional bank, added on 2026-12-05, is the only bank that reaches the Deep Agents
+path; the other 123 cases are answered by deterministic tools after routing, or by the journal
+intake. Older banks in the same folder (development, held-out, routed, reconciliation,
+reference and writer sets) belong to earlier model configurations; their results are in
+[`src/api-service/eval/RESULTS.md`](../src/api-service/eval/RESULTS.md) and the
+[evidence index](evidence/README.md).
+
+Scoring rules are code, next to each bank's live test:
+[`test_journal_banks_live.py`](../src/api-service/tests/test_journal_banks_live.py),
+[`test_multilingual_journeys.py`](../src/api-service/tests/test_multilingual_journeys.py),
+[`test_workout_metric_journeys.py`](../src/api-service/tests/test_workout_metric_journeys.py)
+and [`test_conditional_analysis.py`](../src/api-service/tests/test_conditional_analysis.py).
+Fixtures are checked without a model in CI: a scripted run must load each history and score as
+the live run would, and a scripted agent that follows the tool contract passes all ten
+conditional cases.
+
+## Running it
+
+From `src/api-service/`:
+
+```bash
+uv run python scripts/eval_live.py --check
+uv run python scripts/eval_live.py
+```
+
+`--check` lists missing settings and calls nothing. A run needs the dedicated test database
+(`HEALTHOPS_TEST_DATABASE_URL`, database `healthops_test`), `HEALTHOPS_EVAL_VERTEX_PROJECT`
+with Application Default Credentials, the Ollama embedder for project-reference cases
+(`HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL`; the runner ingests the project documents into the
+test database) and the reconciliation model for reconciliation cases
+(`HEALTHOPS_RECONCILE_MODEL_DIR`). Without the last two the runner stops unless
+`--allow-missing` is given, which excludes those cases and records the exclusion. Public
+definition and guidance cases fetch public sources over the network.
+
+The runner writes one JSON line per case, `summary.json` and `summary.md` to
+`src/api-service/.local/eval/live-<timestamp>/`, which Git ignores. The summary names the
+revision, model, prompt version and router version.
+
+## How results are summarized
+
+Each case row holds pass or fail, the latency of every request it sent and its token counts.
+[`src/api-service/eval/stats.py`](../src/api-service/eval/stats.py) turns the rows into:
+
+- **Pass rate with a Wilson 95% interval.** A perfect 133/133 is compatible with a true pass
+  rate as low as 97.2%, so the interval is reported next to the count.
+- **Latency p50 and p95 over requests.** Half of the requests finished within p50 and 95%
+  within p95. Multi-turn cases contribute one latency per turn, so the run has more latency
+  samples than cases. p95 rests on the slowest few percent of requests.
+- **Bootstrap 95% intervals for p50 and p95.** Requests are resampled with replacement
+  10,000 times and the statistic recomputed; the middle 95% of those values is the interval.
+
+Latency is measured around each call to the in-process API, so it includes every model call
+and database query but no network between a client and the API.
+
+All of this comes from a single run: the latencies are recorded while the cases are scored,
+so percentiles and intervals add no model calls. Repeating the whole run measures a different
+thing, the variation between runs caused by model nondeterminism and network conditions, and
+multiplies the model cost by the number of repetitions. A release check needs one run; a
+published comparison between configurations is stronger with three.
+
+Token counts cover the journal intake, router and tool-loop calls, and the Deep Agents turns
+(recorded on the `conditional_agent` timing span). A run's cost is the token totals multiplied
+by the Vertex AI price list for the model used. On the fast path one request used about 5,100
+prompt tokens and 110 completion tokens in December 2026
+([record](evidence/gemini-public-latency-20261204.md)).
+
+## Results on record
+
+| Date | Revision | Cases | Result | Latency | Raw outputs |
+| --- | --- | ---: | --- | --- | --- |
+| 2026-12-02 | [`95704ee`](https://github.com/HuihanCui/ac215_Megatron/commit/95704ee47c46ec4eed1b366d3ad382e3d34ba3eb) | 113 (90 + 5 + 18) | 113 met their scoring criteria | not recorded | not retained in the repository |
+| 2026-12-04 | public demo, prompt `2026-11-29.2` | 2 questions × 4 | latency probe only | median 1.70 s ([record](evidence/gemini-public-latency-20261204.md)) | ignored local directory |
+
+The 2026-12-02 run predates the workout-date and conditional banks, and its scoring script
+is not in the repository; the scoring rules above were written on 2026-12-05. No run of the
+current 133 cases is on record yet, and neither result describes the current revision.
+
+## Keeping evaluation questions out of the code
+
+A question copied into a router example or a regular expression is answered from memory, so
+its score says nothing about new questions. On 2026-12-05 the router lost three such
+shortcuts: an exact-match rule for one reference question, a table of suggested questions
+that skipped the model (two of them matched evaluation cases), and six prompt examples that
+repeated evaluation questions word for word. Undo and correction requests, which only fixed
+command phrases could trigger, are now classified by the journal intake model in any wording.
+
+[`tests/test_eval_contamination.py`](../src/api-service/tests/test_eval_contamination.py)
+fails when any seven-word phrase (eight characters for Chinese) of an evaluation question
+appears in the application code, including text written with `\uXXXX` escapes. One listed
+exception remains: the offline backend, which has no model, still accepts fixed correction
+commands, and one journey turn begins with one of them. The live evaluation runs the Vertex
+path, which never consults those commands.
+
+## Next run
+
+Run `scripts/eval_live.py` on the current revision and replace the table above with its pass
+rate, p50 and p95 and their intervals.

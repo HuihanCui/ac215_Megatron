@@ -39,8 +39,9 @@ class ProposedEvent(BaseModel):
 
 class JournalDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    intent: Literal["log", "other", "clarify"] = Field(
-        description="log for self-reported eating or exercise, other for unrelated turns,"
+    intent: Literal["log", "other", "clarify", "undo", "correct"] = Field(
+        description="log for self-reported eating or exercise, undo to remove the entry just"
+        " saved, correct to replace the exercise just saved, other for unrelated turns,"
         " clarify for ambiguous reports"
     )
     language: Literal["en", "zh", "es", "it", "fr"]
@@ -168,8 +169,12 @@ For other questions about wearable measurements (heart rate, steps, sleep, energ
 comparisons and educational questions, use classify_journal_turn with intent=other and events=[].
 Words like "recorded" and a date also occur in device questions. Only choose read_journal_day
 when the user is asking for meal or exercise entries from the journal.
-For other messages call classify_journal_turn. A question, hypothetical, negation,
-plan, advice request, correction, undo or clarification selection is other, with no events.
+For other messages call classify_journal_turn. A request to take back or delete the entry
+just saved is undo, with no events. A request to change the exercise just saved into another
+one is correct, with exactly one workout event for the replacement exercise: note copies its
+words verbatim, day is today and date_text and duration_text are empty. A new activity added
+alongside the saved one is a log, not a correction. A question, hypothetical, negation,
+plan, advice request or clarification selection is other, with no events.
 For an ambiguous mixed write request or unclear time that prevents accurate logging,
 choose clarify, no events.
 For a pure log, events is an array of objects. Each object has all six fields:
@@ -268,8 +273,14 @@ def parse_call(call, question, clock, message_id):
     if call.name != "classify_journal_turn":
         raise ValueError("Invalid intake function")
     decision = JournalDecision.model_validate_json(call.arguments_json)
-    if bool(decision.events) != (decision.intent == "log"):
+    if bool(decision.events) != (decision.intent in {"log", "correct"}):
         raise ValueError("Inconsistent journal decision")
+    if decision.intent == "correct" and (
+        len(decision.events) != 1
+        or decision.events[0].kind != "workout"
+        or decision.events[0].activity == "unknown"
+    ):
+        raise ValueError("A correction names one catalogued exercise")
     entries = []
     for index, event in enumerate(decision.events):
         if (
@@ -453,4 +464,7 @@ async def handle_journal(assistant, body, clock, owner, request, records_owner):
         request,
         classified=True,
         report=(language, entries) if intent == "log" else None,
+        edit=(intent, language, entries[0] if entries else None)
+        if intent in {"undo", "correct"}
+        else None,
     )

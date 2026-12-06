@@ -124,7 +124,7 @@
     "intent": "summary",
     "language": "en",
     "metrics": [],
-    "router_version": "2026-11-29.2",
+    "router_version": "2026-12-05.2",
     "unresolved_fields": [
       "metrics",
       "time_range"

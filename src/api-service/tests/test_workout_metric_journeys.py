@@ -21,7 +21,8 @@ CASES = [
 
 @pytest.mark.skipif(not os.getenv("HEALTHOPS_EVAL_VERTEX_PROJECT"), reason="Live Vertex opt-in")
 @pytest.mark.parametrize("case", CASES, ids=[c["ask"] for c in CASES])
-def test_workout_metric(case, migrated_database, credentials, record):
+def test_workout_metric(case, migrated_database, credentials, record, live_eval):
+    live_eval.case(f"workout_metric-{CASES.index(case) + 1:02d}", "workout_metric")
     settings = Settings(
         database_url=migrated_database,
         environment="local",
@@ -35,10 +36,10 @@ def test_workout_metric(case, migrated_database, credentials, record):
     with TestClient(create_app(settings)) as client:
 
         def ask(question):
-            response = client.post(
-                "/v1/assistant/ask",
-                headers=headers,
-                json=dict(
+            response = live_eval.ask(
+                client,
+                headers,
+                dict(
                     question=question, timezone="UTC", today="2026-12-03", message_id=str(uuid4())
                 ),
             )

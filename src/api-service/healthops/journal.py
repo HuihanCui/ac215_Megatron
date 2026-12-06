@@ -533,12 +533,21 @@ def weekly_legs(question):
     return None
 
 
+UNDO_LABELS = {
+    "en": "Entry removed",
+    "zh": "\u5df2\u64a4\u9500\u8bb0\u5f55",
+    "it": "Registrazione annullata",
+    "es": "Registro eliminado",
+    "fr": "Saisie annulée",
+}
+# Without a model (offline backend) only these fixed commands undo the receipt. On the Vertex
+# path the journal intake model classifies undo and correction requests in any wording.
 UNDO_COMMANDS = {
-    "undo my last entry": "Entry removed",
-    "\u64a4\u9500\u521a\u624d\u7684\u8bb0\u5f55": "\u5df2\u64a4\u9500\u8bb0\u5f55",
-    "annulla l’ultima registrazione": "Registrazione annullata",
-    "deshacer el último registro": "Registro eliminado",
-    "annuler la dernière saisie": "Saisie annulée",
+    "undo my last entry": "en",
+    "\u64a4\u9500\u521a\u624d\u7684\u8bb0\u5f55": "zh",
+    "annulla l’ultima registrazione": "it",
+    "deshacer el último registro": "es",
+    "annuler la dernière saisie": "fr",
 }
 
 
@@ -553,19 +562,30 @@ def undo_report(receipt, user_id, session):
     return result.rowcount
 
 
-def journal_turn(body, clock, user_id, request, *, classified=False, report=None):
+def journal_turn(body, clock, user_id, request, *, classified=False, report=None, edit=None):
+    """Read or write the journal for one turn.
+
+    ``classified`` turns come from the intake model: ``report`` holds proposed entries and
+    ``edit`` is ``("undo", language, None)`` or ``("correct", language, entry)``. Offline turns
+    are parsed here with fixed patterns.
+    """
     target = journal_question(body.question)
     daily = daily_question(body.question, clock)
     message_id = body.message_id or uuid4()
-    if not classified:
+    undo = correction = None
+    if classified:
+        kind, language, entry = edit or (None, None, None)
+        if body.journal_receipt and kind == "undo":
+            undo = UNDO_LABELS[language]
+        if body.journal_receipt and kind == "correct":
+            correction = entry.note, entry.activity
+    else:
         report = parse_report(body.question, clock, message_id)
+        if body.journal_receipt:
+            language = UNDO_COMMANDS.get(body.question.casefold().strip(".!。！"))
+            undo = UNDO_LABELS[language] if language else None
+            correction = corrected_exercise(body.question)
     week = weekly_legs(body.question)
-    undo = (
-        UNDO_COMMANDS.get(body.question.casefold().strip(".!。！"))
-        if body.journal_receipt
-        else None
-    )
-    correction = corrected_exercise(body.question) if body.journal_receipt else None
     if body.conversation_id and not report:
         return None
     if not (target or daily or report or week or undo or correction):
@@ -652,6 +672,7 @@ def journal_turn(body, clock, user_id, request, *, classified=False, report=None
 
 
 def corrected_exercise(question):
+    """Offline backend only: fixed correction commands followed by a catalogued exercise."""
     match = re.fullmatch(
         r"(?:\u628a\u521a\u624d\u7684\u52a8\u4f5c\u6539\u6210"
         r"|\u521a\u624d\u5176\u5b9e\u662f|correct the last exercise to |"

@@ -13,6 +13,7 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 
+from healthops.assistant.contracts import AskResponse
 from healthops.assistant.conversations import ConversationConflict
 from healthops.assistant.model import MODEL_UNAVAILABLE, ModelConnectionError, ModelError
 from healthops.assistant.orchestrator import REFUSAL_TEXT, TodayOverrideNotAllowed, _RunState
@@ -31,8 +32,11 @@ from healthops.timing import measured, span
 
 
 class IntakeState(TypedDict, total=False):
+    """Request-local graph state. Each node returns the keys it produced."""
+
     decision: str
     spec: dict
+    response: AskResponse
 
 
 class RoutedAssistant:
@@ -140,10 +144,8 @@ class RoutedAssistant:
                 response.journal_receipt = receipt
                 return response
 
-        response = None
-
         async def intake(_):
-            nonlocal response
+            response = None
             with span("router_queue"):
                 await core._gate.acquire()
             try:
@@ -225,10 +227,10 @@ class RoutedAssistant:
             else:
                 # Compare-and-swap BEFORE executing tools: only one reply can consume a version.
                 await save(False)
-            return {"decision": decision, "spec": spec_json}
+            update = {"decision": decision, "spec": spec_json}
+            return update if response is None else update | {"response": response}
 
         async def execute(state):
-            nonlocal response
             effective = request.model_copy(update={"today": None})
             if journal_part and not effective.provider:
                 # A literal acquisition channel unambiguously narrows the current user's records.
@@ -261,7 +263,7 @@ class RoutedAssistant:
                 )
             response.routing_status = "ready"
             response.request_spec = state["spec"]
-            return {}
+            return {"response": response}
 
         graph = StateGraph(IntakeState)
         graph.add_node("router", intake)
@@ -284,7 +286,7 @@ class RoutedAssistant:
                         "Clarification context is too long. Start a shorter question.",
                     )
                 with tracing_context(enabled=False):
-                    await graph.compile().ainvoke({})
+                    final = await graph.compile().ainvoke({})
         except ModelConnectionError:
             return reply("model_error", MODEL_UNAVAILABLE)
         except ModelError:
@@ -294,7 +296,7 @@ class RoutedAssistant:
                 "budget_exceeded",
                 "The request exceeded its time budget. Please start a new question.",
             )
-        assert response is not None
+        response = final["response"]
         spec = response.request_spec or {}
         if spec.get("public_topic") and response.status in {
             "answered",

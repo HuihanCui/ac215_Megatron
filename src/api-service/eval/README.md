@@ -84,3 +84,23 @@ same-day or next-day alignment, observed value and baseline. Run
 `uv run pytest -q tests/test_workout_metric_journeys.py` with the live settings above.
 A separate PostgreSQL regression checks visitor isolation, duplicate workouts on one day,
 a missing observation and a genuine zero, using a scripted model decision.
+
+## Tool questions, compound questions and conditional analyses
+
+[`tests/test_journal_banks_live.py`](../tests/test_journal_banks_live.py) scores the 90 tool
+questions and the 5 compound questions live. Every tool question runs on a fresh synthetic
+account with one deterministic two-channel history (2026-10-01 to 2026-12-02) and four
+journal entries; compound questions seed only their own fixture.
+
+[Conditional analyses](conditional_analysis.synthetic.jsonl) add 10 cases for the Deep Agents
+path: a trigger metric and direction, one or two named follow-up metrics, and a fixture in
+which the trigger holds for some, none or one of two sources. One case has no baseline data
+and one also asks a public definition. The `router` field holds the phrases a scripted router
+quotes in the offline replay; the live run routes the question with Gemini.
+
+## One run for all live banks
+
+`uv run python scripts/eval_live.py` runs the five live banks (133 cases) and writes per-case
+rows and a summary from `stats.py` to `.local/eval/live-<timestamp>/`. See
+[Assistant evaluation](../../../docs/evaluation.md) for the settings, scoring rules and
+records.
