@@ -71,7 +71,14 @@ bootstrap with these differences, so that every merge to `main` can deploy witho
 operator:
 
 - Cluster, network, subnet and address share one name, `healthops-ms5-cd`. The deploy
-  identity's Cluster Viewer binding is conditioned on exactly that cluster resource.
+  identity's Cluster Viewer binding is conditioned on exactly that cluster resource. IAM
+  checks a zonal cluster under its `zones/` name, so the condition must list it; the first CD
+  run failed at `get-gke-credentials` while the condition named only the `locations/` form:
+
+  ```text
+  resource.name in ['projects/PROJECT/zones/ZONE/clusters/healthops-ms5-cd',
+                    'projects/PROJECT/locations/ZONE/clusters/healthops-ms5-cd']
+  ```
 - The API's Kubernetes identity (`ns/healthops-demo/sa/vertex-api`) holds Vertex AI User and
   Cloud Trace Agent without an expiry condition. Traces use the private Google API address
   through the same `hostAliases` entry and network policy as Vertex.

@@ -1,8 +1,9 @@
 # Continuous delivery to the synthetic showcase
 
-Status: release logic is implemented and locally exercised, and the GitHub workflow is
-statically validated. Cloud identities, repository variables and the target GKE environment
-have not been configured. No remote deployment or current GitHub Actions success is claimed.
+Status: configured and in use. The first release from `main` ran on 2026-12-06: the evaluation
+gate and image build passed, and the deployment passed after a correction to the deploy
+identity's IAM condition
+([evidence](../../../docs/evidence/cd-first-release-20261206.md)).
 
 ## Trigger and trust boundary
 
@@ -76,6 +77,10 @@ It then rolls out API and frontend, waits for readiness, and sends one real ques
 the gateway. Verification requires synthetic identity, a complete answer, generated Writer
 status, the expected Writer name and evidence cards. Redirects are rejected before any token
 can be forwarded to another origin.
+
+A release changes images only. The API configuration (`demo-api-config`) comes from the
+bootstrap renderer, and the deploy identity can read it but not change it, so a new setting
+reaches the cluster only when an operator applies the rendered configuration.
 
 An image rollout or model verification failure restores the captured previous application
 images and waits for readiness again. Schema changes are never downgraded automatically;
