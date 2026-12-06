@@ -20,7 +20,7 @@ PIPELINE_NAME = "healthops-reconciliation-training"
 
 # Every value handed to a job's environment must be non-empty at run time (Vertex rejects an
 # empty env value), so optional settings such as the W&B entity are not pipeline parameters:
-# runs go to the default entity of the key, and submit.py refuses to run without a key.
+# online runs use the key's default entity. Disabled tracking omits the secret entirely.
 
 
 def _env(values: dict) -> list[dict]:
@@ -52,13 +52,17 @@ def worker_pool(
     ]
 
 
-def build_pipeline(parallelism: int = 1):
+def build_pipeline(parallelism: int = 1, *, tracking: bool = True, max_job_seconds: int = 3600):
     """The pipeline with a fixed number of training jobs allowed at once. KFP evaluates the
     pipeline body when it is defined, so the limit is bound here, before compilation. 1 fits
     the project's approved Vertex training quota of one L4 GPU."""
 
+    if not 60 <= max_job_seconds <= 7200:
+        raise ValueError("Training job timeout must be between 60 and 7200 seconds")
+
     @dsl.pipeline(
-        name=PIPELINE_NAME, description="prepare -> transformer per window (GPU) -> compare"
+        name=PIPELINE_NAME,
+        description="prepare -> transformer per window (GPU) -> compare -> validation gate",
     )
     def reconciliation_pipeline(
         project: str,
@@ -79,6 +83,7 @@ def build_pipeline(parallelism: int = 1):
         wandb_project: str = "healthops-m3",
         wandb_api_key: str = "",
         git_commit: str = "unknown",
+        champion_bundle: str = "",
     ):
         root = f"/gcs/{bucket}/pipelines/runs/{run_id}"
         data_root = f"/gcs/{bucket}/data"
@@ -86,17 +91,22 @@ def build_pipeline(parallelism: int = 1):
         wandb_dir = "/tmp/wandb"
         env = {
             "WANDB_PROJECT": wandb_project,
-            "WANDB_API_KEY": wandb_api_key,
             "WANDB_DIR": wandb_dir,
             "GIT_COMMIT": git_commit,
             "HOME": "/tmp",
         }
+
+        if tracking:
+            env["WANDB_API_KEY"] = wandb_api_key
+        else:
+            env["WANDB_MODE"] = "disabled"
 
         prepare = CustomTrainingJobOp(
             display_name=f"prepare-{run_id}",
             project=project,
             location=location,
             service_account=service_account,
+            timeout=f"{max_job_seconds}s",
             worker_pool_specs=worker_pool(
                 image,
                 [
@@ -124,6 +134,7 @@ def build_pipeline(parallelism: int = 1):
                 project=project,
                 location=location,
                 service_account=service_account,
+                timeout=f"{max_job_seconds}s",
                 worker_pool_specs=worker_pool(
                     image,
                     [
@@ -157,23 +168,52 @@ def build_pipeline(parallelism: int = 1):
             project=project,
             location=location,
             service_account=service_account,
+            timeout=f"{max_job_seconds}s",
             worker_pool_specs=worker_pool(
                 image,
                 [
-                    "sh",
-                    "-c",
-                    # The window list is only known at run time, so the run labels are listed from
-                    # the folders the train steps wrote.
-                    f'set -e; cd {root}; args=""; for d in w*/; do l=${{d%/}}; '
-                    f'args="$args --run $l={root}/$l"; done; '
-                    f"healthops-compare --model {model} --group {group} --version {data_version} "
-                    f"--out {root}/comparison $args",
+                    "healthops-compare",
+                    "--run-root",
+                    root,
+                    "--model",
+                    model,
+                    "--group",
+                    group,
+                    "--version",
+                    data_version,
+                    "--out",
+                    f"{root}/comparison",
                 ],
                 env,
                 prepare_machine_type,
             ),
         ).set_display_name("compare windows")
         compare.after(train)
+
+        gate = CustomTrainingJobOp(
+            display_name=f"validate-promotion-{run_id}",
+            project=project,
+            location=location,
+            service_account=service_account,
+            timeout=f"{max_job_seconds}s",
+            worker_pool_specs=worker_pool(
+                image,
+                [
+                    "healthops-promote",
+                    "--run-root",
+                    root,
+                    "--out",
+                    f"{root}/promotion",
+                    "--champion-bundle",
+                    champion_bundle,
+                    "--prepared",
+                    f"{root}/prepared/prepared",
+                ],
+                {"GIT_COMMIT": git_commit},
+                prepare_machine_type,
+            ),
+        ).set_display_name("validate promotion")
+        gate.after(compare)
 
     return reconciliation_pipeline
 

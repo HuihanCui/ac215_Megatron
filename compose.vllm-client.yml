@@ -1,0 +1,14 @@
+# Opt-in API configuration for Web-independent clients, including the iOS app.
+# This does not start a model server or change the synthetic demo / personal database.
+services:
+  api:
+    environment:
+      HEALTHOPS_ASSISTANT_MODEL_BASE_URL: ${VLLM_API_BASE_URL:-http://host.docker.internal:8003}
+      HEALTHOPS_ASSISTANT_MODEL_BACKEND: vllm
+      HEALTHOPS_ASSISTANT_MODEL_NAME: Qwen/Qwen3-8B
+      HEALTHOPS_ASSISTANT_WRITER_MODEL_BASE_URL: ${VLLM_API_BASE_URL:-http://host.docker.internal:8003}
+      HEALTHOPS_ASSISTANT_WRITER_MODEL_BACKEND: vllm
+      HEALTHOPS_ASSISTANT_WRITER_MODEL_NAME: healthops-writer-focused16-step32-bf16
+      HEALTHOPS_ASSISTANT_THINKING: "false"
+      HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED: "true"
+      HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL: ${KNOWLEDGE_EMBEDDING_BASE_URL:-}

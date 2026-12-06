@@ -19,6 +19,9 @@ targets:
         excludes:
           - "Resources/*.plist"
           - "Resources/*.entitlements"
+      - path: ../../web-frontend/web/static
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: HealthOpsUploader
         product: HealthOpsCore
@@ -45,3 +48,19 @@ targets:
           INFOPLIST_FILE: App/Resources/Info-Debug.plist
         Release:
           INFOPLIST_FILE: App/Resources/Info.plist
+  WorkspaceTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [WorkspaceTests]
+    dependencies:
+      - target: HealthOpsUploaderApp
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  HealthOpsUploaderApp:
+    build:
+      targets:
+        HealthOpsUploaderApp: all
+    test:
+      targets: [WorkspaceTests]

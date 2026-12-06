@@ -44,23 +44,30 @@ The data-collector verifies every downloaded file against the checksum its publi
 |---|---|---|---|
 | `raw-vN` | raw | synthea-generator + data-collector | Verified source files and Synthea tables |
 | `canonical-vX.Y` | canonical | data-processor | `nethealth.parquet`, `bidsleep.parquet`, `users.parquet` |
-| `synthetic-vX.Y` | synthetic | data-synthesizer | `observations_healthkit.parquet`, `observations_google_health.parquet`, `users.parquet`, `latent_daily.parquet`, `context_events.parquet`, `missingness_events.parquet`, `calibration.json`, `context_library.json`, `llm_cache.jsonl` |
+| `synthetic-vX.Y` | synthetic | data-synthesizer | `observations_healthkit.parquet`, `observations_google_health.parquet`, `users.parquet`, `latent_daily.parquet`, `context_events.parquet`, `missingness_events.parquet`, `device_bias_daily.parquet` (v0.2+), `calibration.json`, `llm_cache.jsonl`, `context_library.json` (up to v0.2), `excluded_users.json` (after v0.2) |
 
 `raw` counts snapshots of external data (`v1`, `v2`, ...). `canonical` and `synthetic` are outputs
 of our own code and configuration, numbered major.minor: a minor step for new content with the
 same schema, `v1.0` once the schema is frozen for downstream use.
 
-Committed versions (`raw-v1`, `canonical-v0.1` and `synthetic-v0.1` built from Git commit `e3bc4ea`, `synthetic-v0.2` from `6929361`; details in `manifests/`):
+Committed versions (`raw-v1`, `canonical-v0.1` and `synthetic-v0.1` built from Git commit `e3bc4ea`, `synthetic-v0.2` from `6929361`, `raw-v2`, `canonical-v0.2` and `synthetic-v0.3` from `7c90039`; details in `manifests/`):
 
 | Version | Built | Files | Size | Contents |
 |---|---|---|---|---|
 | `raw-v1` | 2026-10-18 | 515 | 227 MB | NetHealth Fitbit CSVs, BIDSleep `hr.csv` + `labels.mat` for 253 nights (47 subjects, no motion), Synthea tables for 5000 patients |
 | `canonical-v0.1` | 2026-10-18 | 3 | 49 MB | NetHealth 1,399,623 rows (623 users), BIDSleep 1,603,981 rows (47 users) |
 | `synthetic-v0.1` | 2026-10-19 | 9 | 610 MB | 5000 users (2000 Apple Watch only, 2000 Fitbit only, 1000 paired); LLM context with `qwen3:4b`: 500 personal schedules and a 38-template event library; no rows dropped by validation |
+| `raw-v2` | 2026-11-28 | 515 | 1495 MB | The same NetHealth and BIDSleep downloads plus Synthea tables for 50,000 patients (built in the cloud, [src/deployment/data-pipeline](../src/deployment/data-pipeline/README.md)) |
+| `canonical-v0.2` | 2026-11-28 | 3 | 49 MB | NetHealth and BIDSleep rows as in `canonical-v0.1`, from `raw-v2` |
+| `synthetic-v0.3` | 2026-11-29 | 10 | 6219 MB | 50,000 users (20,000 Apple Watch only, 20,000 Fitbit only, 10,000 paired), one LLM schedule per user (`Qwen/Qwen3-4B-Instruct-2507` on an L4, 0 users excluded), device bias as in `v0.2`; checks in [docs/evidence/synthetic-v0.3-checks.md](../docs/evidence/synthetic-v0.3-checks.md) |
 | `synthetic-v0.2` | 2026-10-31 | 10 | 609 MB | Same 5000 users, trajectories, context and missingness as `synthetic-v0.1` (the LLM answers were replayed from its cache; one of the 500 schedules needed a fresh call), plus a systematic device-bias layer on sleep, steps and resting heart rate from literature priors ([docs/device-bias.md](../docs/device-bias.md)); every applied value is in `device_bias_daily.parquet`; no rows dropped by validation |
 
 To add a version: set a new name in `.env`, run `make run`, then `make dvc-track` (pushes the
-data to the bucket), and commit `data/manifests/` with the new `.dvc` files.
+data to the bucket), and commit `data/manifests/` with the new `.dvc` files. The 50,000-user
+chain `raw-v2` / `canonical-v0.2` / `synthetic-v0.3` configured in `configs/` is built in the
+cloud instead ([src/deployment/data-pipeline](../src/deployment/data-pipeline/README.md): the
+same containers as Vertex AI custom jobs writing `gs://<bucket>/data/`, then `run.sh fetch` and
+`make dvc-track`); built on 2026-11-28/29 ([docs/evidence/data-pipeline-cloud-20261128.md](../docs/evidence/data-pipeline-cloud-20261128.md)).
 
 Rules:
 

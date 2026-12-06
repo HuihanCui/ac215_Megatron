@@ -211,6 +211,8 @@ def answer_source_warnings(evidence: list[dict[str, Any]]) -> list[str]:
 
 def quotable(text: str, limit: int) -> str:
     """The longest prefix within `limit` that ends at a sentence boundary, else a hard cut."""
+    if limit <= 0:
+        return ""
     if len(text) <= limit:
         return text
     cut = text[:limit]
@@ -218,7 +220,8 @@ def quotable(text: str, limit: int) -> str:
         index = cut.rfind(mark)
         if index >= limit // 3:
             return cut[: index + 1]
-    return cut.rstrip() + "..."
+    suffix = "." * min(3, limit)
+    return cut[: limit - len(suffix)].rstrip() + suffix
 
 
 def _reference_cards(evidence_id: str, result: dict[str, Any]) -> list[Card]:
@@ -428,10 +431,11 @@ def _reconcile_card(evidence_id: str, result: dict[str, Any]) -> Card:
             f"{format_value(result['q95'], unit)}. "
         )
         display += " ".join(
-            f"{p['provider']}: {format_value(p['value'], unit)}." for p in result["providers"]
+            f"{provider_name(p['provider'])}: {format_value(p['value'], unit)}."
+            for p in result["providers"]
         )
         display += (
-            f" {result['attribution']} is farther from the estimate."
+            f" {provider_name(result['attribution'])} is farther from the estimate."
             if result["attribution"]
             else " No channel attribution is supported."
         )

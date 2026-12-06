@@ -46,4 +46,15 @@ final class DailySeriesTests: XCTestCase {
         XCTAssertEqual(MetricSeries.display("62.000000", unit: "bpm"), "62 bpm")
         XCTAssertEqual(MetricSeries.display(nil, unit: "bpm"), "no data")
     }
+
+    func testChartSelectionUsesBothAxesAndRejectsEmptyOrDistantPoints() {
+        let positions = [CGPoint(x: 20, y: 20), CGPoint(x: 20, y: 90), CGPoint(x: 80, y: 90)]
+        XCTAssertEqual(ChartPointSelection.nearestIndex(to: CGPoint(x: 22, y: 88), in: positions), 1)
+        XCTAssertEqual(ChartPointSelection.nearestIndex(to: CGPoint(x: 78, y: 90), in: positions), 2)
+        XCTAssertNil(ChartPointSelection.nearestIndex(to: CGPoint(x: 200, y: 200), in: positions))
+        XCTAssertNil(ChartPointSelection.nearestIndex(to: .zero, in: []))
+        XCTAssertNil(ChartPointSelection.nearestIndex(to: CGPoint(x: CGFloat.nan, y: 0), in: positions))
+        XCTAssertEqual(ChartPointSelection.nearestIndex(to: .zero, in: [.zero, .zero]), 0)
+    }
+
 }

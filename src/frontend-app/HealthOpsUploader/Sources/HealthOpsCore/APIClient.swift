@@ -41,6 +41,7 @@ public final class APIClient: Uploader, @unchecked Sendable {
     /// Question or clarification reply. The server deadline is 120 s, so the client waits a little longer
     /// and reports anything else as a failure category the screen can show.
     public func ask(_ ask: AskRequest) async throws -> AskResponse {
+        let started = ProcessInfo.processInfo.systemUptime
         let body = try ContractEncoding.encoder().encode(ask)
         let data: Data
         let status: Int
@@ -53,7 +54,11 @@ public final class APIClient: Uploader, @unchecked Sendable {
         }
         switch status {
         case 200:
-            do { return try JSONDecoder().decode(AskResponse.self, from: data) }
+            do {
+                var response = try JSONDecoder().decode(AskResponse.self, from: data)
+                response.clientDurationMS = (ProcessInfo.processInfo.systemUptime - started) * 1000
+                return response
+            }
             catch { throw ServiceFailure.decoding(String(describing: error).prefix(200).description) }
         case 401: throw ServiceFailure.unauthorized
         case 409: throw ServiceFailure.invalidRequest("Conversation expired or already resumed. Start a new question.")

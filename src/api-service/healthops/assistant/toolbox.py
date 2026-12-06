@@ -10,7 +10,7 @@ import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -61,7 +61,28 @@ class ReferenceLookupParams(BaseModel):
     """What to look up in the reference library (definitions and public guidelines)."""
 
     model_config = ConfigDict(extra="ignore")
-    query: str = Field(min_length=3, max_length=300, description="Topic or question to look up")
+    query: str = Field(
+        min_length=3,
+        max_length=300,
+        description="Concise English search terms for the English corpus. Translate Chinese "
+        "questions into English here; preserve identifiers such as SDNN and RMSSD.",
+    )
+
+    scope: Literal["auto", "project", "devices", "reconciliation", "sleep", "activity", "heart"] = (
+        Field(default="auto", description="Limit retrieval to one topic. Use auto when unsure.")
+    )
+
+    @field_validator("query")
+    @classmethod
+    def require_english_search_terms(cls, value):
+        # The current index is English. Reject untranslated queries before embedding so
+        # the orchestrator's existing single argument-repair turn can correct them.
+        if any("\u3400" <= char <= "\u9fff" for char in value):
+            raise ValueError(
+                "Translate this query into English search terms for the English reference "
+                "corpus, preserving its topic."
+            )
+        return value
 
 
 class ReferencePassage(BaseModel):
@@ -104,10 +125,32 @@ def lookup_reference_tool(
     from healthops.knowledge.store import search
 
     definitions = {
-        "reference": "A passage from a licence-checked public source or this project's own "
-        "documentation. It describes definitions and public guidelines only; it is not an "
-        "assessment of the user's values."
+        "reference": "An excerpt from HealthOps project documentation or tool definitions."
     }
+    from healthops.assistant.reference_safety import BLOCKED, reference_allowed
+    from healthops.knowledge.resolution import (
+        SCOPES,
+        exact_definitions,
+        focused_excerpt,
+        resolve_scope,
+        terms,
+    )
+
+    exact = exact_definitions(params.query)
+    if exact:
+        # Fixed definitions do not depend on embeddings or a populated vector index.
+        return ReferenceLookupResult(
+            query=params.query,
+            references=[ReferencePassage(**item) for item in exact[:2]],
+            definitions=definitions,
+        )
+    if "warning" in params.query.lower() and "_" in params.query:
+        return ReferenceLookupResult(
+            query=params.query,
+            references=[],
+            warnings=["unknown_project_definition"],
+            definitions=definitions,
+        )
     if knowledge is None or knowledge.embedder is None:
         return ReferenceLookupResult(
             query=params.query,
@@ -115,39 +158,81 @@ def lookup_reference_tool(
             warnings=["knowledge_base_unavailable"],
             definitions=definitions,
         )
-    vector = knowledge.embedder.embed([params.query])[0]
-    hits = search(
-        session, vector, knowledge.top_k, knowledge.min_similarity, knowledge.embedder.model
-    )
-    references = [
-        ReferencePassage(
-            source_id=hit.chunk.source_id,
-            source_title=hit.chunk.source_title,
-            publisher=hit.chunk.publisher,
-            url=hit.chunk.url,
-            license=hit.chunk.license,
-            section=hit.chunk.section,
-            page=hit.chunk.page,
-            quote_limit_chars=hit.chunk.quote_limit_chars,
-            text=quotable(hit.chunk.text, hit.chunk.quote_limit_chars),
-            similarity=round(hit.similarity, 4),
-        )
-        for hit in hits
-    ]
-    from healthops.assistant.reference_safety import BLOCKED, reference_allowed
+    import httpx
 
-    # Screen the full stored chunk, before quotation truncation could hide an instruction.
-    safe = [
-        reference
-        for reference, hit in zip(references, hits)
-        if reference_allowed(reference.model_dump() | {"text": hit.chunk.text})
-    ]
-    warnings = [BLOCKED] if len(safe) != len(references) else []
-    references = safe
+    from healthops.knowledge.embeddings import EmbeddingError
+
+    try:
+        vector = knowledge.embedder.embed([params.query])[0]
+    except (EmbeddingError, httpx.HTTPError, ValueError):
+        return ReferenceLookupResult(
+            query=params.query,
+            references=[],
+            warnings=["knowledge_base_unavailable"],
+            definitions=definitions,
+        )
+    from healthops.knowledge.project_sources import DOCUMENTS
+
+    scope = resolve_scope(params.query, params.scope)
+    hits = search(
+        session,
+        vector,
+        max(knowledge.top_k, 8),
+        knowledge.min_similarity,
+        knowledge.embedder.model,
+        tuple(s for s in SCOPES[scope] if s in DOCUMENTS.values())
+        + (() if scope == "reconciliation" else ("own-healthops-guide",)),
+    )
+    # Scope is enforced in SQL, before top-k. Screen full chunks before selecting excerpts.
+    references, warnings, seen = [], [], set()
+    remaining_chars = 600
+    ranked = sorted(
+        hits,
+        key=lambda h: (
+            len(terms(params.query) & terms(h.chunk.section + " " + h.chunk.text)),
+            h.similarity,
+        ),
+        reverse=True,
+    )
+    for hit in ranked:
+        source = hit.chunk
+        metadata = {
+            "source_id": source.source_id,
+            "source_title": source.source_title,
+            "publisher": source.publisher,
+            "url": source.url,
+            "license": source.license,
+            "section": source.section,
+            "page": source.page,
+            "quote_limit_chars": source.quote_limit_chars,
+            "text": source.text,
+            "similarity": round(hit.similarity, 4),
+        }
+        if not reference_allowed(metadata):
+            warnings.append(BLOCKED)
+            continue
+        if not terms(params.query).intersection(terms(source.section + " " + source.text)):
+            continue
+        if source.source_id in seen:
+            continue
+        if remaining_chars < 120:
+            break
+        excerpt = focused_excerpt(
+            source.text, params.query, min(420, source.quote_limit_chars, remaining_chars)
+        )
+        metadata["text"] = quotable(excerpt, source.quote_limit_chars)
+        references.append(ReferencePassage(**metadata))
+        remaining_chars -= len(metadata["text"])
+        seen.add(source.source_id)
+        if len(references) >= min(2, knowledge.top_k):
+            break
     if not references:
         warnings.append("no_reference_found")
     return ReferenceLookupResult(
-        query=params.query, references=references, warnings=warnings, definitions=definitions
+        query=params.query,
+        references=references,
+        warnings=list(dict.fromkeys(warnings)),
+        definitions=definitions,
     )
 
 
@@ -341,9 +426,11 @@ def build_registry(
         ),
         ToolSpec(
             name="lookup_reference",
-            description="Look up definitions and public guidelines in the reference library "
-            "(what a metric means, how SDNN and RMSSD differ, what activity or sleep guidelines "
+            description="Look up HealthOps implementation and connector definitions "
+            "(what a recorded metric means, how the connectors report HRV, what project docs "
             "recommend, what a card warning means). Returns quotable passages with sources. "
+            "Known warning identifiers resolve directly to project definitions without embeddings. "
+            "Other queries search only the selected topic's sources. Preserve warning codes. "
             "Never use it to judge whether the user's own values are good or bad.",
             params=ReferenceLookupParams,
             run=lambda session, user_id, params: lookup_reference_tool(
@@ -476,7 +563,12 @@ class Toolbox:
                     arguments={},
                     model_arguments=model_arguments,
                     status="invalid_arguments",
-                    error=f"invalid fields: {locations}",
+                    error=f"invalid fields: {locations}"
+                    + (
+                        ". Translate this query into English search terms, preserving its topic."
+                        if name == "lookup_reference"
+                        else ""
+                    ),
                 ),
                 None,
                 None,

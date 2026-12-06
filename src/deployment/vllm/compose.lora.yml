@@ -1,0 +1,45 @@
+# Overlay for a single-GPU, shared-base Step 32 acceptance test.
+# Validate both directories with verify_artifacts.py before starting the server.
+services:
+  model:
+    volumes:
+      - type: bind
+        source: ${VLLM_BASE_DIR:?Set the verified base snapshot directory}
+        target: /models/base
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${VLLM_WRITER_DIR:?Set the verified Step 32 adapter directory}
+        target: /models/writer-step32
+        read_only: true
+        bind:
+          create_host_path: false
+    command:
+      - /models/base
+      - --served-model-name
+      - Qwen/Qwen3-8B
+      - --generation-config
+      - vllm
+      - --dtype
+      - bfloat16
+      - --enable-lora
+      - --max-lora-rank
+      - "16"
+      - --max-loras
+      - "1"
+      - --lora-modules
+      - '{"name":"healthops-writer-focused16-step32-bf16","path":"/models/writer-step32","base_model_name":"Qwen/Qwen3-8B"}'
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - hermes
+      - --reasoning-parser
+      - qwen3
+      - --enable-per-request-metrics
+      - --no-enable-log-requests
+      - --max-model-len
+      - "${VLLM_MAX_MODEL_LEN:-8192}"
+      - --max-num-seqs
+      - "${VLLM_MAX_NUM_SEQS:-1}"
+      - --gpu-memory-utilization
+      - "${VLLM_GPU_MEMORY_UTILIZATION:-0.90}"

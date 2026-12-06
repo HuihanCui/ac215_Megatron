@@ -223,10 +223,17 @@ curl -s -X POST -H "X-Serverless-Authorization: Bearer $ID" -H "Authorization: B
 `metric` accepts `sleep_duration`, `steps` and `resting_heart_rate`; August 2026 dates have paired
 readings for this account, and a date before its history returns null estimates with a warning. Both `/v1/me` and `/v1/tools/reconcile` were verified with the TF token on
 2026-11-11 ([screenshot](../../../docs/screenshots/cloud-run-curl.png)); the reconcile response
-names the served model (`model_version 20261107T231608Z/w14/transformer`, `data_version synthetic-v0.2`).
+names the served model (then `model_version 20261107T231608Z/w14/transformer`, `data_version synthetic-v0.2`).
+Since 2026-12-03 revision `healthops-ms3-api-00024-rqq` serves the synthetic-v0.3 model
+(`model_version reconciliation-promotion-v1-6ca272c5afa00b68`, `data_version synthetic-v0.3`;
+[published bundle](https://github.com/HuihanCui/ac215_Megatron/releases/tag/reconciliation-v0.3-models-v1),
+[replacement record](../../../docs/evidence/model-replacement-cloud-20261203.md)); the
+`/v1/tools/reconcile` probe of that revision is still to be run and recorded.
 
-`/v1/assistant/ask` answers only while the model VM `healthops-reconcile-v100-1107` is running; it
-returns 503 otherwise. The VM is kept stopped to save cost and stops itself after two hours. A
+`/v1/assistant/ask` answers only while the model VM `healthops-reconcile-v100-1107` is running.
+While it is stopped the route still returns HTTP 200, with `status: "model_error"` and the answer
+"The model service is temporarily unavailable. Please try again shortly."; 503 is reserved for a
+service with no model endpoint configured at all (`tests/test_integration_flow.py`). The VM is kept stopped to save cost and stops itself after two hours. A
 reviewer with Compute Engine access can start it with the `instances start` command below; starting
 can fail on GPU capacity in the zone (an L4 stockout blocked it on 2026-11-11), in which case the tool
 endpoints above still demonstrate the deployed model and the assistant is documented in

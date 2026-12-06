@@ -7,7 +7,7 @@
 Nothing is billable until the final submit; --compile-only never contacts the cloud. The W&B
 key is read from Secret Manager (--wandb-secret, default wandb-api-key) and handed to the jobs
 as an environment variable, exactly like src/model-training/vertex/submit.sh. The secret is
-required: Vertex rejects an empty environment value, so the pipeline has no offline mode. Every
+required in online mode. --tracking disabled omits the secret and disables W&B. Every
 value can also come from the environment (PROJECT, REGION, BUCKET, SERVICE_ACCOUNT, IMAGE,
 DATA_VERSION, WINDOWS, MODEL, WANDB_PROJECT).
 """
@@ -23,6 +23,7 @@ from pathlib import Path
 from kfp import compiler
 
 from pipeline.pipeline import PIPELINE_NAME, build_pipeline
+from pipeline.wait import wait_for_pipeline
 
 DEFAULT_PROJECT = "ac215-project-509705"
 DEFAULT_REGION = "us-east4"
@@ -44,10 +45,21 @@ def parse_args(argv=None) -> argparse.Namespace:
             f"healthops-vertex-training@{DEFAULT_PROJECT}.iam.gserviceaccount.com",
         ),
     )
-    p.add_argument("--image", default=env("IMAGE", ""), help="training image (the GPU build)")
+    p.add_argument(
+        "--image",
+        default=env("IMAGE", ""),
+        help="training image matching the selected CPU or GPU hardware",
+    )
     p.add_argument("--data-version", default=env("DATA_VERSION", "synthetic-v0.2"))
     p.add_argument("--windows", default=env("WINDOWS", "14,30"), help="comma-separated windows")
+    p.add_argument("--job-timeout-seconds", type=int, default=3600)
+    p.add_argument("--tracking", choices=["online", "disabled"], default="online")
     p.add_argument("--model", default=env("MODEL", "transformer"))
+    p.add_argument(
+        "--champion-bundle",
+        default="",
+        help="Immutable champion bundle; re-evaluated on the new validation split",
+    )
     p.add_argument("--users", type=int, default=0, help="random subset of users (0 = all)")
     p.add_argument("--smoke", action="store_true", help="tiny model settings; proves the path")
     p.add_argument("--machine-type", default=env("MACHINE_TYPE", "g2-standard-4"))
@@ -70,14 +82,27 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--out", default="pipeline.json", help="compiled pipeline spec")
     p.add_argument("--compile-only", action="store_true")
     p.add_argument("--wait", action="store_true", help="block until the run finishes")
-    return p.parse_args(argv)
+    p.add_argument(
+        "--wait-timeout-seconds",
+        type=int,
+        default=0,
+        help="with --wait: request cancellation after this duration; 0 keeps unbounded waiting",
+    )
+    args = p.parse_args(argv)
+    if args.wait_timeout_seconds and (not args.wait or not 60 <= args.wait_timeout_seconds <= 7200):
+        p.error("--wait-timeout-seconds requires --wait and must be 60..7200 (or 0 to disable)")
+    return args
 
 
 def git_commit() -> str:
     try:
-        return subprocess.run(
-            ["git", "describe", "--always", "--dirty"], capture_output=True, text=True, check=True
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
         ).stdout.strip()
+        changes = subprocess.run(
+            ["git", "status", "--porcelain"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        return commit + ("-dirty" if changes else "")
     except (OSError, subprocess.CalledProcessError):
         return os.environ.get("GIT_COMMIT", "unknown")
 
@@ -121,6 +146,7 @@ def parameters(args: argparse.Namespace, run_id: str, key: str) -> dict:
         "wandb_project": args.wandb_project,
         "wandb_api_key": key,
         "git_commit": git_commit(),
+        "champion_bundle": args.champion_bundle,
     }
 
 
@@ -128,16 +154,25 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    compiler.Compiler().compile(build_pipeline(args.parallelism), str(out))
+    compiler.Compiler().compile(
+        build_pipeline(
+            args.parallelism,
+            tracking=args.tracking == "online",
+            max_job_seconds=args.job_timeout_seconds,
+        ),
+        str(out),
+    )
     print(f"compiled {PIPELINE_NAME} -> {out}")
     if args.compile_only:
         return 0
     if not args.image:
-        raise SystemExit("--image (or IMAGE) is required to submit; use the GPU build")
+        raise SystemExit(
+            "--image (or IMAGE) is required to submit; match the image to CPU or GPU hardware"
+        )
     run_id = args.run_id or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    key = wandb_key(args.project, args.wandb_secret)
-    if not key:
-        # An empty env value is rejected by Vertex, so there is no offline mode for the pipeline.
+    key = wandb_key(args.project, args.wandb_secret) if args.tracking == "online" else ""
+    if args.tracking == "online" and not key:
+        # Online tracking requires a non-empty key; disabled tracking never reads a secret.
         raise SystemExit(
             f"no W&B key: create the Secret Manager secret {args.wandb_secret!r} (see README)"
         )
@@ -167,8 +202,12 @@ def main(argv=None) -> int:
         f"outputs: gs://{args.bucket}/pipelines/runs/{run_id}/ (prepared/, w<window>/, comparison/)"
     )
     if args.wait:
-        job.wait()
-        print(f"state: {job.state}")
+        if args.wait_timeout_seconds:
+            state = wait_for_pipeline(job, args.wait_timeout_seconds)
+        else:
+            job.wait()
+            state = job.state
+        print(f"state: {state}")
     return 0
 
 

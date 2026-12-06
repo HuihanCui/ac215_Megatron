@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>HealthOps · Your health, in context</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="#overview"><span class="brand-mark">h</span>healthops</a>
+    <p class="eyebrow">Your health, in context</p>
+    <nav aria-label="Main navigation">
+      <a href="#overview" data-page="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M7 14l4-5 4 3 5-7"/></svg>Overview</a>
+      <a href="#ask" data-page="ask">
+        <svg viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M16.5 6V5a3 3 0 0 0-3-3h-9a3 3 0 0 0-3 3v6.5a3 3 0 0 0 3 3H6V18l2.5-2.5"/>
+          <path d="M12 7.5h7a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h-.5V22l-4-3.5H12a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3Z"/>
+        </svg>Ask your assistant
+      </a>
+      <a href="#journal" data-page="journal">
+        <svg viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="3.3" r="2" fill="currentColor" stroke="none"/>
+          <path d="M7 13.5 9.8 8a1.8 1.8 0 0 1 1.6-1h1.2a1.8 1.8 0 0 1 1.6 1l2.8 5.5" stroke-width="2.1"/>
+          <path d="M10 7h4v4.3h-4z" fill="currentColor" stroke="none"/>
+          <path d="m10.8 14.6-1.7 3.3L8 22m5.2-7.4 1.7 3.3L16 22" stroke-width="2.2"/>
+          <path d="M1.5 12.8h21m-19-2.4v4.8m17-4.8v4.8" stroke-width="1.8"/>
+        </svg>Workouts &amp; meals
+      </a>
+    </nav>
+    <div class="sidebar-note"><span class="demo-label">SYNTHETIC DEMO</span><p id="demo-scope">Explore sample history.<br>No personal health records.</p><small>Explore your records and find sourced guidance on everyday health habits.</small></div>
+  </aside>
+  <main>
+    <header class="topbar"><span>HEALTHOPS / WEB DEMO</span><span id="identity">Synthetic demo</span></header>
+    <div id="global-notice" class="notice" role="status" hidden></div>
+    <div id="session-status" class="notice" role="status">
+      <span id="session-message">Loading the synthetic demo…</span>
+      <button id="session-retry" type="button" hidden>Retry demo</button>
+    </div>
+    <section id="overview-page" class="page" aria-labelledby="overview-title" hidden>
+      <p class="eyebrow">The everyday picture</p><div class="journal-heading"><h1 id="overview-title">Your days, at a glance.</h1><a class="button primary" href="#ask">Ask your assistant</a></div>
+      <p class="intro">Explore your recorded activity and sleep. Each source keeps its own story. Illustrative data, refreshed daily.</p>
+      <div class="toolbar">
+        <div class="segmented" aria-label="Date range"><button type="button" data-range="7" aria-pressed="false">7 days</button><button type="button" data-range="30" aria-pressed="true">30 days</button></div>
+        <div><label for="end-date">Ending on</label><input type="date" id="end-date" required></div>
+        <button id="refresh" type="button">Refresh</button><span id="overview-progress" role="status"></span>
+      </div>
+      <p id="date-context" class="muted"></p>
+      <div id="charts" class="chart-grid" aria-live="polite"></div>
+    </section>
+    <section id="journal-page" class="page" hidden>
+      <div class="journal-heading"><h1>Workouts &amp; meals</h1><a class="button" href="#ask">Add a workout or meal</a></div>
+      <label>Date <input type="date" id="jday"></label>
+      <div id="jweek" aria-label="Week"></div>
+      <details class="journal-month"><summary id="jmonth-label">Month calendar</summary><div id="jmonth"></div></details>
+      <div class="body-stage"><figure><svg id="jfront" viewBox="0 0 140 284" aria-label="Front muscle map"></svg><figcaption>Front</figcaption></figure>
+      <figure><svg id="jback" viewBox="0 0 140 284" aria-label="Back muscle map"></svg><figcaption>Back</figcaption></figure><div id="region-preview" role="tooltip" hidden></div></div>
+      <p id="jstatus" role="status"></p><ul id="jentries"></ul>
+    </section>
+    <section id="ask-page" class="page" aria-labelledby="ask-title" hidden>
+      <p class="eyebrow">From records to understanding</p><h1 id="ask-title">Ask about your history.</h1>
+      <p class="intro">Answers grounded in your records, with the evidence close by.</p>
+      <div class="source-bar"><label for="provider">Data source</label><select id="provider"><option value="">All sources</option><option value="healthkit">Apple Health</option><option value="google_health">Google Health</option></select><button id="new-question" class="quiet" type="button">New question</button><button id="clear-history" class="quiet" type="button">Clear chat</button></div>
+      <div id="suggestions" class="suggestions"></div>
+      <p id="ask-notice" class="notice" role="status" hidden></p>
+      <div id="turns" aria-live="polite"></div>
+      <form id="composer" class="composer">
+        <label for="question">Ask a question or add a detail</label>
+        <textarea id="question" maxlength="2000" rows="3" required placeholder="Ask about your records, or log an activity: Yesterday I did seated calf raises."></textarea>
+        <div class="composer-actions"><span id="ask-progress" class="muted" role="status"></span><button id="stop" type="button" hidden>Stop waiting</button><button id="send" type="submit" class="primary">Send question</button></div>
+      </form>
+      <p class="footnote">Only the current clarification is continued. Completed answers stay in this tab until you clear the chat, reload, or the demo refreshes for a new day.</p>
+    </section>
+    <footer>Built from recorded values. Missing data stays missing. <span>HealthOps · AC215</span></footer>
+  </main>
+</div>
+</body>
+</html>

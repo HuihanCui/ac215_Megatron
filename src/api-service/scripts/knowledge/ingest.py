@@ -15,6 +15,7 @@ import os
 import sys
 from pathlib import Path
 
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 SERVICE = Path(__file__).resolve().parents[2]  # src/api-service
@@ -31,7 +32,8 @@ from healthops.knowledge.store import count_by_source  # noqa: E402
 
 # Link shown on reference cards for the project's own notes.
 REPO_URL = os.environ.get(
-    "HEALTHOPS_KNOWLEDGE_REPO_URL", "https://github.com/HuihanCui/ac215_Megatron/blob/milestone2"
+    "HEALTHOPS_KNOWLEDGE_REPO_URL",
+    "https://github.com/HuihanCui/ac215_Megatron/blob/new-agent-workflow",
 )
 
 
@@ -60,10 +62,21 @@ def manifest_specs() -> list[SourceSpec]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", choices=["own", "manifest"], help="restrict to one group")
+    parser.add_argument(
+        "--synthetic-demo", action="store_true", help="require the isolated Demo DB"
+    )
     args = parser.parse_args()
     settings = Settings()
+    if args.synthetic_demo:
+        url = make_url(settings.database_url.get_secret_value())
+        if (
+            settings.data_mode != "synthetic"
+            or url.host != "demo-db"
+            or url.database != "healthops_web_demo"
+        ):
+            sys.exit("Demo ingestion requires synthetic mode and the isolated demo-db database.")
     if not settings.knowledge_embedding_url:
-        sys.exit("Set HEALTHOPS_ASSISTANT_MODEL_BASE_URL (Ollama) for embeddings.")
+        sys.exit("Set HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL to the Ollama embedding service.")
     embedder = OllamaEmbedder(
         settings.knowledge_embedding_url,
         settings.knowledge_embedding_model,

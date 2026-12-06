@@ -93,7 +93,9 @@ final class AssistantContractsTests: XCTestCase {
         XCTAssertEqual(card.publisher, "HealthOps project")
         XCTAssertTrue(card.text?.contains("SDNN") == true)
         XCTAssertTrue(card.sourceURL?.hasPrefix("https://") == true)
-        XCTAssertTrue(response.answer.contains("not an assessment of your own values"))
+        XCTAssertTrue(response.answer.contains("[e1.r1]"))
+        XCTAssertFalse(response.answer.contains("https://"))
+        XCTAssertTrue(response.disclaimer.contains("everyday health habits"))
     }
 
     func testUnparseableFindingDecodesWithNilClaim() throws {

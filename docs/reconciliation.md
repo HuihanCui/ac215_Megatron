@@ -80,21 +80,30 @@ remain available; server-owned warning text is preserved in the fallback as well
 
 ## Reproduce locally
 
-The artifact pin is [reconcile-model.json](../src/api-service/reconcile-model.json). Download the two
+The serving manifest pins `reconciliation-promotion-v1-6ca272c5afa00b68` from synthetic-v0.3.
+See [reconcile-model.json](../src/api-service/reconcile-model.json). Download the two
 files from its `uri` into ignored `src/api-service/.local/reconcile/w14/`, and copy that manifest as
 `serving.json` alongside them. Startup verifies both SHA-256 values, uses `torch.load(weights_only=True)`
 on CPU and strict state-dict loading. No request downloads models or accepts a model path.
 
 ```bash
-# From repository root, with access to the team's GCS bucket:
+# From repository root, with access to the team's GCS bucket (the accepted synthetic-v0.3 bundle,
+# the same URI as reconcile-model.json):
 mkdir -p src/api-service/.local/reconcile/w14
 gcloud storage cp \
-  gs://ac215-project-509705-healthops-data/pipelines/runs/20261107T231608Z/w14/models/transformer/transformer.pt \
-  gs://ac215-project-509705-healthops-data/pipelines/runs/20261107T231608Z/w14/models/transformer/meta.json \
+  gs://ac215-project-509705-healthops-data/pipelines/runs/20261129T221845Z/promotion/transformer.pt \
+  gs://ac215-project-509705-healthops-data/pipelines/runs/20261129T221845Z/promotion/meta.json \
   src/api-service/.local/reconcile/w14/
 cp src/api-service/reconcile-model.json src/api-service/.local/reconcile/w14/serving.json
 docker compose -f docker-compose.yml -f compose.reconcile.yml up --build api
 ```
+
+Without bucket access, the same two files are the assets `transformer.pt` and `meta.json` of the
+GitHub release
+[`reconciliation-v0.3-models-v1`](https://github.com/HuihanCui/ac215_Megatron/releases/tag/reconciliation-v0.3-models-v1)
+(with `SHA256SUMS` to check them). The files must match the hashes in `reconcile-model.json`;
+an older checkpoint, such as the November 7 `20261107T231608Z/w14` model that served until
+2026-12-03, fails the startup check against the current manifest.
 
 Alternatively, inside `src/api-service`, `uv sync --extra reconcile` and set
 `HEALTHOPS_RECONCILE_MODEL_DIR` to the downloaded artifact directory. An unset directory disables

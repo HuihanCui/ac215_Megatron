@@ -1,0 +1,22 @@
+.venv
+.local
+.env*
+__pycache__
+.pytest_cache
+.ruff_cache
+.coverage
+node_modules
+tests
+test-results
+
+# Exclude local-only artifacts at every depth, including accidentally nested workdirs.
+**/.local
+**/.env
+**/.env.*
+**/.venv
+**/__pycache__
+.coverage
+coverage.xml
+coverage-html
+htmlcov
+.DS_Store

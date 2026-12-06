@@ -8,15 +8,34 @@ struct ChatView: View {
     @ObservedObject var assistant: AssistantModel
     @FocusState private var composing: Bool
 
+    private static let examples = [
+        "Yesterday I trained legs, had a chicken salad for lunch, and ate Hainanese chicken rice for dinner.",
+        "How did I sleep after leg day last week? Did I sleep less than usual?",
+        "Was my HRV RMSSD related to my sleep duration over the past 30 days?",
+        "For my step counts yesterday, which device should I trust?",
+    ]
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 scopeBanner
                 if assistant.turns.isEmpty {
-                    ContentUnavailableView(
-                        "Ask about your recorded history",
-                        systemImage: "text.magnifyingglass",
-                        description: Text("Examples: \"How did my resting heart rate compare with the week before?\", \"How much did I sleep last night?\" Answers come from the data cards, not from the model's memory."))
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Try an example").font(.headline)
+                            ForEach(Self.examples, id: \.self) { question in
+                                Button {
+                                    assistant.questionDraft = question
+                                    composing = true
+                                } label: {
+                                    Text(question)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                        .padding()
+                    }
                 } else {
                     ScrollViewReader { proxy in
                         ScrollView {
@@ -168,11 +187,52 @@ struct AnswerView: View {
             if let notice = presentation.writerNotice {
                 Text(notice).font(.caption).foregroundStyle(.secondary)
             }
+            if response.timing != nil || response.clientDurationMS != nil {
+                DisclosureGroup("Request timing") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let duration = response.clientDurationMS {
+                            Text("Client request + decode: \(duration / 1000, specifier: "%.3f") s")
+                        }
+                        if let timing = response.timing {
+                            Text("API processing: \(timing.totalMS / 1000, specifier: "%.3f") s")
+                            Text("Request ID: \(timing.requestID)").textSelection(.enabled)
+                            ForEach(Array(timing.spans.enumerated()), id: \.offset) { _, span in
+                                Text("\(span.stage): \(span.durationMS / 1000, specifier: "%.3f") s · \(span.outcome)")
+                                if let model = span.model { Text(model) }
+                                if let value = span.loadMS {
+                                    Text("Model load: \(value / 1000, specifier: "%.3f") s")
+                                }
+                                if let value = span.promptEvalMS {
+                                    Text("Prompt evaluation: \(value / 1000, specifier: "%.3f") s")
+                                }
+                                if let value = span.generationMS {
+                                    Text("Generation: \(value / 1000, specifier: "%.3f") s")
+                                }
+                                if let value = span.queueMS {
+                                    Text("Queue: \(value / 1000, specifier: "%.3f") s")
+                                }
+                                if let value = span.timeToFirstTokenMS {
+                                    Text("Time to first token: \(value / 1000, specifier: "%.3f") s")
+                                }
+                                if let value = span.meanITLMS {
+                                    Text("Mean inter-token latency: \(value / 1000, specifier: "%.3f") s")
+                                }
+                            }
+                        } else {
+                            Text("This server does not provide stage timings yet.")
+                        }
+                        Text("Model durations are included in each stage; totals are not additive.")
+                    }.font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Text(response.answer)
                 .font(response.status == .needsClarification ? .subheadline : .body)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .accessibilityLabel("HealthOps: \(response.answer)")
+            if let source = response.publicReference, let url = source.sourceURL {
+                Link(source.title ?? "Public source", destination: url)
+            }
             if response.status != .needsClarification {
                 // Keep provenance visible without leading with internal status chips.
                 Text(explanationText).font(.caption2)

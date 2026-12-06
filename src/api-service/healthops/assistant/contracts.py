@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from healthops.assistant.cards import Card
 from healthops.assistant.claims import VerifiedClaim
 from healthops.schemas import Provider
+from healthops.timing import TimingReport
 
 AskStatus = Literal[
     "answered",
@@ -30,6 +31,8 @@ class AskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     conversation_id: UUID | None = None
     conversation_version: int | None = Field(default=None, ge=1)
+    message_id: UUID | None = None
+    journal_receipt: UUID | None = None
     cancel: bool = False
 
     @model_validator(mode="after")
@@ -145,7 +148,7 @@ class ClarificationOption(BaseModel):
 
 
 class ClarificationField(BaseModel):
-    id: Literal["intent", "metrics", "time_range", "baseline"]
+    id: Literal["intent", "metrics", "time_range", "baseline", "condition"]
     label: str
     selection: Literal["single", "multiple", "text"]
     options: list[ClarificationOption] = Field(default_factory=list)
@@ -153,11 +156,23 @@ class ClarificationField(BaseModel):
 
 
 class ClarificationForm(BaseModel):
+    language: Literal["en", "zh", "es", "it", "fr"] = "en"
     version: Literal[1] = 1
     fields: list[ClarificationField]
 
 
 class AskResponse(BaseModel):
+    workout_metric: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
+    workout_sleep: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
+    journal_receipt: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
+    journal_evidence: list[dict[str, Any]] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    public_reference: dict[str, str] | None = Field(default=None, exclude_if=lambda v: v is None)
+    paired_analysis: dict[str, Any] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    timing: TimingReport | None = None
     # Generated prose passes only basic checks; verified claims remain separate below.
     narrative_status: Literal["disabled", "generated", "fallback", "not_eligible"] = "disabled"
     narrative_reason: str | None = None
@@ -165,6 +180,7 @@ class AskResponse(BaseModel):
     narrative_check_reason: str | None = None
     narrative_edit_attempted: bool = False
     narrative_prompt_version: str | None = None
+    narrative_model: ModelInfo | None = None
     clarification: ClarificationForm | None = None
     conversation_expires_at: datetime | None = None
     coverage: list[CoverageItem] = Field(default_factory=list)

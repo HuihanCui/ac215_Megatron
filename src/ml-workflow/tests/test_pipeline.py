@@ -31,9 +31,15 @@ def spec(tmp_path_factory):
 def test_graph_is_prepare_then_parallel_train_then_compare(spec):
     assert spec["pipelineInfo"]["name"] == PIPELINE_NAME
     tasks = {t["taskInfo"]["name"]: t for t in spec["root"]["dag"]["tasks"].values()}
-    assert set(tasks) == {"prepare daily table", "train-per-window", "compare windows"}
+    assert set(tasks) == {
+        "prepare daily table",
+        "train-per-window",
+        "compare windows",
+        "validate promotion",
+    }
     assert tasks["prepare daily table"].get("dependentTasks") is None
     assert tasks["compare windows"]["dependentTasks"] == ["for-loop-1"]
+    assert tasks["validate promotion"]["dependentTasks"] == ["custom-training-job-3"]
     loop = tasks["train-per-window"]
     assert loop["dependentTasks"] == ["custom-training-job"]
     assert loop["parameterIterator"]["items"]["inputParameter"] == "pipelinechannel--windows"
@@ -63,6 +69,7 @@ def test_defaults_and_gpu_spec(spec):
     assert "--run-suffix" in text and '{\\"window\\": ' in text  # JSON-escaped config
     # Vertex rejects an empty env value, so nothing optional is passed as an env entry.
     assert "WANDB_ENTITY" not in text and "WANDB_API_KEY" in text
+    assert "healthops-promote" in text and "/promotion" in text
 
 
 def test_worker_pool_shapes():
@@ -110,3 +117,19 @@ def test_submit_refuses_to_run_without_a_wandb_key(tmp_path, monkeypatch):
     monkeypatch.setattr(submit, "wandb_key", lambda project, secret: "")
     with pytest.raises(SystemExit, match="no W&B key"):
         submit.main(["--image", "img", "--out", str(tmp_path / "p.json")])
+
+
+def test_disabled_tracking_compiles_without_a_secret_environment(tmp_path):
+    from pipeline.pipeline import build_pipeline
+
+    out = tmp_path / "disabled.json"
+    compiler.Compiler().compile(build_pipeline(tracking=False), str(out))
+    compiled = json.loads(out.read_text())
+    variables = list(_find(compiled, "env"))
+    assert variables
+    assert not any(entry["name"] == "WANDB_API_KEY" for group in variables for entry in group)
+    assert any(
+        entry == {"name": "WANDB_MODE", "value": "disabled"}
+        for group in variables
+        for entry in group
+    )

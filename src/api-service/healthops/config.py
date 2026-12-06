@@ -15,17 +15,23 @@ class Settings(BaseSettings):
     environment: str = "local"
     # Declared by deployment, never inferred from account names or uploaded values.
     data_mode: Literal["development", "synthetic", "personal"] = "development"
+    # Opt-in only for the isolated synthetic browser showcase, never personal ingestion.
+    demo_rolling_dates: bool = False
     # Per-user cap on assistant questions (sliding minute). GPU inference is never anonymous
     # and never unlimited: authentication happens before the limiter and the model.
     assistant_rate_limit_per_minute: int = 10
+    assistant_rate_limit_backend: Literal["memory", "postgres"] = "memory"
 
     # Assistant (single-turn question answering). Disabled unless a model endpoint is set.
-    # Any OpenAI-compatible chat endpoint; local Ollama now, vLLM later. Switching servers
+    # Ollama and vLLM chat endpoints share the client-facing API. Switching servers
     # requires rerunning the protocol tests and the evaluation, not only changing these values.
     assistant_model_base_url: str | None = None
     # "ollama": native /api/chat with verified reasoning control (assistant_thinking honoured).
     # "openai_compatible": any OpenAI-style endpoint; assistant_thinking must stay unset.
+    # "vllm": OpenAI-style chat with Qwen thinking controls and per-request metrics.
     assistant_model_backend: str = "ollama"
+    vertex_project: str | None = None
+    vertex_location: str = Field(default="global", pattern=r"^[a-z][a-z0-9-]*$")
     assistant_model_name: str = "qwen3:8b"
     assistant_model_timeout_seconds: float = Field(default=120.0, gt=0)
     assistant_model_connect_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
@@ -39,12 +45,34 @@ class Settings(BaseSettings):
     assistant_evidence_budget_bytes: int = 262_144
     assistant_max_concurrency: int = 2
     assistant_narrative_enabled: bool = False
-    assistant_narrative_timeout_seconds: float = Field(default=30.0, gt=0, le=60)
+    # Optional Writer-only model on the same private backend. Routing/tool calls keep
+    # assistant_model_name; unset preserves the original single-model behavior.
+    assistant_writer_model_base_url: str | None = None
+    assistant_writer_model_backend: str | None = None
+    assistant_writer_model_name: str | None = Field(default=None, min_length=1)
+    assistant_narrative_timeout_seconds: float = Field(default=30.0, gt=0, le=1200)
     # Evaluation only: lets a request pin "today" so relative dates are reproducible.
     assistant_allow_today_override: bool = False
 
     # Trusted local artifact directory; disabled when unset. No download during requests.
     reconcile_model_dir: str | None = None
+
+    # MCP server at /mcp (healthops.mcp_server): read-only tools for an agent the user brings.
+    # Records then reach that agent's model provider, so personal data needs an explicit opt-in.
+    mcp_enabled: bool = True
+    mcp_allow_personal_data: bool = False
+    # Public HTTPS origin of a synthetic deployment, e.g. the gateway's. When set, /mcp also
+    # offers OAuth 2.1 (discovery, registration, consent, PKCE) for hosted agents such as ChatGPT;
+    # consent grants the account below plus a private journal per connection.
+    mcp_public_url: str | None = None
+    mcp_oauth_account_name: str = "Synthetic web demo"
+
+    # Request tracing (healthops.tracing). Off by default; "gcp" exports to Cloud Trace with the
+    # workload's Google credentials, "console" prints spans. Spans hold timings, never content.
+    trace_exporter: Literal["none", "gcp", "console"] = "none"
+    trace_sample_ratio: float = Field(default=1.0, ge=0, le=1)
+    trace_project: str | None = None  # defaults to the credentials' project
+    release_revision: str = "unknown"  # set by the deployment to the released commit
 
     # Google Health connector (server-side OAuth). Disabled unless all three are set. The
     # client secret and the token-encryption key live only in the server environment.
@@ -65,7 +93,7 @@ class Settings(BaseSettings):
     # model unless an embedding URL is set. The model name is stored per chunk; changing it
     # means re-ingesting.
     knowledge_embedding_model: str = "nomic-embed-text"
-    knowledge_embedding_base_url: str | None = None  # defaults to assistant_model_base_url
+    knowledge_embedding_base_url: str | None = None  # inherits chat URL only for Ollama
     knowledge_embedding_dimensions: int = 768
     knowledge_top_k: int = 3
     # Cosine similarity below this is "no reference". Probed locally with nomic-embed-text:
@@ -74,7 +102,10 @@ class Settings(BaseSettings):
 
     @property
     def knowledge_embedding_url(self) -> str | None:
-        return self.knowledge_embedding_base_url or self.assistant_model_base_url
+        if self.knowledge_embedding_base_url:
+            return self.knowledge_embedding_base_url
+        # The embedder uses Ollama /api/embed, not the vLLM chat protocol.
+        return self.assistant_model_base_url if self.assistant_model_backend == "ollama" else None
 
     @property
     def google_health_configured(self) -> bool:

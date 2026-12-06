@@ -14,7 +14,7 @@ public enum UploadDestination {
         }
         guard server.scheme == "https" else { return "Personal uploads require HTTPS." }
         return mode == "personal" ? nil
-            : "This server is not a personal-data environment. HealthKit upload is blocked."
+            : "This server is not a personal-data environment. Apple Health upload is blocked."
     }
 
     public static func dataKind(simulator: Bool) -> String {

@@ -32,7 +32,7 @@ from healthops.assistant.contracts import (
     ToolCallRecord,
     VerificationAttempt,
 )
-from healthops.assistant.guards import coverage, scope_error
+from healthops.assistant.guards import coverage, missing_daily_summaries, scope_error
 from healthops.assistant.model import (
     MODEL_UNAVAILABLE,
     ChatModel,
@@ -46,6 +46,7 @@ from healthops.assistant.routing import RequestSpec
 from healthops.assistant.security import LANGUAGE_REFUSAL, intake_issue, record_block, refusal
 from healthops.assistant.time_semantics import describe, resolve
 from healthops.assistant.toolbox import Toolbox
+from healthops.timing import measured, model_call, span
 from healthops.tools.local_days import ToolInputError
 
 
@@ -65,6 +66,8 @@ class AssistantSettings:
     allow_today_override: bool = False
     narrative_enabled: bool = False
     narrative_timeout_seconds: float = 30.0
+    vertex_project: str | None = None
+    vertex_location: str = "global"
 
 
 class TodayOverrideNotAllowed(Exception):
@@ -212,8 +215,16 @@ class _GraphState(TypedDict):
 
 
 class Assistant:
-    def __init__(self, model: ChatModel, toolbox: Toolbox, settings: AssistantSettings):
+    def __init__(
+        self,
+        model: ChatModel,
+        toolbox: Toolbox,
+        settings: AssistantSettings,
+        *,
+        writer_model: ChatModel | None = None,
+    ):
         self.model = model
+        self.writer_model = writer_model if writer_model is not None else model
         self.toolbox = toolbox
         self.settings = settings
         self._gate = asyncio.Semaphore(settings.max_concurrency)
@@ -257,8 +268,56 @@ class Assistant:
         try:
             # Queueing time counts against the deadline too.
             async with asyncio.timeout(max(deadline.remaining, 0)):
-                async with self._gate:
-                    await self._run(request, user_id, state, deadline, context)
+                with span("execution_queue"):
+                    await self._gate.acquire()
+                try:
+                    from healthops.assistant import short_path
+
+                    if (
+                        self.settings.vertex_project
+                        and request_spec
+                        and request_spec.intent == "reference"
+                        and request_spec.language == "en"
+                    ):
+                        await short_path.project_reference(self, request, user_id, state)
+                    elif (
+                        self.settings.vertex_project
+                        and request_spec
+                        and request_spec.window
+                        and not request_spec.unresolved_fields
+                        and not state.channel_named
+                        and request_spec.intent in {"summary", "availability", "comparison"}
+                        and (request_spec.intent != "comparison" or request_spec.baseline)
+                    ):
+                        if request_spec.condition_metric and request_spec.condition_direction:
+                            from healthops.assistant.conditional import analyze
+
+                            await analyze(self, request, user_id, state, request_spec, context)
+                            return self._response(state)
+                        await short_path.execute(self, request, user_id, state, request_spec)
+                        if (
+                            state.status is None
+                            and short_path.relationship(context or request.question)
+                            and len(request_spec.metrics) == 2
+                        ):
+                            from healthops.assistant.paired import explain_pairs
+
+                            baseline_answer = state.answer if request_spec.baseline else ""
+                            if request_spec.intent == "comparison":
+                                current = request_spec.model_copy(
+                                    update={"intent": "summary", "baseline": None}
+                                )
+                                await short_path.execute(self, request, user_id, state, current)
+                            if state.status is None:
+                                explain_pairs(
+                                    state, short_path.next_day(context or request.question)
+                                )
+                                if baseline_answer:
+                                    state.answer = baseline_answer + " " + state.answer
+                    else:
+                        await self._run(request, user_id, state, deadline, context)
+                finally:
+                    self._gate.release()
         except TimeoutError:
             state.finish(
                 "budget_exceeded",
@@ -307,7 +366,12 @@ class Assistant:
                 return {"route": "end"}
             try:
                 async with asyncio.timeout(max(deadline.remaining, 0)):
-                    turn: ModelTurn = await self.model.complete(model_messages, active_tools)
+                    turn: ModelTurn = await model_call(
+                        self.model,
+                        model_messages,
+                        active_tools,
+                        "repair_model" if graph["verification_retry_used"] else "tool_model",
+                    )
             except ModelConnectionError:
                 state.finish("model_error", MODEL_UNAVAILABLE)
                 return {"route": "end"}
@@ -339,6 +403,7 @@ class Assistant:
                             "id": c.id,
                             "type": "function",
                             "function": {"name": c.name, "arguments": c.arguments_json},
+                            **({"extra_content": c.extra_content} if c.extra_content else {}),
                         }
                         for c in turn.tool_calls
                     ],
@@ -350,6 +415,10 @@ class Assistant:
                 "model_turns": graph["model_turns"] + 1,
                 "route": "tools",
             }
+
+        @measured("tool_execution")
+        async def timed_execute(*args, **kwargs):
+            return await self.toolbox.execute(*args, **kwargs)
 
         async def tools_node(graph: _GraphState):
             messages = list(graph["messages"])
@@ -444,7 +513,7 @@ class Assistant:
                     )
                     continue
                 async with asyncio.timeout(max(deadline.remaining, 0)):
-                    outcome = await self.toolbox.execute(
+                    outcome = await timed_execute(
                         call.name,
                         call.arguments_json,
                         user_id,
@@ -496,7 +565,13 @@ class Assistant:
                         "hint": "Fix the arguments and call once more.",
                     }
                 elif outcome.record.status == "error":
-                    state.finish("tool_error", "A tool failed while reading the history.")
+                    state.finish(
+                        "tool_error",
+                        "The reference library is temporarily unavailable. "
+                        "Please try again shortly."
+                        if call.name == "lookup_reference"
+                        else "A tool failed while reading the history.",
+                    )
                     return {"route": "end"}
                 elif outcome.record.status == "rejected":
                     payload = {"error": outcome.record.error}
@@ -518,6 +593,20 @@ class Assistant:
                         and (state.request_spec is None or state.request_spec.intent == "reference")
                     ):
                         state.explanation_status = "not_applicable"
+                        if "knowledge_base_unavailable" in outcome.result.get("warnings", []):
+                            state.finish(
+                                "tool_error",
+                                "The reference library is temporarily unavailable. "
+                                "Please try again shortly.",
+                            )
+                            return {"route": "end"}
+                        if "unknown_project_definition" in outcome.result.get("warnings", []):
+                            state.finish(
+                                "insufficient_data",
+                                "That warning code is not defined in "
+                                "the project glossary. Check the code shown on the card.",
+                            )
+                            return {"route": "end"}
                         state.finish(
                             "insufficient_data",
                             "Reference content was withheld by the safety screen; "
@@ -552,10 +641,31 @@ class Assistant:
                 "route": "model",
             }
 
+        @measured("verification")
         async def verify_node(graph: _GraphState):
             assert graph["findings"] is not None
             cards = build_cards(state.evidence)
             text, verified, all_valid = render_explanation(graph["findings"], cards)
+            if state.request_spec is not None and graph["verification_retry_used"] and all_valid:
+                additions = missing_daily_summaries(
+                    state.request_spec,
+                    cards,
+                    state.records,
+                    verified,
+                    request.timezone,
+                    request.provider,
+                )
+                combined = graph["findings"].findings + additions
+                if additions and len(combined) <= 31:
+                    # Add only evidence handles; values and missing-data wording are
+                    # rendered by the same verifier, with no extra model/tool call.
+                    text, verified, all_valid = render_explanation(
+                        FindingsParams(findings=combined), cards
+                    )
+                    record = state.records[-1]
+                    if record.name == "state_findings":
+                        record.warnings.append("server_completed_daily_coverage")
+                        record.arguments["server_added_findings"] = additions
             state.claims = verified
             missing = []
             report = []
@@ -630,7 +740,11 @@ class Assistant:
                 facts = narrative.packet(cards, str(state.semantics.today))
             except ValueError:
                 state.narrative_status = "not_eligible"
-                state.narrative_reason = "unsupported_card_kind"
+                state.narrative_reason = (
+                    "reference_extracts"
+                    if cards and all(c.kind == "reference" for c in cards)
+                    else "unsupported_card_kind"
+                )
                 return {"route": "end"}
             payload = narrative.messages(context or request.question, facts, language)
             if request_size(payload) > self.settings.model_context_budget_chars:
@@ -646,7 +760,7 @@ class Assistant:
                     min(self.settings.narrative_timeout_seconds, max(0, deadline.remaining - 0.1))
                 ):
                     attempts += 1
-                    turn = await self.model.complete(payload, [])
+                    turn = await model_call(self.writer_model, payload, [], "writer")
                     answer, issues = narrative.check_draft(turn, facts)
                     if not issues:
                         candidate = turn
@@ -660,7 +774,7 @@ class Assistant:
                         else:
                             attempts += 1
                             state.narrative_edit_attempted = True
-                            edited = await self.model.complete(payload, [])
+                            edited = await model_call(self.writer_model, payload, [], "editor")
                             candidate = edited
                     if candidate is not None:
                         answer, reason = narrative.finalize_draft(
@@ -793,28 +907,44 @@ class Assistant:
             if status in ("answered", "insufficient_data")
             else "not_applicable"
         )
-        report = (
-            coverage(state.request_spec, cards, state.records, state.claims)
-            if state.request_spec
-            else []
-        )
+        spec = state.request_spec
+        if spec and spec.condition_metric and getattr(state, "paired_analysis", None):
+            premise = spec.model_copy(update={"metrics": [spec.condition_metric]})
+            report = coverage(premise, cards, state.records, state.claims)
+            if "paired_records" in state.paired_analysis["operations"]:
+                summary = spec.model_copy(update={"intent": "summary", "baseline": None})
+                report.extend(coverage(summary, cards, state.records, state.claims))
+        else:
+            report = (
+                coverage(state.request_spec, cards, state.records, state.claims)
+                if state.request_spec
+                else []
+            )
         completion = (
             "not_checked"
             if state.request_spec is None or status == "refused"
             else (
                 "complete"
                 if report
+                and getattr(state, "paired_analysis", {}).get("agent_status") != "partial"
                 and all(item.reported for item in report)
                 and explanation_status in {"verified", "model_generated"}
                 else "incomplete"
             )
         )
         return AskResponse(
+            public_reference=getattr(state, "public_reference", None),
+            paired_analysis=getattr(state, "paired_analysis", None),
             narrative_check_reason=state.narrative_check_reason,
             narrative_edit_attempted=state.narrative_edit_attempted,
             narrative_status=state.narrative_status,
             narrative_reason=state.narrative_reason,
             narrative_prompt_version=PROMPT_VERSION if self.settings.narrative_enabled else None,
+            narrative_model=(
+                self.writer_model.info
+                if state.narrative_status in {"generated", "fallback"}
+                else None
+            ),
             coverage=report,
             completion_status=completion,
             verification_attempts=state.verification_attempts,

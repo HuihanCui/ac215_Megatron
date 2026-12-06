@@ -13,7 +13,7 @@ from healthops.assistant.conversations import ConversationConflict, Conversation
 from healthops.assistant.model import ModelTurn, ScriptedChatModel
 from healthops.assistant.orchestrator import Assistant, AssistantSettings
 from healthops.assistant.routed import RoutedAssistant
-from healthops.assistant.routing import WindowProposal, resolve_window
+from healthops.assistant.routing import WindowProposal, resolve_window, route
 from healthops.assistant.time_semantics import resolve
 
 
@@ -200,6 +200,46 @@ def test_changed_request_replaces_old_scope():
         assert result.request_spec["window"]["start_date"] == "2026-08-09"
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "task,baseline,expected,missing",
+    [
+        ("summary", "", "ready", []),
+        ("comparison", "", "needs_clarification", ["baseline"]),
+        ("comparison", "2026-11-11 to 2026-11-17", "ready", []),
+        ("comparison", "2026-11-17 to 2026-11-19", "needs_clarification", ["baseline"]),
+    ],
+)
+def test_single_window_summary_and_between_window_comparison_contract(
+    task, baseline, expected, missing
+):
+    # The live router selects the intent. This test covers server validation after that decision,
+    # particularly that fixing trends must not invent a baseline for an actual comparison.
+    question = "How did my resting heart rate change from 2026-11-18 to 2026-11-24?"
+    if task == "comparison":
+        question = "Compare my resting heart rate from 2026-11-18 to 2026-11-24 against "
+        question += baseline or "an earlier period."
+    model = ScriptedChatModel(
+        [
+            decision(
+                intent=task,
+                metrics=["resting_heart_rate"],
+                window={"phrase": "2026-11-18 to 2026-11-24"},
+                baseline={"phrase": baseline},
+            )
+        ]
+    )
+    status, spec, _ = asyncio.run(
+        route(model, [{"role": "user", "content": question}], resolve("UTC", date(2026, 11, 25)))
+    )
+    assert status == expected
+    assert spec.intent == task
+    assert spec.unresolved_fields == missing
+    assert spec.window.start_date == date(2026, 11, 18)
+    assert spec.window.end_date == date(2026, 11, 24)
+    if task == "summary":
+        assert spec.baseline is None
 
 
 def test_sql_store_owner_version_expiry_and_recreation(engine):
@@ -458,3 +498,103 @@ def test_connection_failure_is_reported_as_availability_not_question_interpretat
     direct = asyncio.run(core.ask(request("Show steps yesterday."), USER))
     assert direct.status == "model_error" and direct.answer == MODEL_UNAVAILABLE
     assert not direct.cards and len(calls) == 2
+
+
+def test_fifteen_day_clarification_has_matching_executor_dates():
+    from healthops.assistant.prompts import SYSTEM_PROMPT
+    from healthops.assistant.time_semantics import describe
+
+    async def scenario():
+        first, _, _ = app([decision("needs_clarification")])
+        pending = await first.ask(request("How have I been doing recently?"), USER)
+        second, model, _ = app(
+            [
+                decision(
+                    metrics=["heart_rate", "hrv_sdnn", "hrv_rmssd"],
+                    window={"phrase": "past 15 days"},
+                ),
+                ModelTurn(
+                    tool_calls=[
+                        call("decline_request", category="out_of_scope", detail="scripted stop")
+                    ]
+                ),
+            ],
+            first.store,
+        )
+        result = await second.ask(
+            request("heart_rate, hrv_sdnn, hrv_rmssd; past 15 days", pending), USER
+        )
+        assert result.routing_status == "ready"
+        assert result.request_spec["window"] == {
+            "start_date": "2026-07-27",
+            "end_date": "2026-08-10",
+        }
+        executor_system = model.requests[1][0][0]["content"]
+        assert "Past 15 days: 2026-07-27 to 2026-08-10" in executor_system
+        assert "resolved ISO dates are authoritative" in executor_system
+
+    asyncio.run(scenario())
+    semantics = resolve("America/New_York", date(2026, 11, 5))
+    assert "Past 15 days: 2026-10-22 to 2026-11-05" in describe(semantics)
+    assert "past_15_days" in semantics.definitions
+    assert "resolved ISO dates are authoritative" in SYSTEM_PROMPT
+
+
+def test_confirmed_dialogue_preserves_unicode_for_tool_planning():
+    question = "\u6210\u4eba\u7761\u7720\u6307\u5357"
+    routed, model, _ = app(
+        [
+            decision(intent="reference", language="zh"),
+            ModelTurn(
+                tool_calls=[call("decline_request", category="out_of_scope", detail="test exit")]
+            ),
+        ]
+    )
+    asyncio.run(routed.ask(request(question), USER))
+    # The planner receives the original question, not escaped Unicode code points.
+    messages = model.requests[1][0]
+    user_content = next(m["content"] for m in messages if m["role"] == "user")
+    assert question in user_content
+    assert "\\u6210" not in user_content
+
+
+def test_inventory_of_named_readings_preserves_metric():
+    model = ScriptedChatModel([decision(metrics=["steps"], window={"phrase": "yesterday"})])
+    _, spec, _ = asyncio.run(
+        route(
+            model,
+            [{"role": "user", "content": "Which step count readings are available for yesterday?"}],
+            resolve("UTC", date(2026, 8, 10)),
+        )
+    )
+    assert spec.intent == "availability"
+    assert spec.metrics == ["steps"]
+
+
+def test_mixed_read_keeps_journal_evidence_out_of_public_query(monkeypatch):
+    from healthops.assistant import public_knowledge
+    from healthops.assistant.journal_intake import JournalWithFollowup
+
+    async def journal(_):
+        return JournalWithFollowup(
+            [], "Private meal note", "What is circadian rhythm?", "circadian rhythm", None
+        )
+
+    topics = []
+
+    async def lookup(topic):
+        topics.append(topic)
+        return {"kind": "definition", "status": "unavailable"}
+
+    monkeypatch.setattr(public_knowledge, "search_wikipedia", lookup)
+    assistant, model, _ = app([decision(intent="reference")])
+    result = asyncio.run(
+        assistant.ask(
+            request("Read my meals and explain circadian rhythm."), USER, journal_handler=journal
+        )
+    )
+    assert result.journal_evidence == []
+    assert "Private meal note" in result.answer
+    assert "Private meal note" not in str(model.requests)
+    assert topics == ["circadian rhythm"]
+    assert result.completion_status == "incomplete"

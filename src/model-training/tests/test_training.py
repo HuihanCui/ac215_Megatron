@@ -428,3 +428,96 @@ def test_prepare_only_then_train_from_prepared_and_compare(cohort, tmp_path, mon
     assert result["runs"]["w30"]["config"]["window"] == 30
     text = (cmp_out / "COMPARISON.md").read_text()
     assert "transformer: w14 vs w30" in text and "| w30 | sleep" in text
+    # Structured directory discovery replaces shell-generated argument strings in Vertex.
+    directory_out = tmp_path / "directory-comparison"
+    assert compare.main(["--run-root", str(tmp_path), "--out", str(directory_out)]) == 0
+    assert json.loads((directory_out / "comparison.json").read_text()) == result
+    for path in runs.values():
+        metrics = json.loads((path / "metrics.json").read_text())
+        assert "val" in metrics["global_correction"] and "val" in metrics["transformer"]
+    # These are actual tiny smoke-trained models; they must never become serving releases.
+    from training import promotion
+
+    release = tmp_path / "promotion"
+    assert promotion.main(["--run-root", str(tmp_path), "--out", str(release)]) == 2
+    report = json.loads((release / "evaluation.json").read_text())
+    assert not report["accepted"]
+    assert all("smoke run cannot be promoted" in item["reasons"] for item in report["candidates"])
+    assert not (release / "serving.json").exists()
+
+
+def test_champion_is_reloaded_and_scored_on_new_validation_users(daily, tmp_path, monkeypatch):
+    import hashlib
+
+    from training.champion import re_evaluate
+
+    bundle, prepared = tmp_path / "champion", tmp_path / "prepared"
+    model = TransformerModel({"epochs": 1, "d_model": 8, "heads": 2, "ff": 16}, device="cpu")
+    model.fit(daily)
+    model.save(bundle)
+    expected = model.predict(daily[daily["split"] == "val"])
+    loaded = TransformerModel.load(bundle)
+    pd.testing.assert_frame_equal(loaded.predict(daily[daily["split"] == "val"]), expected)
+    manifest = {
+        "model_version": "synthetic-test-champion",
+        "data_version": "synthetic-old",
+        "sha256": {
+            name: hashlib.sha256((bundle / name).read_bytes()).hexdigest()
+            for name in ("meta.json", "transformer.pt")
+        },
+    }
+    (bundle / "serving.json").write_text(json.dumps(manifest))
+    prepared.mkdir()
+    daily.to_parquet(prepared / "daily.parquet", index=False)
+    (prepared / "prepared.json").write_text(
+        json.dumps(
+            {
+                "version": "synthetic-new",
+                "manifest_sha256": "a" * 64,
+                "split_sha256": data.split_hash(daily),
+            }
+        )
+    )
+    original_predict = TransformerModel.predict
+
+    def validation_only(self, frame):
+        assert set(frame["split"]) == {"val"}
+        return original_predict(self, frame)
+
+    monkeypatch.setattr(TransformerModel, "predict", validation_only)
+    report = re_evaluate(bundle, prepared)
+    assert report["source_data_version"] == "synthetic-old"
+    assert report["common"]["data_version"] == "synthetic-new"
+    assert report["common"]["split_sha256"] == data.split_hash(daily)
+    truth = evaluate.long_truth(daily[daily["split"] == "val"])
+    assert report["validation"] == evaluate.score(
+        evaluate.apply_rule(expected, truth), truth, "val"
+    )
+    assert json.loads((bundle / "serving.json").read_text()) == manifest
+    (bundle / "meta.json").write_text("{}")
+    with pytest.raises(ValueError, match="checksum"):
+        re_evaluate(bundle, prepared)
+
+
+def test_bucket_mounted_version_is_staged_to_local_disk(cohort, monkeypatch, caplog):
+    """A version under the mount prefix is copied to a temporary folder before it is read, the
+    table is identical, and nothing is left behind (prepare on Vertex, 2026-11-29)."""
+    root, version = cohort
+    direct = data.build_daily(root, version)
+    monkeypatch.setattr(data, "STAGE_PREFIX", str(root))
+    seen = {}
+    original = data._build_daily
+
+    def spy(folder, users_limit, seed):
+        seen["folder"] = Path(folder)
+        seen["files"] = sorted(p.name for p in Path(folder).iterdir())
+        return original(folder, users_limit, seed)
+
+    monkeypatch.setattr(data, "_build_daily", spy)
+    with caplog.at_level("INFO", logger="healthops-train"):
+        staged = data.build_daily(root, version)
+    assert not str(seen["folder"]).startswith(str(root))  # read from the local copy
+    assert seen["files"] == sorted(data.VERSION_FILES)
+    assert not seen["folder"].exists()  # temporary folder removed afterwards
+    assert "staged" in caplog.text and "to local disk" in caplog.text
+    pd.testing.assert_frame_equal(direct, staged)

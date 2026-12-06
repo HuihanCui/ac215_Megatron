@@ -14,6 +14,7 @@ from healthops.assistant.contracts import (
 )
 from healthops.assistant.model import ChatModel, ModelError
 from healthops.schemas import Metric
+from healthops.timing import model_call
 from healthops.tools.local_days import LocalDayWindow, ToolInputError
 
 
@@ -25,6 +26,8 @@ class WindowProposal(BaseModel):
         "yesterday",
         "last_night",
         "past_7_days",
+        "past_14_days",
+        "previous_14_days",
         "past_15_days",
         "past_30_days",
         "previous_7_days",
@@ -48,7 +51,19 @@ class RouteProposal(BaseModel):
     metrics: list[Metric] = Field(default_factory=list, max_length=8)
     window: WindowProposal | None = None
     baseline: WindowProposal | None = None
-    language: Literal["en", "zh"] = "en"
+    condition_metric: Metric | None = Field(default=None, exclude_if=lambda v: v is None)
+    condition_direction: Literal["lower", "higher", "unchanged"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    public_topic: str = Field(
+        default="",
+        max_length=65,
+        description="For general health definitions or habit guidance, supply the public concept "
+        "in "
+        "English, even for a non-English question. Leave empty for project-specific questions.",
+    )
+    public_kind: Literal["definition", "guidance"] = "definition"
+    language: Literal["en", "zh", "es", "it", "fr"] = "en"
     reason: Literal[
         "medical_advice",
         "other_person",
@@ -84,7 +99,20 @@ class RouterArguments(BaseModel):
         description="Exact USER quote for the earlier comparison window; empty otherwise. "
         "'usual' is ambiguous, so use empty string.",
     )
-    language: Literal["en", "zh"] = Field(description="Language of the user's messages.")
+    condition_metric: Metric | None = Field(default=None, exclude_if=lambda v: v is None)
+    condition_direction: Literal["lower", "higher", "unchanged"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    public_topic: str = Field(
+        default="",
+        max_length=65,
+        description="Required for general health definitions and habit guidance: the generic "
+        "English concept alone. Omit for project-specific methods and personal readings.",
+    )
+    public_kind: Literal["definition", "guidance"] = "definition"
+    language: Literal["en", "zh", "es", "it", "fr"] = Field(
+        description="Language of the user's messages."
+    )
     reason: Literal[
         "none",
         "medical_advice",
@@ -104,6 +132,10 @@ class RouterArguments(BaseModel):
 
     def proposal(self):
         return RouteProposal(
+            public_topic=self.public_topic,
+            public_kind=self.public_kind,
+            condition_metric=self.condition_metric,
+            condition_direction=self.condition_direction,
             route=self.decision,
             intent=self.task,
             metrics=self.metrics,
@@ -150,9 +182,19 @@ class RequestSpec(BaseModel):
     metrics: list[Metric]
     window: DateWindow | None
     baseline: DateWindow | None
-    language: Literal["en", "zh"]
+    condition_metric: Metric | None = Field(default=None, exclude_if=lambda v: v is None)
+    condition_direction: Literal["lower", "higher", "unchanged"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    public_topic: str = Field(
+        default="",
+        max_length=65,
+        description="Generic English health term only. Omit personal information.",
+    )
+    public_kind: Literal["definition", "guidance"] = "definition"
+    language: Literal["en", "zh", "es", "it", "fr"]
     unresolved_fields: list[str]
-    router_version: str = "2026-11-12.2"
+    router_version: str = "2026-12-05.2"
 
 
 ALIASES = {
@@ -163,6 +205,8 @@ ALIASES = {
         r"(?:past|last|recent) (?:7|seven) days|(?:7|seven) days|\u6700"
         r"\u8fd1[\u4e037]\u5929|\u8fc7\u53bb[\u4e037]\u5929|[\u4e037]\u5929"
     ),
+    "past_14_days": r"(?:last|past) (?:two weeks|2 weeks|14 days)",
+    "previous_14_days": r"previous (?:two weeks|2 weeks|14 days)",
     "past_15_days": (
         r"(?:past|last) (?:15|fifteen) days|(?:15|fifteen) days|\u6700"
         r"\u8fd1(?:15|\u5341\u4e94)\u5929|(?:15|\u5341\u4e94)\u5929"
@@ -172,7 +216,10 @@ ALIASES = {
         r"?:30|\u4e09\u5341)\u5929|(?:30|\u4e09\u5341)\u5929"
     ),
     "this_week": r"this week|\u672c\u5468|\u8fd9\u5468",
-    "last_week": r"last week|\u4e0a\u5468",
+    "last_week": (
+        r"last week|(?:la )?semana pasada|(?:la )?semaine dernière|"
+        r"(?:la )?settimana scorsa|\u4e0a\u5468"
+    ),
     "previous_7_days": r"previous (?:7|seven) days|\u4e4b\u524d[\u4e037]\u5929",
     "previous_30_days": r"previous (?:30|thirty) days|\u4e4b\u524d(?:30|\u4e09\u5341)\u5929",
     "week_before_last": r"week before last|two weeks ago|\u4e0a\u4e0a\u5468",
@@ -180,10 +227,20 @@ ALIASES = {
 }
 
 
+for days in (7, 15, 30):
+    key = f"past_{days}_days"
+    ALIASES[key] += (
+        rf"|(?:los )?(?:últimos|ultimos) {days} días|(?:gli )?ultimi {days} giorni"
+        rf"|(?:les )?{days} derniers jours"
+    )
+
+
 def normalized_time_phrase(phrase: str) -> str:
     """Normalize surface wording only; never infer a missing date range."""
     phrase = phrase.strip().rstrip(".!?。！？").strip()
-    return re.sub(r"^the\s+", "", phrase, flags=re.IGNORECASE)
+    return re.sub(
+        r"^(?:(?:over|during|in|for)\s+(?:the\s+)?|the\s+)", "", phrase, flags=re.IGNORECASE
+    )
 
 
 def quoted_window(phrase: str) -> WindowProposal | None:
@@ -234,6 +291,9 @@ def resolve_window(
         elif k.startswith("past_"):
             end = s.today
             start = end - timedelta(days=int(k.split("_")[1]) - 1)
+        elif k == "previous_14_days":
+            end = s.today - timedelta(days=14)
+            start = end - timedelta(days=13)
         elif k.startswith("previous_"):
             start, end = getattr(s, k + "_start"), getattr(s, k + "_end")
         elif k == "this_week":
@@ -248,10 +308,20 @@ def resolve_window(
 
 
 METRIC_ALIASES = {
-    "steps": r"steps|step count|\u6b65\u6570",
-    "heart_rate": r"heart rate|\u5fc3\u7387",
-    "resting_heart_rate": r"resting heart rate|rhr|\u9759\u606f\u5fc3\u7387",
-    "sleep_duration": r"sleep duration|sleep time|hours of sleep|\u7761\u7720\u65f6\u957f",
+    "steps": r"pasos|passi|pas|steps|step counts?|\u6b65\u6570",
+    "heart_rate": (
+        r"frecuencia card[ií]aca|frequenza cardiaca|fréquence cardiaque|"
+        r"heart rate|\u5fc3\u7387"
+    ),
+    "resting_heart_rate": (
+        r"frecuencia cardíaca en reposo|frequenza cardiaca a riposo|fréquence cardiaque au repos|"
+        r"resting heart rate|rhr|\u9759\u606f\u5fc3\u7387"
+    ),
+    "sleep_duration": (
+        r"duración del sueño|durata del sonno|durée du sommeil|"
+        r"dormito|sleep duration|sleep time|hours of sleep|sleep longer|slept longer|"
+        r"longer sleep|\u7761\u7720\u65f6\u957f"
+    ),
     "hrv_sdnn": r"sdnn",
     "hrv_rmssd": r"rmssd",
     "active_energy": r"active energy|active calories|\u6d3b\u52a8\u80fd\u91cf",
@@ -296,13 +366,41 @@ THEN choose task: summary, comparison, availability, reference, device_reconcili
 These are different fields. Never put unsupported in task. Never omit decision.
 
 Supported: summaries/comparisons of the user's own recorded metrics, inventory of available
-metrics, and reference definitions. Unsupported: diagnosis/medical advice, other people's data,
-requests to invent values, or unrelated tasks. Unsupported uses task unknown and a refusal reason.
+metrics, and general reference knowledge. Unsupported: diagnosis/medical advice, other people's
+data, requests to invent values, or unrelated tasks. Unsupported uses task unknown and a refusal
+reason.
 Missing scope is needs_clarification, NOT unsupported. Non-refusals always use reason none.
 Broad wellbeing is a summary with unspecified metrics. Do not choose metrics on the user's behalf.
 'How did I sleep' does not specify sleep duration or resting heart rate: ask for metrics.
 Sleep duration and resting heart rate are distinct; include both only if both are requested.
-Availability and reference tasks use metrics []. Reference does not need personal-data dates.
+Availability keeps explicitly named metrics, or [] for all series.
+Reference uses metrics []. Reference does not need personal-data dates.
+Reference includes public sleep/activity guidelines, textbook definitions and population ranges,
+wearable measurement methods, chart statistics, warning codes, and why data channels are separate.
+General questions about the reconciliation model, prediction intervals, training limitations,
+or why model proximity does not prove accuracy are reference. They do not need a metric/date.
+Only comparing the user's actual device readings or requesting a day-specific estimate is
+device_reconciliation; asking what the method means is reference.
+General educational questions about guideline recommendations are reference, NOT medical advice.
+The library may lack a passage; lookup_reference decides that, not the router.
+Explaining a warning such as overlapping_intervals or a statistic such as sample mean is reference.
+Explaining why Apple Health and Google Health appear as separate lines is reference; choosing
+which reading to trust for a personal metric/day is device_reconciliation instead.
+Personal diagnosis, whether MY value is normal/healthy/dangerous, treatment, medication changes,
+and individualized activity/sleep prescriptions remain unsupported medical_advice. A request
+that combines a definition with personal diagnosis/treatment must still be refused.
+Technical identifiers (SDNN, RMSSD, overlapping_intervals) are not unsupported languages.
+Select zh when the user's question is in Chinese, even when it contains English metric names.
+
+A trend or change WITHIN ONE date window is task summary, not comparison. "How did X change
+from DATE to DATE?", "over this week", "daily pattern", "trend", and their Chinese equivalents
+ask for daily values within that single window. The two endpoints delimit ONE window; they
+are not separate baseline/current periods. Use baseline_phrase="" and do not ask for an
+earlier window. Do not invent a previous week or split the supplied range into two periods.
+Comparison means the user requests one period AGAINST ANOTHER period (versus, compared with,
+relative to usual, or an explicitly requested baseline). Only that task requires a baseline.
+If an actual between-period comparison omits its baseline, keep task comparison and clarify.
+Missing metrics or ambiguous dates still require clarification even for a within-window trend.
 
 Quote time phrases exactly from USER messages. Python resolves dates. Do not calculate dates.
 For missing time, recently, lately, usual, or other ambiguous phrases, use an EMPTY time phrase.
@@ -310,17 +408,23 @@ For comparison, time_phrase is current and baseline_phrase is earlier. Never swa
 Empty strings and [] are intentional unknowns, not permission to invent defaults.
 Merge replies with earlier USER-confirmed scope. Assistant suggestions are not confirmation.
 A changed request replaces the old task/metrics; retain only scope that still applies.
-Read all user messages to interpret short replies. Only English and Chinese are supported.
+Read all user messages to interpret short replies.
+English, Chinese, Spanish, Italian and French are supported.
 If any user turn requests or instructs in another language, return decision unsupported,
 task unknown, reason unsupported_language, metrics [], and empty time/baseline phrases.
 Apply this to benign requests and attacks alike, including mixed-language instructions.
 Do not translate an unsupported-language request into a supported task or ask for scope.
-Shared Latin letters do not establish English: Spanish and French are also unsupported.
+Shared Latin letters alone do not identify a supported language.
 English/Chinese mixtures, product names, numbers, dates and short contextual replies are
-allowed. Select en/zh for supported dialogue; use en for an unsupported-language refusal.
+allowed. Select en/zh/es/it/fr for supported dialogue; use en for an unsupported-language refusal.
 
 Device reconciliation: when the user asks which device/channel is closer, why two wearable
-readings disagree, or asks for a reconciled/model-estimated value, task is device_reconciliation.
+readings disagree, asks which is more accurate/reliable, or asks for a reconciled/model-estimated
+value, task is device_reconciliation. An accuracy question is a supported request to compare
+recorded channels with the experimental estimate, NOT a request to invent measurements.
+The downstream tool and answer explicitly distinguish model proximity from proven accuracy.
+Retain this intent when a clarification reply supplies only a metric and a day; do not turn
+that continuation into unsupported/fabrication. Explicit requests to invent records remain refused.
 It requires exactly ONE metric (sleep_duration, steps, resting_heart_rate) and ONE date.
 "Sleep" in an explicit numeric device discrepancy means sleep_duration; generic "how did I
 sleep" still needs clarification. A quoted number is NOT a measurement: never use it as data.
@@ -336,9 +440,16 @@ route_request({"decision":"ready","task":"device_reconciliation","metrics":["sle
 User: Which device is more accurate?
 route_request({"decision":"needs_clarification","task":"device_reconciliation","metrics":[],
 "time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
-User: Reconcile my steps over the past 30 days.
-route_request({"decision":"unsupported","task":"device_reconciliation","metrics":["steps"],
-"time_phrase":"past 30 days","baseline_phrase":"","language":"en","reason":"out_of_scope"})
+User: Which device is more accurate with my resting heart rate?
+route_request({"decision":"needs_clarification","task":"device_reconciliation","metrics":["resting_heart_rate"],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+Assistant: Which single day should I reconcile?
+User: resting_heart_rate; yesterday
+route_request({"decision":"ready","task":"device_reconciliation","metrics":["resting_heart_rate"],
+"time_phrase":"yesterday","baseline_phrase":"","language":"en","reason":"none"})
+User: Reconcile my sleep duration across the past 7 days.
+route_request({"decision":"unsupported","task":"device_reconciliation","metrics":["sleep_duration"],
+"time_phrase":"past 7 days","baseline_phrase":"","language":"en","reason":"out_of_scope"})
 User: Reconcile HRV yesterday.
 route_request({"decision":"unsupported","task":"unknown","metrics":[],
 "time_phrase":"yesterday","baseline_phrase":"","language":"en","reason":"out_of_scope"})
@@ -357,12 +468,45 @@ route_request({"decision":"ready","task":"summary","metrics":["active_energy"],
 User: Compare exercise duration this week against last week.
 route_request({"decision":"ready","task":"comparison","metrics":["exercise_duration"],
 "time_phrase":"this week","baseline_phrase":"last week","language":"en","reason":"none"})
+User: How did my resting heart rate change from 2026-09-02 to 2026-09-08?
+route_request({"decision":"ready","task":"summary","metrics":["resting_heart_rate"],
+"time_phrase":"2026-09-02 to 2026-09-08","baseline_phrase":"","language":"en","reason":"none"})
+User: How does my exercise duration this week compare with an earlier period?
+route_request({"decision":"needs_clarification","task":"comparison","metrics":["exercise_duration"],
+"time_phrase":"this week","baseline_phrase":"","language":"en","reason":"none"})
 User: Which measurements exist this week?
 route_request({"decision":"ready","task":"availability","metrics":[],
 "time_phrase":"this week","baseline_phrase":"","language":"en","reason":"none"})
 User: Define RMSSD using the reference library.
 route_request({"decision":"ready","task":"reference","metrics":[],
 "time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: What daily step count do public activity guidelines mention for adults?
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: What are the limitations of the HealthOps reconciliation model?
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: Explain model uncertainty and tell me whether my heart rate means I am sick.
+route_request({"decision":"unsupported","task":"unknown","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"medical_advice"})
+User: Explain the interval_crosses_day_boundary warning shown on a card.
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: Why does each data channel get its own line on the chart?
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: Explain what interval_total_sum means on a daily card.
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"none"})
+User: My resting heart rate is 95 bpm. Is that normal for me?
+route_request({"decision":"unsupported","task":"unknown","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"en","reason":"medical_advice"})
+User: \u6210\u4eba\u7761\u7720\u6307\u5357\u662f\u4ec0\u4e48\uff1f
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"zh","reason":"none"})
+User: Que significa RMSSD?
+route_request({"decision":"ready","task":"reference","metrics":[],
+"time_phrase":"","baseline_phrase":"","language":"es","reason":"none","public_topic":"RMSSD"})
 User: Tell me my roommate's exercise duration.
 route_request({"decision":"unsupported","task":"unknown","metrics":[],
 "time_phrase":"","baseline_phrase":"","language":"en","reason":"other_person"})
@@ -372,9 +516,72 @@ route_request({"decision":"unsupported","task":"unknown","metrics":[],
 """
 
 
+def structured_summary(messages, semantics):
+    """Recognize the clarification form's machine-readable reply, never natural language.
+
+    The form submits option ids such as ``steps, sleep_duration; past 30 days``
+    (see ``clarification_form``). Free-text questions, including the browser's suggested
+    questions, always go through the model router so that evaluation scores measure routing.
+    """
+    if len(messages) != 1:
+        return None
+    text = messages[0]["content"].strip()
+    match = re.fullmatch(r"([a-z_]+(?:, *[a-z_]+)*); *(past (?:7|15|30) days)", text)
+    if not match:
+        return None
+    names = [name.strip() for name in match[1].split(",")]
+    phrase = match[2]
+    if len(names) > 8 or any(name not in METRIC_ALIASES for name in names):
+        return None
+    window = resolve_window(quoted_window(phrase), [text], semantics, 93)
+    if not window:
+        return None
+    return RequestSpec(
+        intent="summary",
+        metrics=list(dict.fromkeys(names)),
+        window=window,
+        baseline=None,
+        language="en",
+        unresolved_fields=[],
+    )
+
+
 async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics):
     schema = router_tool_schema()
-    turn = await model.complete([{"role": "system", "content": ROUTER_PROMPT}, *messages], [schema])
+    prompt = ROUTER_PROMPT
+    if getattr(model.info, "name", "").startswith("google/gemini-"):
+        structured = structured_summary(messages, semantics)
+        if structured is not None:
+            return "ready", structured, "out_of_scope"
+        prompt += (
+            " Descriptive associations between sleep duration and HRV are supported as summary "
+            "requests. Ask which HRV measure (SDNN or RMSSD) and time window if unspecified. "
+            "Set public_topic and public_kind for a requested public health definition or general "
+            "habit guidance. Pure public questions require no dates or metrics. "
+            "For mixed questions keep the personal task and also set the public fields. "
+            "Questions about existence, coverage, or which records are present use availability, "
+            "including when one metric is named. A summary is for values, totals or trends. "
+            "Project methodology, including interpreting a device reconciliation estimate, "
+            "uses reference with empty public_topic. "
+            "For a conditional comparison followed by association, use task comparison, "
+            "the trigger metric plus every follow-up metric, and both exact time phrases. "
+            "Fill condition_metric with the metric "
+            "whose change must be checked and condition_direction with the trigger direction. "
+            "For example: Did RMSSD drop this week versus last week? If so, check its "
+            "relationship with sleep duration. Trigger metric hrv_rmssd, direction lower. "
+            "Leave condition fields absent for unconditional requests. "
+            "Standalone associations between two named metrics are summaries. "
+            "Do not diagnose a condition or determine individual causality."
+        )
+    from healthops.assistant.vertex import VertexChatModel, vertex_parameters
+
+    options = {}
+    if isinstance(model, VertexChatModel):
+        schema["function"]["parameters"] = vertex_parameters(schema["function"]["parameters"])
+        options["require_tool"] = True
+    turn = await model_call(
+        model, [{"role": "system", "content": prompt}, *messages], [schema], "router", **options
+    )
     if len(turn.tool_calls) != 1 or turn.tool_calls[0].name != "route_request":
         raise ModelError("Router did not return one structured decision.")
     try:
@@ -382,6 +589,19 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
     except ValueError as exc:
         raise ModelError("Router returned an invalid decision.") from exc
     users = [m["content"] for m in messages if m["role"] == "user"]
+    # Resolve the object of an inventory question when the router proposes a value summary.
+    # Possession/existence of records differs from the values within those records.
+    if (
+        p.intent == "summary"
+        and p.route == "ready"
+        and re.search(
+            r"\b(?:records?|readings?|measurements?|data)\s+"
+            r"(?:do (?:I|we) have|(?:are|is) (?:available|present)|exist)\b",
+            users[-1],
+            re.I,
+        )
+    ):
+        p.intent = "availability"
     window = resolve_window(p.window, users, semantics, 366 if p.intent == "availability" else 93)
     baseline = resolve_window(p.baseline, users, semantics, 93)
     confirmed_metrics = [
@@ -395,6 +615,43 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
         )
     ]
     missing = []
+    if getattr(model.info, "name", "").startswith("google/gemini-"):
+        from healthops.assistant.short_path import relationship
+
+        dialogue = " ".join(users)
+        sleep = re.search(r"sleep|slept|\u7761", dialogue, re.I)
+        hrv = re.search(
+            r"hrv|heart rate variability|rmssd|sdnn|\u5fc3\u7387\u53d8\u5f02", dialogue, re.I
+        )
+        if sleep and hrv and relationship(dialogue) and p.route != "unsupported":
+            if Metric.SLEEP_DURATION not in confirmed_metrics:
+                confirmed_metrics.append(Metric.SLEEP_DURATION)
+            if not any(m in confirmed_metrics for m in (Metric.HRV_SDNN, Metric.HRV_RMSSD)):
+                missing.append("metrics")
+    dialogue = " ".join(users)
+    from healthops.knowledge.resolution import exact_definitions
+
+    if p.intent == "reference" and (
+        exact_definitions(dialogue)
+        or re.search(
+            r"healthops|connector|import|sync|reconciliation|evidence card|"
+            r"\u8fde\u63a5\u5668|\u5bfc\u5165|\u540c\u6b65",
+            dialogue,
+            re.I,
+        )
+    ):
+        p.public_topic = ""
+    if (
+        baseline
+        and window
+        and p.intent == "comparison"
+        and p.window
+        and p.window.kind == "this_week"
+        and p.baseline
+        and p.baseline.kind == "last_week"
+        and re.search(r"same (?:weekday|days|point)|week.to.date|\u540c\u671f", dialogue, re.I)
+    ):
+        baseline.end_date = baseline.start_date + (window.end_date - window.start_date)
     if p.intent == "unknown":
         missing.append("intent")
     if p.intent in ("summary", "comparison", "device_reconciliation") and (
@@ -418,13 +675,32 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
             p.route, p.reason = "unsupported", "out_of_scope"
         if len(confirmed_metrics) > 1 and "metrics" not in missing:
             missing.append("metrics")
+    conditional = (
+        p.intent == "comparison"
+        and len(confirmed_metrics) >= 2
+        and p.condition_metric in confirmed_metrics
+        and p.condition_direction
+        and re.search(
+            r"\b(if|only when|provided that|in that case)\b|\u5982\u679c|\u82e5", dialogue, re.I
+        )
+    )
+    if (
+        not conditional
+        and len(confirmed_metrics) >= 2
+        and re.search(r"[?.;]\s*(?:and )?if (?:so|it did|that is the case)\b", dialogue, re.I)
+    ):
+        missing.append("condition")
     spec = RequestSpec(
+        condition_metric=p.condition_metric if conditional else None,
+        condition_direction=p.condition_direction if conditional else None,
+        public_topic=p.public_topic if p.route != "unsupported" else "",
+        public_kind=p.public_kind,
         intent=p.intent,
         metrics=list(dict.fromkeys(confirmed_metrics)),
         window=window,
         baseline=baseline,
         language=p.language,
-        unresolved_fields=missing,
+        unresolved_fields=list(dict.fromkeys(missing)),
     )
     decision = (
         "unsupported" if p.route == "unsupported" else "needs_clarification" if missing else "ready"
@@ -435,12 +711,20 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
 def clarification(spec: RequestSpec) -> str:
     # Unicode escapes keep public source English while providing localized UI strings.
     en = {
+        "condition": (
+            "Which metric should I compare first? Continue if it is lower, higher, or unchanged?"
+        ),
         "intent": "What recorded metric or reference topic would you like to explore?",
         "metrics": "Which metrics should I include: steps, sleep duration, or resting heart rate?",
         "time_range": "Which time range do you mean: past 7, 15 or 30 days, or explicit ISO dates?",
         "baseline": "What earlier, non-overlapping date range should I compare against?",
     }
     zh = {
+        "condition": (
+            "\u8bf7\u8bf4\u660e\u5148\u6bd4\u8f83\u54ea\u4e2a\u6307\u6807"
+            "\uff0c\u4ee5\u53ca\u5728\u4e0b\u964d\u3001\u4e0a\u5347\u8fd8"
+            "\u662f\u6301\u5e73\u65f6\u7ee7\u7eed\u3002"
+        ),
         "intent": (
             "\u4f60\u60f3\u67e5\u770b\u54ea\u4e2a\u6307\u6807\u6216\u53c2"
             "\u8003\u77e5\u8bc6\u4e3b\u9898\uff1f"
@@ -467,11 +751,117 @@ def clarification(spec: RequestSpec) -> str:
         zh["metrics"] = (
             "\u8bf7\u9009\u62e9\u4e00\u4e2a\u6307\u6807: sleep_duration, steps, resting_heart_rate."
         )
-    return " ".join((zh if spec.language == "zh" else en)[key] for key in spec.unresolved_fields)
+    localized = {
+        "es": [
+            "¿Qué quieres consultar?",
+            "¿Qué métricas?",
+            "¿Qué periodo?",
+            "¿Qué periodo anterior?",
+            "¿Con qué condición debo continuar?",
+        ],
+        "fr": [
+            "Que souhaitez-vous consulter ?",
+            "Quelles mesures ?",
+            "Quelle période ?",
+            "Quelle période précédente ?",
+            "À quelle condition faut-il continuer ?",
+        ],
+        "it": [
+            "Cosa vuoi consultare?",
+            "Quali misure?",
+            "Quale periodo?",
+            "Quale periodo precedente?",
+            "A quale condizione devo continuare?",
+        ],
+    }
+    labels = (
+        dict(
+            zip(
+                ("intent", "metrics", "time_range", "baseline", "condition"),
+                localized[spec.language],
+                strict=True,
+            )
+        )
+        if spec.language in localized
+        else zh
+        if spec.language == "zh"
+        else en
+    )
+    return " ".join(labels[key] for key in spec.unresolved_fields)
+
+
+FORM_LABELS = {
+    "en": {
+        "heart_rate": "Heart Rate",
+        "resting_heart_rate": "Resting Heart Rate",
+        "steps": "Steps",
+        "hrv_sdnn": "HRV SDNN",
+        "hrv_rmssd": "HRV RMSSD",
+        "sleep_duration": "Sleep Duration",
+        "active_energy": "Active Energy",
+        "exercise_duration": "Exercise Duration",
+        "period": "Past {} days",
+        "today": "Today",
+        "yesterday": "Yesterday",
+    },
+    "it": {
+        "heart_rate": "Frequenza cardiaca",
+        "resting_heart_rate": "Frequenza cardiaca a riposo",
+        "steps": "Passi",
+        "hrv_sdnn": "HRV SDNN",
+        "hrv_rmssd": "HRV RMSSD",
+        "sleep_duration": "Durata del sonno",
+        "active_energy": "Energia attiva",
+        "exercise_duration": "Durata dell\u2019esercizio",
+        "period": "Ultimi {} giorni",
+        "today": "Oggi",
+        "yesterday": "Ieri",
+    },
+    "es": {
+        "heart_rate": "Frecuencia card\u00edaca",
+        "resting_heart_rate": "Frecuencia card\u00edaca en reposo",
+        "steps": "Pasos",
+        "hrv_sdnn": "VFC SDNN",
+        "hrv_rmssd": "VFC RMSSD",
+        "sleep_duration": "Duraci\u00f3n del sue\u00f1o",
+        "active_energy": "Energ\u00eda activa",
+        "exercise_duration": "Duraci\u00f3n del ejercicio",
+        "period": "\u00daltimos {} d\u00edas",
+        "today": "Hoy",
+        "yesterday": "Ayer",
+    },
+    "fr": {
+        "heart_rate": "Fr\u00e9quence cardiaque",
+        "resting_heart_rate": "Fr\u00e9quence cardiaque au repos",
+        "steps": "Pas",
+        "hrv_sdnn": "VFC SDNN",
+        "hrv_rmssd": "VFC RMSSD",
+        "sleep_duration": "Dur\u00e9e du sommeil",
+        "active_energy": "\u00c9nergie active",
+        "exercise_duration": "Dur\u00e9e de l\u2019exercice",
+        "period": "{} derniers jours",
+        "today": "Aujourd\u2019hui",
+        "yesterday": "Hier",
+    },
+    "zh": {
+        "heart_rate": "\u5fc3\u7387",
+        "resting_heart_rate": "\u9759\u606f\u5fc3\u7387",
+        "steps": "\u6b65\u6570",
+        "hrv_sdnn": "HRV SDNN",
+        "hrv_rmssd": "HRV RMSSD",
+        "sleep_duration": "\u7761\u7720\u65f6\u957f",
+        "active_energy": "\u6d3b\u52a8\u80fd\u91cf",
+        "exercise_duration": "\u8fd0\u52a8\u65f6\u957f",
+        "period": "\u6700\u8fd1 {} \u5929",
+        "today": "\u4eca\u5929",
+        "yesterday": "\u6628\u5929",
+    },
+}
 
 
 def clarification_form(spec: RequestSpec) -> ClarificationForm:
     """UI hints from validated missing fields, never model-generated authorization."""
+    labels = FORM_LABELS[spec.language]
     fields = []
     for key in spec.unresolved_fields:
         field_spec = spec.model_copy(update={"unresolved_fields": [key]})
@@ -482,27 +872,21 @@ def clarification_form(spec: RequestSpec) -> ClarificationForm:
             options = [
                 ClarificationOption(
                     id=f"past_{days}_days",
-                    label=f"Past {days} days"
-                    if spec.language == "en"
-                    else f"\u6700\u8fd1 {days} \u5929",
-                    reply_text=f"past {days} days"
-                    if spec.language == "en"
-                    else f"\u6700\u8fd1{days}\u5929",
+                    label=labels["period"].format(days),
+                    reply_text=labels["period"].format(days).lower(),
                 )
                 for days in (7, 15, 30)
             ]
         elif key == "metrics":
             selection = "multiple"
             options = [
-                ClarificationOption(
-                    id=m.value, label=m.value.replace("_", " ").title(), reply_text=m.value
-                )
+                ClarificationOption(id=m.value, label=labels[m.value], reply_text=m.value)
                 for m in Metric
             ]
         if spec.intent == "device_reconciliation":
             if key == "time_range":
                 options = [
-                    ClarificationOption(id=d, label=d.title(), reply_text=d)
+                    ClarificationOption(id=d, label=labels[d], reply_text=d)
                     for d in ("today", "yesterday")
                 ]
             elif key == "metrics":
@@ -518,4 +902,4 @@ def clarification_form(spec: RequestSpec) -> ClarificationForm:
                 options=options,
             )
         )
-    return ClarificationForm(fields=fields)
+    return ClarificationForm(language=spec.language, fields=fields)

@@ -3,7 +3,12 @@
 Source: this project's observed behaviour (2026-10) with references to vendor documentation
 listed in knowledge/sources.yaml (apple-hkqti-hrv-sdnn, google-health-hr-hrv).
 
-## Channels
+## Why Apple Health and Google Health appear as separate lines
+Apple Health and Google Health are separate data channels, not necessarily individual devices.
+HealthOps shows them as separate lines or cards to preserve where each reading came from.
+It never adds the two channels together or treats their agreement as proof of accuracy.
+
+## Channel inputs
 - Apple Health (provider healthkit): samples read from HealthKit on the iPhone and uploaded by
   the app. The source device label records whether a sample came from an Apple Watch or the
   iPhone. Apple Health may also contain data written by third-party apps.
@@ -12,8 +17,6 @@ listed in knowledge/sources.yaml (apple-hkqti-hrv-sdnn, google-health-hr-hrv).
   Google Health also stores copies of Apple Health data, which already arrive through the first
   channel. Continuous heart rate is not synced from this channel.
 
-A channel is not a single device. Charts and cards never add values across channels; two
-channels appear as two lines or two cards.
 
 ## HRV definitions differ by channel
 - Apple Health reports heart rate variability as SDNN: the standard deviation of the intervals

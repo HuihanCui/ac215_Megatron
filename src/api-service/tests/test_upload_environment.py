@@ -6,6 +6,8 @@ from fastapi.testclient import TestClient
 from healthops.config import Settings
 from healthops.main import create_app
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.mark.parametrize(
     ("mode", "kind", "allowed"),

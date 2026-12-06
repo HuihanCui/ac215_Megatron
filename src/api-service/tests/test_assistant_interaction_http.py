@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from test_assistant_routing import decision
@@ -11,6 +12,8 @@ from healthops.assistant.model import ScriptedChatModel
 from healthops.config import Settings
 from healthops.main import create_app
 from healthops.models import AssistantConversationState
+
+pytestmark = pytest.mark.integration
 
 
 def body(question, pending=None, **extra):

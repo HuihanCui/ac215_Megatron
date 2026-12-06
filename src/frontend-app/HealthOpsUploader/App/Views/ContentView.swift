@@ -1,35 +1,117 @@
 import HealthOpsCore
 import SwiftUI
 
-struct ContentView: View {
-    enum Tab: Hashable { case home, ask, setup }
+enum AppTab: String, CaseIterable {
+    case overview, ask, journal, setup
 
+    var title: String {
+        switch self {
+        case .overview: "Overview"
+        case .ask: "Ask Your Assistant"
+        case .journal: "Workouts & Meals"
+        case .setup: "Setup"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .overview: "chart.xyaxis.line"
+        case .ask: "bubble.left.and.bubble.right"
+        case .journal: "figure.strengthtraining.traditional"
+        case .setup: "gearshape"
+        }
+    }
+}
+
+struct ContentView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var selectedTab: Tab = .home
+    @State private var selectedTab: AppTab = .overview
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            HomeView(home: model.home, selectedTab: $selectedTab)
-                .tabItem { Label("Overview", systemImage: "chart.xyaxis.line") }
-                .tag(Tab.home)
-            ChatView(assistant: model.assistant)
-                .tabItem { Label("Ask", systemImage: "text.bubble") }
-                .tag(Tab.ask)
-            SetupView()
-                .tabItem { Label("Setup", systemImage: "gearshape") }
-                .tag(Tab.setup)
+        VStack(spacing: 0) {
+            ZStack {
+                workspace
+                    .opacity(selectedTab == .setup ? 0 : 1)
+                    .allowsHitTesting(selectedTab != .setup)
+                    .accessibilityHidden(selectedTab == .setup)
+                if selectedTab == .setup { SetupView() }
+            }
+            Divider()
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(AppTab.allCases, id: \.self) { tab in
+                    let selected = selectedTab == tab
+                    Button {
+                        if selectedTab != tab {
+                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                            to: nil, from: nil, for: nil)
+                            selectedTab = tab
+                        }
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: tab.icon)
+                                .font(.body.weight(.semibold))
+                                .frame(width: 52, height: 28)
+                                .background(selected ? Color.accentColor.opacity(0.15) : .clear, in: Capsule())
+                            Text(tab.title)
+                                .font(.caption2.weight(selected ? .bold : .medium))
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .top)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                    .accessibilityLabel(tab.title)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("tab-" + tab.rawValue)
+                }
+            }
+            .padding(.top, 5)
+            .padding(.horizontal, 4)
+            .background(.bar)
+        }
+        .task {
+            if model.hasToken && model.user == nil { await model.connect() }
+        }
+    }
+
+    @ViewBuilder private var workspace: some View {
+        if let identity = model.identity.current {
+            WorkspaceView(model: model, account: identity, selectedTab: $selectedTab)
+                .id(identity.credentialVersion.description + identity.serverURL.absoluteString + identity.user.id)
+        } else if model.hasToken {
+            ContentUnavailableView {
+                Label("Connect your account", systemImage: "person.crop.circle")
+            } actions: {
+                Button("Open setup") { selectedTab = .setup }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            WorkspaceView(model: model, account: nil, selectedTab: $selectedTab)
         }
     }
 }
 
 /// Server, account, Health access, upload consent and sync. Numbered as the onboarding order.
 struct SetupView: View {
+    @State private var deviceView: DeviceView?
+    private enum DeviceView: String, Identifiable {
+        case charts, chat
+        var id: Self { self }
+    }
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
         NavigationStack {
             Form {
                 serverSection
+                if model.hasToken {
+                    Section("On-device views") {
+                        Button("Device charts") { deviceView = .charts }
+                        Button("Device chat history") { deviceView = .chat }
+                    }
+                }
                 healthKitSection
                 consentSection
                 syncSection
@@ -40,6 +122,17 @@ struct SetupView: View {
                 logSection
             }
             .navigationTitle("Setup")
+            .sheet(item: $deviceView) { view in
+                VStack {
+                    HStack { Spacer(); Button("Done") { deviceView = nil } }.padding(.horizontal)
+                    if view == .charts {
+                        HomeView(home: model.home, openSetup: { deviceView = nil })
+                    } else {
+                        ChatView(assistant: model.assistant)
+                    }
+                }
+                .padding(.top)
+            }
         }
     }
 
@@ -66,14 +159,14 @@ struct SetupView: View {
     }
 
     private var healthKitSection: some View {
-        Section("2. HealthKit read access (on this phone)") {
-            Button("Request HealthKit authorization") {
+        Section("2. Apple Health read access (on this phone)") {
+            Button("Request Apple Health authorization") {
                 Task { await model.requestHealthKitAuthorization() }
             }
             .disabled(!model.healthDataAvailable)
             LabeledContent("Status", value: model.healthKitRequested
                 ? "Sheet completed this session. Change choices in Settings › Health › Data Access & Devices."
-                : (model.healthDataAvailable ? "Not requested in this session" : "HealthKit unavailable on this device"))
+                : (model.healthDataAvailable ? "Not requested in this session" : "Apple Health unavailable on this device"))
                 .font(.footnote)
             Text("Reading on the phone is separate from uploading. Grant consent in step 3, then explicitly sync in step 4.")
                 .font(.footnote).foregroundStyle(.secondary)
@@ -106,7 +199,7 @@ struct SetupView: View {
                     SyncRow(type: type, state: state)
                 }
             }
-            Text("Each page is stored before upload and its anchor commits only after the server confirms it. Deleted HealthKit samples are counted here but not removed from the server.")
+            Text("Each page is stored before upload and its anchor commits only after the server confirms it. Deleted Apple Health samples are counted here but not removed from the server.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -167,7 +260,7 @@ struct ConsentForm: View {
         } else if let rejection = model.uploadRejection {
             Text(rejection).font(.footnote).foregroundStyle(.red)
         } else {
-            Text("Uploads raw HealthKit samples (value, unit, start/end time, source and device labels, sample UUID) to the server above, under the connected account. No display strings, no other Health data.")
+            Text("Uploads raw Apple Health samples (value, unit, start/end time, source and device labels, sample UUID) to the server above, under the connected account. No display strings, no other Health data.")
                 .font(.footnote)
             Text("Start with steps from yesterday. Review the destination and selected fields before widening the history range.")
                 .font(.footnote).foregroundStyle(.secondary)

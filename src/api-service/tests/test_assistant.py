@@ -216,7 +216,7 @@ def test_tool_call_is_validated_and_executed_with_server_identity():
     ]
     assert response.evidence[0]["result"]["record_count"] == 7
     assert response.time_semantics.last_week_start == date(2026, 9, 21)
-    assert "not medical advice" in response.disclaimer
+    assert "everyday health habits" in response.disclaimer
 
 
 def test_model_never_receives_dates_to_compute_itself():

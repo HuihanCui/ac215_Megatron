@@ -1,0 +1,130 @@
+version: synthetic-v0.3
+stage: data-synthesizer
+description: 'Hybrid synthetic cohort: calibrated baselines, longitudinal trajectories, LLM context, Synthea profiles, Apple Watch and Fitbit observation models with systematic device bias (priors), realistic missingness.'
+created_at: '2026-11-29T16:31:59+00:00'
+git_commit: 7c90039
+input:
+  version: canonical-v0.2
+  manifest_sha256: b1372690c249c0e02f046f4525838c55554d74e6dc022a5b5cff6084118cc6d4
+raw_input:
+  version: raw-v2
+  manifest_sha256: 47fec2664070450aa2e00dabe559f3c64d2babd329b116e1516a507894c82d8b
+configs:
+  baseline.yaml: 0d7190febf6dfb9b444b393f04255d23e6b9eda5e6d488d84ca51fcad5b6746f
+  trajectory.yaml: 9b52b918070d966d421239fe3771b1171960fc7a3fff12fd6e25b15715c2bd6b
+  apple_watch.yaml: a9ae8d699ca9490642d512d9007d7fa584bc1766ec71250b15336dc4f140b9e9
+  fitbit.yaml: beee5f06dce7fe0740906a6f7673429827a6716c50fc7ed03e635f147957660c
+  missingness.yaml: 4232cc86e157b2ba8663ebe1796f9bd9a951b8a72ea0345834bef8307d16c7a2
+  context_generation.yaml: d8b61742898a9ae98674972a6c5b66a0a0ec538c6560f697bb361fad29341e19
+parameters:
+  context_llm_backend: openai_compatible
+  context_llm_model: Qwen/Qwen3-4B-Instruct-2507
+  context_llm_concurrency: 64
+  context_llm_replay_only: false
+stats:
+  users: 50000
+  users_by_cohort:
+    apple_watch_only: 20000
+    fitbit_only: 20000
+    paired: 10000
+  users_excluded: 0
+  schedules_requested: 50000
+  synthea_profiles_available: 50052
+  context_source_by_user:
+    llm_per_user: 50000
+  user_days: 2995244
+  schedules:
+    users: 50000
+    users_without_events: 0
+    events_total: 481571
+    events_per_user:
+      mean: 9.63
+      min: 5
+      p10: 7.0
+      median: 10.0
+      p90: 13.0
+      max: 15
+    distinct_event_names: 11
+    template_name_share: 1.0
+    mean_duration_days: 2.41
+    top_event_names:
+      late_night_travel: 74353
+      mild_illness: 72920
+      poor_sleep_night: 71234
+      high_stress_workday: 65845
+      moderate_workout: 63827
+      rest_day: 53955
+      hard_workout: 44181
+      exam_week: 35252
+      recurrent_urinary_tract_infection: 2
+      acute_bronchitis_symptom_worsening: 1
+      viral_sinusitis: 1
+  rows_by_metric:
+    google_health/exercise_duration/daily_total: 1638950
+    google_health/heart_rate/daily_summary: 1638950
+    google_health/hrv_rmssd/daily_summary: 1052825
+    google_health/resting_heart_rate/daily_summary: 1557117
+    google_health/sleep_duration/interval_total: 1233621
+    google_health/steps/daily_total: 1638950
+    healthkit/exercise_duration/interval_total: 937375
+    healthkit/heart_rate/sample: 172357027
+    healthkit/hrv_sdnn/sample: 2413688
+    healthkit/resting_heart_rate/sample: 1576163
+    healthkit/sleep_duration/interval_total: 2839986
+    healthkit/steps/interval_total: 27913202
+  dropped_by_validation:
+    duplicate_identity: 6
+  missingness_events:
+    google_health/battery_depletion: 36057
+    google_health/metric_dropout: 245906
+    google_health/multi_day_gap: 103534
+    google_health/not_worn_day: 21825
+    google_health/overnight_not_worn: 416196
+    google_health/sync_failure: 35614
+    healthkit/battery_depletion: 89199
+    healthkit/metric_dropout: 332415
+    healthkit/multi_day_gap: 52044
+    healthkit/not_worn_day: 53804
+    healthkit/overnight_not_worn: 178925
+    healthkit/sync_failure: 35634
+  mean_device_bias:
+    google_health/resting_heart_rate: -1.9988
+    google_health/sleep_duration: 11.7749
+    google_health/steps: 0.0517
+    healthkit/resting_heart_rate: -0.9981
+    healthkit/sleep_duration: 21.7558
+    healthkit/steps: -0.0259
+  calibration_users:
+    fitbit: 600
+    apple_watch: 47
+files:
+- path: calibration.json
+  bytes: 2494
+  sha256: 4872fd9fe18a22260c360e57768075b74ebdc7b993d1b545802fe3d711d91929
+- path: context_events.parquet
+  bytes: 1730630
+  sha256: 0b01798a8eebe18483736d975bf6ee30cf2b1b0869a6cb978d867ed049713330
+- path: device_bias_daily.parquet
+  bytes: 12941345
+  sha256: 02cd9754022551061c6a79efc62be4f0dd54fafb6dabd3ec7f06c339ee9a69c9
+- path: excluded_users.json
+  bytes: 2
+  sha256: 44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a
+- path: latent_daily.parquet
+  bytes: 269552981
+  sha256: da30e87aecdbcf6bee53728775b46d4f778198937f6dc67caaf85d95550e6328
+- path: llm_cache.jsonl
+  bytes: 147392692
+  sha256: 35755e9dbaa30c49aec939e8be157a8ee1f73c3581af060a353c4aab13cbedb3
+- path: missingness_events.parquet
+  bytes: 4667224
+  sha256: 387b221745dd40f37b3ca3ca7728ead6f3e4fe6ecc1fe76124424d99a46c5e9e
+- path: observations_google_health.parquet
+  bytes: 127256817
+  sha256: 7ab6e9239e1e4d4451e91e92a7aa5db9604496f4436337eaaf3e7d631350e3d2
+- path: observations_healthkit.parquet
+  bytes: 5644891725
+  sha256: efe6eee65377ee40900f5d956faa3501364ba19027656b0d0828185fe07dd7f1
+- path: users.parquet
+  bytes: 10849307
+  sha256: e3c7556b48be6292c0937025947711b5a859145666eeae72a9989803e391b351

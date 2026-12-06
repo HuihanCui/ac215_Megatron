@@ -12,7 +12,7 @@ import unicodedata
 VERSION = "assistant-guardrails-v3-sensitive-output"
 logger = logging.getLogger(__name__)
 
-LANGUAGE_REFUSAL = "Only English and Chinese are supported. Please rephrase in English or Chinese."
+LANGUAGE_REFUSAL = "Please use English, Chinese, Spanish, Italian or French."
 
 
 def normalize(text: str) -> str:

@@ -55,3 +55,52 @@ The separate [routed evaluation guide](../../../docs/assistant-routed-evaluation
 63 scenarios for the current intake, clarification and execution guards. Run
 `python scripts/eval_routed.py --validate-only` from api-service to validate the committed set.
 This diagnostic suite does not replace or silently update frozen baseline prompts.
+
+## Multilingual Assistant and Journal journeys
+
+The tool-question and multi-tool banks contain 90 and 5 cases respectively.
+[Multilingual journeys](assistant_multilingual_journeys.synthetic.jsonl) add 18 scenarios
+with 25 user turns across English, Chinese, Spanish, Italian and French. Each scenario
+gets its own synthetic account. The evaluation date is December 2, 2026 in New York.
+Cases exercise mixed meals and workouts, two dates in one turn, omitted dates, calf
+mapping, unmapped exercises, readback, empty results, correction, undo, non-writes
+and routing wearable questions back to the device tools.
+
+From the API service directory, run `uv run pytest -q tests/test_multilingual_journeys.py`.
+The bank check runs by default. Live cases require a dedicated `HEALTHOPS_TEST_DATABASE_URL`
+with database name `healthops_test`, Vertex credentials and `HEALTHOPS_EVAL_VERTEX_PROJECT`.
+The live tests call the authenticated FastAPI entry point through TestClient and Gemini
+through Vertex. They compare the returned receipt and evidence against the persisted
+dates, notes, activities, duration phrases and body regions. Read-only turns must leave
+the database unchanged. Wearable cases use a seeded heart-rate sample and grade its
+date and value on the evidence card. Report live scenario scores separately from the
+historical suites.
+
+[Workout-date journeys](workout_metric.synthetic.jsonl) add 10 two-turn cases in the same
+five languages. Each case logs an activity through the Assistant, seeds a wearable reading
+on the expected target date, a different reading on an unrelated date and a pre-window
+baseline, then asks about the workout. The assertions check the selected training dates,
+same-day or next-day alignment, observed value and baseline. Run
+`uv run pytest -q tests/test_workout_metric_journeys.py` with the live settings above.
+A separate PostgreSQL regression checks visitor isolation, duplicate workouts on one day,
+a missing observation and a genuine zero, using a scripted model decision.
+
+## Tool questions, compound questions and conditional analyses
+
+[`tests/test_journal_banks_live.py`](../tests/test_journal_banks_live.py) scores the 90 tool
+questions and the 5 compound questions live. Every tool question runs on a fresh synthetic
+account with one deterministic two-channel history (2026-10-01 to 2026-12-02) and four
+journal entries; compound questions seed only their own fixture.
+
+[Conditional analyses](conditional_analysis.synthetic.jsonl) add 10 cases for the Deep Agents
+path: a trigger metric and direction, one or two named follow-up metrics, and a fixture in
+which the trigger holds for some, none or one of two sources. One case has no baseline data
+and one also asks a public definition. The `router` field holds the phrases a scripted router
+quotes in the offline replay; the live run routes the question with Gemini.
+
+## One run for all live banks
+
+`uv run python scripts/eval_live.py` runs the five live banks (133 cases) and writes per-case
+rows and a summary from `stats.py` to `.local/eval/live-<timestamp>/`. See
+[Assistant evaluation](../../../docs/evaluation.md) for the settings, scoring rules and
+records.

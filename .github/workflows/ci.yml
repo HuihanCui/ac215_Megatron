@@ -1,0 +1,273 @@
+# Continuous integration for every push and pull request: lint, build, test, coverage.
+# Nothing here touches Google Cloud. The PostgreSQL test database is a GitHub Actions service
+# container running the same pgvector image as the Compose test profile; deployment stays in
+# the Milestone 5 workflow. Per-service commands mirror the READMEs so a developer can
+# reproduce any job locally with `uv` inside the service folder.
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_LOCKED: "1" # fail instead of silently rewriting a uv.lock
+
+jobs:
+  public-content:
+    name: Repository content policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check tracked public content
+        run: python3 scripts/check_public_content.py --tracked
+
+  api-service:
+    name: API service (lint, unit + integration tests, coverage)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # Same image as the Compose `test-db` service: PostgreSQL 17 with pgvector.
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: healthops
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: healthops_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U healthops -d healthops_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      # The conftest refuses any database not named healthops_test; the value is test-only.
+      HEALTHOPS_TEST_DATABASE_URL: postgresql+psycopg://healthops:test-only-password@localhost:5432/healthops_test
+    defaults:
+      run:
+        working-directory: src/api-service
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: src/api-service/uv.lock
+      - name: Install (dev group, synthetic + reconcile extras, CPU torch)
+        run: uv sync --extra synthetic --extra reconcile
+      - name: Lint and format check
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Unit and integration tests with coverage
+        run: >-
+          uv run pytest -q tests
+          --cov --cov-report=term-missing --cov-report=xml:coverage.xml
+          --cov-report=json:coverage.json
+          --cov-report=html:coverage-html --junitxml=test-results.xml
+      - name: Serving and training parity (model-training source, needs pandas)
+        run: uv run --with pandas pytest -q tests/test_reconcile_model.py
+      - name: Repository policy and release tooling checks
+        run: |
+          uv run ruff check ../../scripts ../../src/deployment/kubernetes
+          uv run ruff format --check ../../scripts ../../src/deployment/kubernetes
+          uv run pytest -q ../../scripts/tests
+      - name: Coverage summary
+        if: always()
+        run: |
+          echo "## API service coverage" >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload coverage and test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: api-service-coverage
+          path: |
+            src/api-service/coverage.xml
+            src/api-service/coverage.json
+            src/api-service/coverage-html
+            src/api-service/test-results.xml
+          retention-days: 14
+
+  services:
+    name: ${{ matrix.service }} (lint + tests)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - model-training
+          - data-processor
+          - data-synthesizer
+          - ml-workflow
+          - data-collector
+          - synthea-generator
+    defaults:
+      run:
+        working-directory: src/${{ matrix.service }}
+    env:
+      WANDB_MODE: disabled # model-training tests never contact W&B; belt and braces
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: src/${{ matrix.service }}/uv.lock
+      - name: Install
+        run: uv sync
+      - name: Lint and format check
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Tests with coverage (70% minimum)
+        run: >-
+          uv run pytest -q --junitxml=test-results.xml
+          --cov --cov-report=term-missing --cov-report=xml:coverage.xml
+          --cov-report=json:coverage.json
+          --cov-report=html:coverage-html
+      - name: Coverage summary
+        if: always()
+        run: |
+          echo "## ${{ matrix.service }} coverage" >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Coverage by package (served models vs. writer fine-tuning toolchain)
+        if: always() && matrix.service == 'model-training'
+        run: |
+          echo "### training/ (reconciliation models, the served path)" >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --format=markdown --include='training/*' >> "$GITHUB_STEP_SUMMARY"
+          echo "### writer_dpo/ (writer fine-tuning toolchain, experimental)" >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --format=markdown --include='writer_dpo/*' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload coverage and test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.service }}-coverage
+          path: |
+            src/${{ matrix.service }}/coverage.xml
+            src/${{ matrix.service }}/coverage.json
+            src/${{ matrix.service }}/coverage-html
+            src/${{ matrix.service }}/test-results.xml
+          retention-days: 14
+
+  build:
+    name: Container build (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api-service, web-frontend, data-collector, data-processor, data-synthesizer, synthea-generator, model-training, ml-workflow]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate the Compose stack from both entry points
+        if: matrix.service == 'api-service'
+        run: |
+          cp .env.example .env
+          docker compose config -q
+          (cd src && docker compose config -q)
+          docker compose --profile web-demo config -q
+          HEALTHOPS_VERTEX_PROJECT=ci-project docker compose -f docker-compose.yml -f compose.web-demo-vertex.yml --profile web-demo config -q
+          docker compose -f docker-compose.yml -f compose.web-demo-cpu.yml --profile web-demo config -q
+          docker compose -f docker-compose.yml -f compose.vllm-client.yml config -q
+          # Placeholder revision validates configuration only; CI does not download weights.
+          VLLM_MODEL_REVISION=0000000000000000000000000000000000000000 docker compose -f src/deployment/vllm/compose.yml config -q
+          VLLM_MODEL_REVISION=0000000000000000000000000000000000000000 VLLM_BASE_DIR=/tmp/base VLLM_WRITER_DIR=/tmp/adapter docker compose -f src/deployment/vllm/compose.yml -f src/deployment/vllm/compose.lora.yml config -q
+          docker compose -f docker-compose.yml -f compose.browser-test.yml --profile test config -q
+      - name: Build service image from the locked dependencies
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: docker build --build-arg INSTALL_SYNTHETIC=true -t "healthops-${SERVICE}:ci" "src/${SERVICE}"
+
+  vertex-startup:
+    name: Vertex demo startup (Compose and GKE configuration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: vertex-ci
+      HEALTHOPS_VERTEX_PROJECT: ci-project
+    steps:
+      - uses: actions/checkout@v5
+      - name: Boot the default demo from a restrictive checkout
+        run: |
+          chmod 600 src/api-service/alembic.ini src/api-service/healthops/main.py src/web-frontend/web/main.py
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/ci-adc.json"
+          echo '{}' > "$GOOGLE_APPLICATION_CREDENTIALS"
+          make web-demo
+          curl --fail --silent http://localhost:8001/health/ready | jq -e '.status == "ready"'
+          curl --fail --silent http://localhost:3000/demo-config | jq -e '.local_session and .end_date'
+      - name: Instantiate the configured chat and writer adapters offline
+        run: |
+          check='from healthops.main import app
+          from healthops.assistant.vertex import VertexChatModel
+          assistant = app.state.assistant
+          assert all(isinstance(m, VertexChatModel) for m in (assistant.model, assistant.writer_model))'
+          api=$(docker compose --profile web-demo ps -q demo-api)
+          docker exec "$api" python -c "$check"
+          python3 src/deployment/kubernetes/render.py --phase storage --local \
+            --api-image api:ci --web-image web:ci --backend vertex --vertex-project ci-project \
+            --model-url https://aiplatform.googleapis.com --model-name google/gemini-3.5-flash-lite \
+            --writer-model google/gemini-3.5-flash-lite | jq -er \
+            '.items[] | select(.kind == "ConfigMap") | .data | to_entries[] | "\(.key)=\(.value)"' > "$RUNNER_TEMP/gke.env"
+          # GKE supplies the database URL separately from a Secret. No connection is needed here.
+          docker run --rm --network none -e HEALTHOPS_DATABASE_URL=postgresql+psycopg://healthops@demo-db/healthops_web_demo \
+            --env-file "$RUNNER_TEMP/gke.env" \
+            "$(docker inspect --format '{{.Image}}' "$api")" python -c "$check"
+
+  web-frontend:
+    name: Web frontend (unit, gateway and browser journey)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: healthops
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: healthops_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U healthops -d healthops_test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      HEALTHOPS_TEST_DATABASE_URL: postgresql+psycopg://healthops:test-only-password@localhost:5432/healthops_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: src/web-frontend/package-lock.json
+      - name: Install locked dependencies and browser
+        run: |
+          uv sync --directory src/api-service
+          uv sync --directory src/web-frontend --group browser
+          npm ci --prefix src/web-frontend
+          uv run --directory src/web-frontend --group browser playwright install --with-deps chromium
+      - name: Lint, formatting, presentation rules and gateway coverage
+        working-directory: src/web-frontend
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+          npm run lint
+          npm test
+          uv run pytest -q tests/test_gateway.py --cov=web --cov-report=xml:.local/coverage.xml --cov-report=json:.local/coverage.json --junitxml=.local/unit-results.xml
+      - name: Browser journey against the real API and isolated database
+        run: bash scripts/test_web_browser.sh
+      - name: Upload test reports (no tokens or browser traces)
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: web-frontend-test-results
+          path: |
+            src/web-frontend/.local/coverage.xml
+            src/web-frontend/.local/coverage.json
+            src/web-frontend/.local/unit-results.xml
+            src/web-frontend/.local/browser-results.xml
+          retention-days: 14

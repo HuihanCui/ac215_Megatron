@@ -129,3 +129,100 @@ def test_lookup_screens_full_chunk_before_quote_truncation(monkeypatch):
         None, UUID(int=1), ReferenceLookupParams(query="HRV"), KnowledgeContext(embedder)
     )
     assert not response.references and BLOCKED in response.warnings
+
+
+@pytest.mark.parametrize(
+    "warnings,status,message",
+    [
+        (["knowledge_base_unavailable"], "tool_error", "temporarily unavailable"),
+        ([], "insufficient_data", "No matching reference"),
+        ([BLOCKED], "insufficient_data", "withheld by the safety screen"),
+    ],
+)
+def test_reference_failure_categories_are_distinct(warnings, status, message):
+    assistant, model, _ = make(
+        [ModelTurn(tool_calls=[call("lookup_reference", query="HRV")])],
+        results={"lookup_reference": {"references": [], "warnings": warnings}},
+    )
+    response = ask(assistant, "What is HRV?")
+    assert response.status == status
+    assert message in response.answer
+    assert not response.cards
+    assert len(model.requests) == 1
+
+
+@pytest.mark.parametrize("failure", ["connection", "shape", "json"])
+def test_embedding_failures_do_not_claim_no_matching_reference(failure):
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    import httpx
+
+    from healthops.assistant.toolbox import (
+        KnowledgeContext,
+        ReferenceLookupParams,
+        lookup_reference_tool,
+    )
+    from healthops.knowledge.embeddings import EmbeddingError
+
+    embedder = Mock()
+    embedder.embed.side_effect = {
+        "connection": httpx.ConnectError("private endpoint must not leak"),
+        "shape": EmbeddingError("wrong dimensions"),
+        "json": ValueError("invalid JSON"),
+    }[failure]
+    session = Mock()
+    response = lookup_reference_tool(
+        session, uuid4(), ReferenceLookupParams(query="HRV"), KnowledgeContext(embedder)
+    )
+    assert response.warnings == ["knowledge_base_unavailable"]
+    assert not response.references
+    session.execute.assert_not_called()
+    assert "private endpoint" not in response.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    "tool,query,message",
+    [
+        ("lookup_reference", "What is HRV?", "reference library is temporarily unavailable"),
+        ("availability", "What data do I have?", "tool failed while reading the history"),
+    ],
+)
+def test_storage_failure_message_identifies_the_failed_service(tool, query, message):
+    from unittest.mock import AsyncMock
+
+    from healthops.assistant.contracts import ToolCallRecord
+    from healthops.assistant.toolbox import ToolOutcome
+
+    args = {"query": "HRV"} if tool == "lookup_reference" else {}
+    assistant, _, toolbox = make([ModelTurn(tool_calls=[call(tool, **args)])])
+    toolbox.execute = AsyncMock(
+        return_value=ToolOutcome(
+            ToolCallRecord(name=tool, arguments=args, status="error", error="storage error"),
+            None,
+            None,
+        )
+    )
+    response = ask(assistant, query)
+    assert response.status == "tool_error"
+    assert message in response.answer
+    assert not response.cards
+
+
+def test_untranslated_reference_query_gets_one_argument_repair():
+    assistant, model, toolbox = make(
+        [
+            ModelTurn(
+                tool_calls=[call("lookup_reference", query="\u6210\u4eba\u7761\u7720\u6307\u5357")]
+            ),
+            ModelTurn(tool_calls=[call("lookup_reference", query="adult sleep guidelines")]),
+            ModelTurn(tool_calls=[call("state_findings", findings=["reference e1.r1"])]),
+        ],
+        results={"lookup_reference": result("Adults need sleep; this is general reference text.")},
+    )
+    response = ask(assistant, "\u6210\u4eba\u7761\u7720\u6307\u5357")
+    assert response.status == "answered"
+    assert response.tool_calls[0].status == "invalid_arguments"
+    assert len(toolbox.calls) == 2  # Only the repaired lookup and findings execute.
+    assert toolbox.calls[0][1]["query"] == "adult sleep guidelines"
+    assert "Translate this query into English" in json.dumps(model.requests)

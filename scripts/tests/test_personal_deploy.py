@@ -9,9 +9,7 @@ import pytest
 
 FOLDER = Path(__file__).resolve().parents[2] / "src/deployment/cloud-run"
 sys.path.insert(0, str(FOLDER))
-spec = importlib.util.spec_from_file_location(
-    "personal_deploy", FOLDER / "deploy_personal.py"
-)
+spec = importlib.util.spec_from_file_location("personal_deploy", FOLDER / "deploy_personal.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
@@ -30,13 +28,8 @@ def test_personal_pilot_retains_application_auth_and_disables_test_dates():
     assert "--allow-unauthenticated" in command
     assert "--max=1" in command
     assert any("HEALTHOPS_DATA_MODE=personal" in arg for arg in command)
-    assert any(
-        "HEALTHOPS_ASSISTANT_ALLOW_TODAY_OVERRIDE=false" in arg for arg in command
-    )
-    assert any(
-        "HEALTHOPS_DATABASE_URL=healthops-personal-database-url:" in arg
-        for arg in command
-    )
+    assert any("HEALTHOPS_ASSISTANT_ALLOW_TODAY_OVERRIDE=false" in arg for arg in command)
+    assert any("HEALTHOPS_DATABASE_URL=healthops-personal-database-url:" in arg for arg in command)
 
 
 @pytest.mark.parametrize(
@@ -74,8 +67,7 @@ def test_google_connector_keeps_database_and_pins_both_secret_references():
     )
     assert "HEALTHOPS_DATABASE_URL=healthops-personal-database-url:" in secrets
     assert (
-        "HEALTHOPS_GOOGLE_OAUTH_CLIENT_SECRET=healthops-personal-google-client-secret:2"
-        in secrets
+        "HEALTHOPS_GOOGLE_OAUTH_CLIENT_SECRET=healthops-personal-google-client-secret:2" in secrets
     )
     assert "HEALTHOPS_CONNECTION_KEY=healthops-personal-connection-key:1" in secrets
 

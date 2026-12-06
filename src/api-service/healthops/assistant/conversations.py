@@ -64,3 +64,19 @@ class ConversationStore:
             if result.rowcount != 1:
                 raise ConversationConflict()
             return (conversation_id, version + 1) if pending else (None, None)
+
+
+def close_pending(session, conversation_id, user_id, version):
+    result = session.execute(
+        update(Row)
+        .where(
+            Row.id == conversation_id,
+            Row.user_id == user_id,
+            Row.pending.is_(True),
+            Row.version == version,
+            Row.expires_at > datetime.now(UTC),
+        )
+        .values(version=version + 1, pending=False, payload={})
+    )
+    if result.rowcount != 1:
+        raise ConversationConflict()

@@ -1,0 +1,7 @@
+outs:
+- md5: 3bd89ed8861a7f3c7a0a158117a9c34f.dir
+  size: 49305443
+  nfiles: 3
+  hash: md5
+  path: canonical-v0.2
+  desc: "Real Apple Watch (healthkit) and Fitbit (google_health) data in the canonical schema. (manifest data/manifests/canonical-v0.2.yaml sha256 b1372690c249c0e02f046f4525838c55554d74e6dc022a5b5cff6084118cc6d4)"

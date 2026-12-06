@@ -1,5 +1,5 @@
 {
-  "answer": "Data channels and why HRV values are not comparable across them (HealthOps project, HRV definitions differ by channel) says: \"Apple Health reports heart rate variability as SDNN: the standard deviation of the intervals between heartbeats. Fitbit reports RMSSD: the root mean square of successive differences between heartbeat intervals.\" Source: https://example.test/knowledge/own/channels-and-hrv.md. This is general reference material, not an assessment of your own values.",
+  "answer": "Apple Health reports heart rate variability as SDNN: the standard deviation of the intervals between heartbeats. Fitbit reports RMSSD: the root mean square of successive differences between heartbeat intervals. [e1.r1]",
   "cards": [
     {
       "baseline": null,
@@ -41,7 +41,7 @@
       },
       "raw": null,
       "reason": null,
-      "sentence": "Data channels and why HRV values are not comparable across them (HealthOps project, HRV definitions differ by channel) says: \"Apple Health reports heart rate variability as SDNN: the standard deviation of the intervals between heartbeats. Fitbit reports RMSSD: the root mean square of successive differences between heartbeat intervals.\" Source: https://example.test/knowledge/own/channels-and-hrv.md. This is general reference material, not an assessment of your own values.",
+      "sentence": "Apple Health reports heart rate variability as SDNN: the standard deviation of the intervals between heartbeats. Fitbit reports RMSSD: the root mean square of successive differences between heartbeat intervals. [e1.r1]",
       "valid": true
     }
   ],
@@ -51,11 +51,12 @@
   "conversation_id": null,
   "conversation_version": null,
   "coverage": [],
-  "disclaimer": "This assistant summarizes the user's own recorded data using deterministic tools. It is not medical advice, not a diagnosis and not a clinically validated assessment.",
+  "disclaimer": "Explore your records and find sourced guidance on everyday health habits. Individual diagnosis and treatment decisions require clinical evaluation.",
   "evidence": [
     {
       "arguments": {
-        "query": "SDNN versus RMSSD"
+        "query": "SDNN versus RMSSD",
+        "scope": "auto"
       },
       "result": {
         "definitions": {},
@@ -102,6 +103,7 @@
   "model_text": null,
   "narrative_check_reason": null,
   "narrative_edit_attempted": false,
+  "narrative_model": null,
   "narrative_prompt_version": null,
   "narrative_reason": null,
   "narrative_status": "disabled",
@@ -119,6 +121,7 @@
       "explicit_dates": "Dates written in the question are used as written. Any other relative phrase is unsupported and must be declined rather than guessed.",
       "last_night": "For sleep: the local day before today, because sleep intervals are assigned to the day they start (the evening before counts as that day's sleep).",
       "last_week": "The previous calendar week, Monday through Sunday, inclusive.",
+      "past_15_days": "The fifteen local days ending today, inclusive of today.",
       "past_30_days": "The thirty local days ending today, inclusive of today.",
       "past_7_days": "The seven local days ending today, inclusive of today.",
       "previous_30_days": "The thirty local days immediately before the past 30 days.",
@@ -147,10 +150,12 @@
     "week_before_last_start": "2026-09-14",
     "yesterday": "2026-10-01"
   },
+  "timing": null,
   "tool_calls": [
     {
       "arguments": {
-        "query": "SDNN versus RMSSD"
+        "query": "SDNN versus RMSSD",
+        "scope": "auto"
       },
       "duration_ms": 0,
       "error": null,

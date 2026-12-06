@@ -26,6 +26,10 @@ on the same held-out users of a synthetic version; the synthetic ground truth
 `RESULTS.md`. For the Vertex AI Pipeline the same entry point runs one stage at a time:
 `--prepare-only` writes the daily table and stops; `--prepared <dir>` trains from a table
 written earlier instead of rebuilding it; `--run-suffix w30` and `--group` name the W&B runs.
+`healthops-promote` (`promotion.py`) is the validation gate: it scores every trained window against the
+versioned policy, re-evaluates the serving champion on the same validation users (`champion.py`) and
+writes the accepted bundle or a rejection. Whether an accepted candidate replaces the champion is decided
+by that gate alone; the criteria are in [docs/model-replacement.md](../../docs/model-replacement.md).
 `healthops-compare` (`compare.py`) merges several runs into one table (`COMPARISON.md`,
 `comparison.json`, a W&B run) by run label: overall, by cohort, by history length, attribution.
 
@@ -118,7 +122,10 @@ MACHINE_TYPE=n1-highcpu-32 make train-vertex             # more CPUs for the neu
 ```
 
 How the job sees data and writes results: Vertex mounts the bucket at `/gcs/<bucket>`, so
-`DATA_ROOT=/gcs/<bucket>/data` and the outputs land in `gs://<bucket>/training/runs/<job>/`
+`DATA_ROOT=/gcs/<bucket>/data` (the prepare step first copies the version's five files to the
+job's local disk, because parquet readers seek and every seek through the mount is a request to
+the bucket: 24 min in-region and over 70 min cross-region for `synthetic-v0.3`, observed
+2026-11-29, against minutes from local disk) and the outputs land in `gs://<bucket>/training/runs/<job>/`
 (`RESULTS.md`, `metrics.json`, `models/`, `predictions.parquet`, `run.json`). The W&B key is read
 from Secret Manager at submit time and passed to the job as an environment variable; without
 the secret the run is offline and its files are written to `gs://<bucket>/training/wandb/`.

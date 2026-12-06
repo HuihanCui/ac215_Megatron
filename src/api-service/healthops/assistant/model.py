@@ -1,6 +1,6 @@
 """Chat-model interface. The orchestrator depends only on ``ChatModel``.
 
-Any OpenAI-compatible server (local Ollama now, vLLM later) can back
+Any OpenAI-compatible server can back
 ``OpenAICompatibleChatModel``, but a compatible HTTP shape does not guarantee identical
 behaviour: tool-call parsing, chat templates and context settings differ per server. Changing
 the server requires rerunning the protocol tests and the model evaluation.
@@ -8,6 +8,7 @@ the server requires rerunning the protocol tests and the model evaluation.
 
 import copy
 import json
+import math
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import urlparse
@@ -22,6 +23,7 @@ class ToolCallRequest:
     id: str
     name: str
     arguments_json: str
+    extra_content: dict[str, Any] | None = None
 
 
 @dataclass
@@ -30,6 +32,7 @@ class ModelTurn:
     tool_calls: list[ToolCallRequest] = field(default_factory=list)
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
+    server_timings: dict[str, float] = field(default_factory=dict)
 
 
 class ModelError(Exception):
@@ -77,13 +80,14 @@ class OpenAICompatibleChatModel:
     ):
         if thinking is not None:
             # Backends control reasoning differently (Ollama `think`, vLLM chat_template_kwargs)
-            # and none is implemented or verified here. Refuse rather than record a setting
+            # require a specific adapter. Refuse rather than record a setting
             # that has no effect on the request.
             raise ValueError(
                 "thinking control is not implemented for the OpenAI-compatible adapter; "
                 "leave assistant_thinking unset"
             )
         self._base_url = base_url.rstrip("/")
+        self._completion_url = f"{self._base_url}/v1/chat/completions"
         self._model = model
         self._timeout = model_timeout(timeout_seconds, connect_timeout_seconds)
         self._extra_body = extra_body or {}
@@ -98,7 +102,11 @@ class OpenAICompatibleChatModel:
         )
 
     async def complete(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        *,
+        require_tool: bool = False,
     ) -> ModelTurn:
         body: dict[str, Any] = {
             "model": self._model,
@@ -109,12 +117,14 @@ class OpenAICompatibleChatModel:
         }
         if tools:
             body["tools"] = tools
-            body["tool_choice"] = "auto"
+            body["tool_choice"] = "required" if require_tool else "auto"
         try:
             async with httpx.AsyncClient(
                 timeout=self._timeout, transport=self._transport
             ) as client:
-                response = await client.post(f"{self._base_url}/v1/chat/completions", json=body)
+                response = await client.post(
+                    self._completion_url, json=body, headers=await self.request_headers()
+                )
         except (httpx.ConnectTimeout, httpx.ConnectError) as exc:
             raise ModelConnectionError(f"model server unreachable: {type(exc).__name__}") from exc
         except httpx.HTTPError as exc:
@@ -125,7 +135,45 @@ class OpenAICompatibleChatModel:
             payload = response.json()
         except ValueError as exc:
             raise ModelError("model server returned a non-JSON body") from exc
+        return self.parse_response(payload)
+
+    async def request_headers(self) -> dict[str, str]:
+        return {}
+
+    def parse_response(self, payload: Any) -> ModelTurn:
         return parse_chat_completion(payload)
+
+
+class VLLMChatModel(OpenAICompatibleChatModel):
+    """Qwen3 vLLM adapter; metrics require --enable-per-request-metrics."""
+
+    def __init__(self, *args, thinking: bool | None = None, **kwargs):
+        extra = copy.deepcopy(kwargs.pop("extra_body", None) or {})
+        if thinking is not None:
+            extra.setdefault("chat_template_kwargs", {})["enable_thinking"] = thinking
+        super().__init__(*args, thinking=None, extra_body=extra, **kwargs)
+        self.info.thinking = thinking
+
+    def parse_response(self, payload: Any) -> ModelTurn:
+        turn = parse_chat_completion(payload)
+        metrics = payload.get("metrics")
+        if isinstance(metrics, dict):
+            # vLLM reports milliseconds. TTFT is not pure prefill duration.
+            for source, target in {
+                "time_to_first_token_ms": "time_to_first_token_ms",
+                "queue_time_ms": "queue_ms",
+                "generation_time_ms": "generation_ms",
+                "mean_itl_ms": "mean_itl_ms",
+            }.items():
+                value = metrics.get(source)
+                if (
+                    isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and math.isfinite(value)
+                    and 0 <= value <= 86_400_000
+                ):
+                    turn.server_timings[target] = float(value)
+        return turn
 
 
 def parse_chat_completion(payload: Any) -> ModelTurn:
@@ -159,6 +207,7 @@ def parse_chat_completion(payload: Any) -> ModelTurn:
                 id=str(call.get("id") or f"call-{index}"),
                 name=function["name"],
                 arguments_json=arguments,
+                extra_content=call.get("extra_content"),
             )
         )
     usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
@@ -189,7 +238,11 @@ class ScriptedChatModel:
         )
 
     async def complete(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        *,
+        require_tool: bool = False,
     ) -> ModelTurn:
         self.requests.append((copy.deepcopy(messages), tools))  # snapshot, not a live reference
         if not self._turns:
@@ -198,7 +251,7 @@ class ScriptedChatModel:
 
 
 class OllamaChatModel:
-    """Ollama's native ``/api/chat``: the only backend here with verified reasoning control.
+    """Ollama's native ``/api/chat`` with locally verified reasoning control.
 
     ``think`` is honoured by this endpoint (verified: with ``think=False`` the response carries
     no ``thinking`` field and far fewer generated tokens), whereas Ollama's OpenAI-compatible
@@ -365,4 +418,16 @@ def parse_ollama_chat(payload: Any) -> ModelTurn:
         tool_calls=calls,
         prompt_tokens=prompt_tokens if isinstance(prompt_tokens, int) else None,
         completion_tokens=completion_tokens if isinstance(completion_tokens, int) else None,
+        server_timings={
+            target: round(payload[source] / 1_000_000, 3)
+            for source, target in {
+                "total_duration": "model_total_ms",
+                "load_duration": "load_ms",
+                "prompt_eval_duration": "prompt_eval_ms",
+                "eval_duration": "generation_ms",
+            }.items()
+            if isinstance(payload.get(source), (int, float))
+            and not isinstance(payload[source], bool)
+            and 0 <= payload[source] < 1e18
+        },
     )

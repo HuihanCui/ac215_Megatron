@@ -1,5 +1,5 @@
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import date
 from typing import Annotated
 from uuid import UUID
@@ -10,19 +10,26 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import AwareDatetime
 from sqlalchemy import delete, select
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
+from healthops import demo_data, tracing
 from healthops.assistant.contracts import AskRequest, AskResponse
 from healthops.assistant.conversations import ConversationConflict, ConversationStore
 from healthops.assistant.debug_page import DEBUG_PAGE_HTML
-from healthops.assistant.limits import RateLimiter
-from healthops.assistant.model import ChatModel, OllamaChatModel, OpenAICompatibleChatModel
+from healthops.assistant.limits import PostgresRateLimiter, RateLimiter
+from healthops.assistant.model import (
+    ChatModel,
+    OllamaChatModel,
+    OpenAICompatibleChatModel,
+    VLLMChatModel,
+)
 from healthops.assistant.orchestrator import Assistant, AssistantSettings, TodayOverrideNotAllowed
 from healthops.assistant.prompts import PROMPT_VERSION
 from healthops.assistant.routed import RoutedAssistant
 from healthops.assistant.toolbox import KnowledgeContext, Toolbox
-from healthops.auth import SessionDep, UserDep, bearer, current_user
+from healthops.auth import SessionDep, UserDep, bearer, current_user, visitor_owner
 from healthops.config import Settings
 from healthops.connections import router as connections_router
 from healthops.connectors.crypto import TokenCipher
@@ -41,6 +48,7 @@ from healthops.schemas import (
     Provider,
     UserOut,
 )
+from healthops.timing import TimingMiddleware, current, span
 from healthops.tools.availability import availability_tool
 from healthops.tools.contracts import (
     AvailabilityParams,
@@ -61,14 +69,45 @@ from healthops.tools.reconcile import reconcile_tool
 TimezoneQuery = Annotated[str, Query(min_length=1, max_length=80)]
 
 
+def build_toolbox(settings: Settings, session_factory: sessionmaker, predictor=None) -> Toolbox:
+    """Tools over the user's records; shared by the assistant and the MCP server."""
+    knowledge = None
+    if settings.knowledge_embedding_url:
+        knowledge = KnowledgeContext(
+            embedder=OllamaEmbedder(
+                settings.knowledge_embedding_url,
+                settings.knowledge_embedding_model,
+                settings.knowledge_embedding_dimensions,
+            ),
+            top_k=settings.knowledge_top_k,
+            min_similarity=settings.knowledge_min_similarity,
+        )
+    return Toolbox(session_factory, knowledge=knowledge, predictor=predictor)
+
+
 def build_assistant(
     settings: Settings, session_factory: sessionmaker, chat_model: ChatModel | None, predictor=None
 ):
     """The assistant exists only when a model endpoint is configured or a model is injected."""
+    writer_model = None
     if chat_model is None:
-        if not settings.assistant_model_base_url:
+        if not settings.assistant_model_base_url and settings.assistant_model_backend != "vertex":
             return None
-        adapters = {"ollama": OllamaChatModel, "openai_compatible": OpenAICompatibleChatModel}
+        adapters = {
+            "ollama": OllamaChatModel,
+            "openai_compatible": OpenAICompatibleChatModel,
+            "vllm": VLLMChatModel,
+        }
+        if "vertex" in (settings.assistant_model_backend, settings.assistant_writer_model_backend):
+            from functools import partial
+
+            from healthops.assistant.vertex import VertexChatModel
+
+            if settings.data_mode != "synthetic" or not settings.vertex_project:
+                raise ValueError("Vertex requires synthetic data mode and a vertex_project")
+            adapters["vertex"] = partial(
+                VertexChatModel, project=settings.vertex_project, location=settings.vertex_location
+            )
         adapter = adapters.get(settings.assistant_model_backend)
         if adapter is None:
             raise ValueError(
@@ -84,21 +123,33 @@ def build_assistant(
             temperature=settings.assistant_temperature,
             thinking=settings.assistant_thinking,
         )
-    knowledge = None
-    if settings.knowledge_embedding_url:
-        knowledge = KnowledgeContext(
-            embedder=OllamaEmbedder(
-                settings.knowledge_embedding_url,
-                settings.knowledge_embedding_model,
-                settings.knowledge_embedding_dimensions,
-            ),
-            top_k=settings.knowledge_top_k,
-            min_similarity=settings.knowledge_min_similarity,
-        )
+        if settings.assistant_writer_model_name:
+            from healthops.assistant.narrative import PROMPT_VERSION as WRITER_PROMPT_VERSION
+
+            writer_backend = (
+                settings.assistant_writer_model_backend or settings.assistant_model_backend
+            )
+            writer_adapter = adapters.get(writer_backend)
+            if writer_adapter is None:
+                raise ValueError(f"unknown assistant_writer_model_backend {writer_backend!r}")
+            writer_model = writer_adapter(
+                settings.assistant_writer_model_base_url or settings.assistant_model_base_url,
+                settings.assistant_writer_model_name,
+                prompt_version=WRITER_PROMPT_VERSION,
+                timeout_seconds=settings.assistant_model_timeout_seconds,
+                connect_timeout_seconds=settings.assistant_model_connect_timeout_seconds,
+                max_output_tokens=settings.assistant_max_output_tokens,
+                temperature=settings.assistant_temperature,
+                thinking=settings.assistant_thinking,
+            )
     return Assistant(
         chat_model,
-        Toolbox(session_factory, knowledge=knowledge, predictor=predictor),
+        build_toolbox(settings, session_factory, predictor),
         AssistantSettings(
+            vertex_project=settings.vertex_project
+            if settings.assistant_model_backend == "vertex"
+            else None,
+            vertex_location=settings.vertex_location,
             max_tool_calls=settings.assistant_max_tool_calls,
             max_model_turns=settings.assistant_max_model_turns,
             deadline_seconds=settings.assistant_deadline_seconds,
@@ -109,6 +160,7 @@ def build_assistant(
             narrative_enabled=settings.assistant_narrative_enabled,
             narrative_timeout_seconds=settings.assistant_narrative_timeout_seconds,
         ),
+        writer_model=writer_model,
     )
 
 
@@ -119,14 +171,27 @@ def create_app(
 ) -> FastAPI:
     settings = settings or Settings()
     settings.require_local()
+    if settings.demo_rolling_dates and (
+        settings.data_mode != "synthetic"
+        or make_url(settings.database_url.get_secret_value()).database
+        not in {"healthops_web_demo", "healthops_test"}
+    ):
+        raise ValueError("Rolling demo dates require an isolated synthetic demo database")
     engine = build_engine(settings.database_url.get_secret_value())
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        yield
+        async with AsyncExitStack() as stack:
+            if app.state.mcp is not None:
+                from healthops.mcp_server import sessions
+
+                await stack.enter_async_context(sessions(app.state.mcp))
+            yield
         engine.dispose()
 
     app = FastAPI(title="HealthOps local ingestion API", version="0.1.0", lifespan=lifespan)
+    tracing.configure(settings)
+    app.add_middleware(TimingMiddleware)
     app.state.session_factory = sessionmaker(engine, expire_on_commit=False)
     app.state.reconcile_predictor = (
         TransformerPredictor(settings.reconcile_model_dir) if settings.reconcile_model_dir else None
@@ -134,7 +199,17 @@ def create_app(
     app.state.assistant = build_assistant(
         settings, app.state.session_factory, chat_model, app.state.reconcile_predictor
     )
-    app.state.assistant_limiter = RateLimiter(settings.assistant_rate_limit_per_minute)
+    app.state.toolbox = (
+        app.state.assistant.toolbox
+        if app.state.assistant
+        else build_toolbox(settings, app.state.session_factory, app.state.reconcile_predictor)
+    )
+    app.state.mcp = None
+    app.state.assistant_limiter = (
+        PostgresRateLimiter(settings.assistant_rate_limit_per_minute, app.state.session_factory)
+        if settings.assistant_rate_limit_backend == "postgres"
+        else RateLimiter(settings.assistant_rate_limit_per_minute)
+    )
     app.state.settings = settings
     # Google Health connector: present only when the OAuth client and the token key are set.
     app.state.google_health = None
@@ -186,9 +261,33 @@ def create_app(
         session.execute(select(User.id).limit(1))
         return {"status": "ready"}
 
+    @app.get("/v1/knowledge/project-source")
+    def reference_source(user: UserDep, session: SessionDep, url: str = Query(max_length=500)):
+        from healthops.knowledge.project_sources import project_source
+
+        source = project_source(session, url)
+        if source is None:
+            raise HTTPException(404, "Project source is not available in this installation.")
+        return source
+
     @app.get("/v1/me", response_model=UserOut)
-    def me(user: UserDep):
+    def me(user: UserDep, request: Request, response: Response):
+        if settings.data_mode == "synthetic" and "X-HealthOps-Demo-Visitor" in request.headers:
+            response.headers["X-HealthOps-Visitor-Scope"] = "1"
         return UserOut.model_validate(user).model_copy(update={"data_mode": settings.data_mode})
+
+    @app.post("/v1/demo/refresh")
+    def refresh_demo(user: UserDep, session: SessionDep):
+        if not settings.demo_rolling_dates:
+            raise HTTPException(404, "Rolling demo is disabled.")
+        end = demo_data.today()
+        try:
+            demo_data.refresh_window(session, user.id, end)
+            session.commit()
+        except ValueError:
+            session.rollback()
+            raise HTTPException(409, "Demo initialization is required.") from None
+        return demo_data.window_metadata(end)
 
     @app.post("/v1/observations/batch", response_model=BatchResult)
     def upload(
@@ -375,20 +474,36 @@ def create_app(
 
         def authenticate():
             with request.app.state.session_factory() as session:
-                return current_user(session, credentials).id
+                user = current_user(session, credentials)
+                return user.id, visitor_owner(request, session, user)
 
-        user_id = await asyncio.to_thread(authenticate)
-        limiter: RateLimiter = request.app.state.assistant_limiter
-        if not limiter.allow(user_id):
+        with span("authentication"):
+            user_id, owner = await asyncio.to_thread(authenticate)
+        limiter = request.app.state.assistant_limiter
+        # Shared-store operations are blocking I/O; keep them off the async event loop.
+        with span("rate_limit"):
+            allowed = await asyncio.to_thread(limiter.allow, owner)
+            retry_after = (
+                0 if allowed else await asyncio.to_thread(limiter.retry_after_seconds, owner)
+            )
+        if not allowed:
             raise HTTPException(
                 429,
                 "Too many questions; wait and retry.",
-                headers={"Retry-After": str(limiter.retry_after_seconds(user_id))},
+                headers={"Retry-After": str(retry_after)},
             )
         try:
-            return await RoutedAssistant(
+            from healthops.assistant.journal_intake import handle_journal
+
+            async def journal_handler(clock):
+                return await handle_journal(assistant, body, clock, owner, request, user_id)
+
+            result = await RoutedAssistant(
                 assistant, ConversationStore(request.app.state.session_factory)
-            ).ask(body, user_id)
+            ).ask(body, owner, journal_handler=journal_handler, records_owner=user_id)
+            if recorder := current.get():
+                result.timing = recorder.report()
+            return result
         except ConversationConflict as exc:
             raise HTTPException(
                 409,
@@ -402,6 +517,16 @@ def create_app(
         except ToolInputError as exc:
             raise HTTPException(422, str(exc)) from exc
 
+    from healthops.journal import router as journal_router
+
+    app.include_router(journal_router)
+    if settings.mcp_enabled and (
+        settings.data_mode != "personal" or settings.mcp_allow_personal_data
+    ):
+        from healthops import mcp_server
+
+        # Last: with OAuth the MCP application is mounted at the root as a fallback.
+        app.state.mcp = mcp_server.mount(app)
     return app
 
 

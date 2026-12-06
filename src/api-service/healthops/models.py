@@ -1,9 +1,10 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 import sqlalchemy as sa
 from pgvector.sqlalchemy import Vector
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -21,6 +22,21 @@ class User(Base):
     )
 
 
+class JournalEvent(Base):
+    __tablename__ = "journal_events"
+    __table_args__ = (sa.Index("journal_user_day", "user_id", "day"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    day: Mapped[date]
+    kind: Mapped[str] = mapped_column(sa.String(12))
+    note: Mapped[str] = mapped_column(sa.Text())
+    activity: Mapped[str] = mapped_column(sa.String(40))
+    duration_text: Mapped[str | None] = mapped_column(sa.Text())
+
+
 class ApiToken(Base):
     __tablename__ = "api_tokens"
 
@@ -29,6 +45,17 @@ class ApiToken(Base):
     token_hash: Mapped[str] = mapped_column(sa.String(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
     revoked: Mapped[bool] = mapped_column(server_default=sa.false())
+
+
+class AssistantRateWindow(Base):
+    __tablename__ = "assistant_rate_windows"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    admitted_at: Mapped[list[datetime]] = mapped_column(
+        sa.ARRAY(sa.DateTime(timezone=True)), nullable=False
+    )
 
 
 class Observation(Base):
@@ -167,3 +194,52 @@ class AssistantConversationState(Base):
     pending: Mapped[bool] = mapped_column(sa.Boolean())
     payload: Mapped[dict] = mapped_column(sa.JSON())
     expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), index=True)
+
+
+class McpOAuthClient(Base):
+    """An MCP client registered through OAuth dynamic client registration (RFC 7591)."""
+
+    __tablename__ = "mcp_oauth_clients"
+    client_id: Mapped[str] = mapped_column(sa.String(80), primary_key=True)
+    client_info: Mapped[dict] = mapped_column(JSONB())
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now()
+    )
+
+
+class McpOAuthGrant(Base):
+    """A consent request (pending) or an approved authorization code (code); secrets hashed."""
+
+    __tablename__ = "mcp_oauth_grants"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(sa.String(8))
+    secret_hash: Mapped[str] = mapped_column(sa.String(64), unique=True)
+    client_id: Mapped[str] = mapped_column(
+        sa.String(80), sa.ForeignKey("mcp_oauth_clients.client_id", ondelete="CASCADE")
+    )
+    params: Mapped[dict] = mapped_column(JSONB())
+    user_id: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"))
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE")
+    )
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    used: Mapped[bool] = mapped_column(server_default=sa.false())
+
+
+class McpOAuthToken(Base):
+    """An issued access or refresh token, stored as a hash; a family is revoked together."""
+
+    __tablename__ = "mcp_oauth_tokens"
+    __table_args__ = (sa.Index("mcp_oauth_tokens_family", "family"),)
+    token_hash: Mapped[str] = mapped_column(sa.String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(sa.String(8))
+    family: Mapped[uuid.UUID]
+    client_id: Mapped[str] = mapped_column(
+        sa.String(80), sa.ForeignKey("mcp_oauth_clients.client_id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"))
+    owner_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"))
+    scopes: Mapped[list] = mapped_column(JSONB())
+    resource: Mapped[str | None] = mapped_column(sa.Text())
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    revoked: Mapped[bool] = mapped_column(server_default=sa.false())

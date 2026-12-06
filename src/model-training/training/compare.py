@@ -18,6 +18,7 @@ import argparse
 import json
 import logging
 import os
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -32,12 +33,13 @@ BASELINES = ("apple_only", "fitbit_only", "device_average", "global_correction")
 
 def parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument(
+    runs = p.add_mutually_exclusive_group(required=True)
+    runs.add_argument(
         "--run",
         action="append",
-        required=True,
         help="label=run_dir; the label names the run in the tables, e.g. w14=.../runs/a",
     )
+    runs.add_argument("--run-root", help="Training root containing w<number> run directories")
     p.add_argument("--model", default="transformer", help="model name inside each run")
     p.add_argument("--out", required=True)
     p.add_argument("--group", default="", help="W&B group of the compared runs")
@@ -154,7 +156,17 @@ def markdown(runs: dict[str, dict], t: dict[str, pd.DataFrame], model: str) -> s
 def main(argv=None) -> int:
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
     args = parse_args(argv)
-    runs = load_runs(args.run, args.model)
+    specs = args.run
+    if args.run_root:
+        root = Path(args.run_root)
+        specs = [
+            f"{path.name}={path}"
+            for path in sorted(root.iterdir())
+            if path.is_dir() and re.fullmatch(r"w[0-9]+", path.name)
+        ]
+        if not specs:
+            raise SystemExit("No window runs found in --run-root")
+    runs = load_runs(specs, args.model)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     t = tables(runs)

@@ -1,6 +1,7 @@
 import json
 import os
 import secrets
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -78,3 +79,61 @@ def client(migrated_database):
     settings = Settings(database_url=migrated_database, environment="local")
     with TestClient(create_app(settings)) as instance:
         yield instance
+
+
+class LiveEvaluation:
+    """Per-case record for the live evaluation: request latencies and model tokens.
+
+    Live tests post through ``ask``. When HEALTHOPS_EVAL_RESULTS names a file, each live case
+    appends one JSON line there (id, group, passed, latency_s, tokens) for eval/stats.py.
+    """
+
+    def __init__(self):
+        self.case_id = self.group = None
+        self.latencies = []
+        self.http_errors = []
+        self.prompt_tokens = self.completion_tokens = 0
+
+    def case(self, case_id, group):
+        self.case_id, self.group = case_id, group
+
+    def ask(self, client, headers, payload):
+        started = time.perf_counter()
+        response = client.post("/v1/assistant/ask", headers=headers, json=payload)
+        self.latencies.append(round(time.perf_counter() - started, 4))
+        if response.status_code == 200:
+            for span in response.json().get("timing", {}).get("spans", []):
+                self.prompt_tokens += span.get("prompt_tokens") or 0
+                self.completion_tokens += span.get("completion_tokens") or 0
+        else:
+            self.http_errors.append(f"{response.status_code} {response.text[:300]}")
+        return response
+
+
+@pytest.fixture
+def live_eval(request):
+    recorder = LiveEvaluation()
+    request.node.live_evaluation = recorder
+    return recorder
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    report = outcome.get_result()
+    recorder = getattr(item, "live_evaluation", None)
+    path = os.environ.get("HEALTHOPS_EVAL_RESULTS")
+    if not (path and recorder and recorder.case_id and report.when == "call"):
+        return
+    row = dict(
+        id=recorder.case_id,
+        group=recorder.group,
+        passed=report.passed,
+        latency_s=recorder.latencies,
+        prompt_tokens=recorder.prompt_tokens,
+        completion_tokens=recorder.completion_tokens,
+        http_errors=recorder.http_errors or None,
+        failure=report.longreprtext[-800:] if report.failed else None,
+    )
+    with open(path, "a", encoding="utf-8") as results:
+        results.write(json.dumps(row, ensure_ascii=False) + "\n")

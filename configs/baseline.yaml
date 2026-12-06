@@ -8,7 +8,7 @@
 seed: 215
 
 cohort:
-  n_users: 5000
+  n_users: 50000
   days_min: 30
   days_max: 90
   # Each user's window ends on a date drawn uniformly from the last `end_date_spread_days`
@@ -23,7 +23,7 @@ cohort:
     paired: 0.2
 
 synthea:
-  population: 5000          # living patients Synthea generates (-p)
+  population: 50000         # living patients Synthea generates (-p)
   seed: 215                 # -s and -cs
   min_age: 18               # -a min-max
   max_age: 80

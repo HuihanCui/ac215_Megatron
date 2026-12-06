@@ -1,0 +1,7 @@
+outs:
+- md5: 58b27b2eddf7dbfbcebff374e7438bc5.dir
+  size: 1494744183
+  nfiles: 515
+  hash: md5
+  path: raw-v2
+  desc: "Real wearable datasets (NetHealth Fitbit, BIDSleep Apple Watch) and Synthea patients. (manifest data/manifests/raw-v2.yaml sha256 47fec2664070450aa2e00dabe559f3c64d2babd329b116e1516a507894c82d8b)"

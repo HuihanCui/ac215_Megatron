@@ -155,12 +155,9 @@ def verify_claim(claim: Claim, cards: list[Card]) -> VerifiedClaim:
             }
         ):
             return VerifiedClaim(claim=claim, valid=False, reason="reference content withheld")
-        where = f", {card.section}" if card.section else ""
-        sentence = (
-            f'{card.title} ({card.publisher}{where}) says: "{card.text}" '
-            f"Source: {card.source_url}. This is general reference material, not an "
-            "assessment of your own values."
-        )
+        # Source metadata and quotations remain in collapsible evidence cards.
+        # The answer contains only the selected passage and its stable evidence handle.
+        sentence = f"{card.text} [{card.evidence_id}]"
         return VerifiedClaim(claim=claim, valid=True, sentence=sentence)
     if claim.type == "window_summary":
         if card.kind != "daily_table" or claim.date is not None:
@@ -243,7 +240,8 @@ def verify_claim(claim: Claim, cards: list[Card]) -> VerifiedClaim:
                 f"Your {card.metric} ({provider_name(card.provider)}) was {card.direction} "
                 f"in {current_window} "
                 f"than in {baseline_window}: {c['display']} versus {b['display']} "
-                f"({card.statistic}; {c['days_with_data']} of {c['days_in_window']} and "
+                f"(difference {format_value(card.difference, card.unit)}; {card.statistic}; "
+                f"{c['days_with_data']} of {c['days_in_window']} and "
                 f"{b['days_with_data']} of {b['days_in_window']} days with data)."
             )
         return VerifiedClaim(claim=claim, valid=True, sentence=sentence)

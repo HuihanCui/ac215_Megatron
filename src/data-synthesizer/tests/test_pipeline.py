@@ -15,7 +15,9 @@ def test_pipeline_writes_valid_versioned_outputs(tmp_path, monkeypatch):
 
     out = data / "synthetic/synthetic-v0.0"
     users = pd.read_parquet(out / "users.parquet")
-    assert len(users) == 10 and set(users.context_source) == {"seed_library"}
+    assert len(users) == 10 and set(users.context_source) == {"llm_per_user"}
+    events = pd.read_parquet(out / "context_events.parquet")
+    assert set(events.user_id) == set(users.user_id) and set(events.source) == {"llm_per_user"}
     for provider in ("healthkit", "google_health"):
         rows = pd.read_parquet(out / f"observations_{provider}.parquet")
         assert set(rows.provider) == {provider}
@@ -28,4 +30,6 @@ def test_pipeline_writes_valid_versioned_outputs(tmp_path, monkeypatch):
     manifest = yaml.safe_load((data / "manifests/synthetic-v0.0.yaml").read_text())
     assert manifest["input"]["version"] == "canonical-v0.0" and len(manifest["configs"]) == 6
     assert "mean_device_bias" in manifest["stats"]
+    assert manifest["stats"]["users_excluded"] == 0 and manifest["stats"]["users"] == 10
+    assert manifest["parameters"]["context_llm_replay_only"] is False
     assert cli.main() == 0  # same configuration: the finished version is left untouched

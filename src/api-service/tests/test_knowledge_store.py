@@ -75,15 +75,25 @@ def test_ingest_search_and_tool(engine, tmp_path, embedder):
             session,
             spec(
                 tmp_path,
-                "heart-doc",
+                "openstax-ap2e-19-4",
                 "Resting heart rate is measured at rest. " * 5,
+                "short verbatim quotation only",
+            ),
+            embedder,
+        )
+        ingest_source(
+            session,
+            spec(
+                tmp_path,
+                "own-healthops-guide",
+                "Heart rate connector coverage. " * 5,
                 "short verbatim quotation only",
             ),
             embedder,
         )
         assert stored == 1
         counts = count_by_source(session)
-        assert counts["sleep-doc"] == 1 and counts["heart-doc"] == 1
+        assert counts["sleep-doc"] == 1 and counts["openstax-ap2e-19-4"] == 1
 
         hits = search(session, fake_vector("how much sleep"), 3, 0.35, "nomic-embed-text")
         assert [h.chunk.source_id for h in hits] == ["sleep-doc"] and hits[0].similarity > 0.99
@@ -93,7 +103,7 @@ def test_ingest_search_and_tool(engine, tmp_path, embedder):
         result = lookup_reference_tool(
             session, None, ReferenceLookupParams(query="heart rate"), context
         )
-        assert [r.source_id for r in result.references] == ["heart-doc"]
+        assert [r.source_id for r in result.references] == ["own-healthops-guide"]
         assert (
             len(result.references[0].text) <= 300 and result.references[0].quote_limit_chars == 300
         )
@@ -121,3 +131,20 @@ def test_tool_without_a_knowledge_context_reports_unavailable(engine):
     with Session(engine) as session:
         result = lookup_reference_tool(session, None, ReferenceLookupParams(query="anything"), None)
         assert result.references == [] and result.warnings == ["knowledge_base_unavailable"]
+
+
+def test_source_filter_is_applied_before_nearest_neighbor_limit(engine, embedder, tmp_path):
+    with Session(engine) as session:
+        ingest_source(
+            session,
+            spec(tmp_path, "unrelated-ecg", "Heart steps electrical activity. " * 5),
+            embedder,
+        )
+        ingest_source(
+            session, spec(tmp_path, "own-reconciliation", "Heart model uncertainty. " * 5), embedder
+        )
+        hits = search(
+            session, fake_vector("heart steps"), 1, 0.1, "nomic-embed-text", ("own-reconciliation",)
+        )
+        assert len(hits) == 1 and hits[0].chunk.source_id == "own-reconciliation"
+        assert search(session, fake_vector("heart"), 1, 0.1, "nomic-embed-text", ()) == []
