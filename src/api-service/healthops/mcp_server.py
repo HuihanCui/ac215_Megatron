@@ -24,6 +24,7 @@ and whose journal is written, never a tool argument.
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -553,15 +554,50 @@ def build(app, *, provider=None):
     return server
 
 
+# One option set, used for the routes at mount time and for every lifespan's session manager.
+HTTP_OPTIONS = dict(
+    streamable_http_path=PATH,
+    stateless_http=True,
+    json_response=True,
+    # Every request carries a bearer token, so a page rebinding DNS to this host still cannot
+    # authenticate. The SDK's localhost-only Host check would reject the cluster's host names.
+    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+)
+
+
+class CurrentSessions:
+    """ASGI endpoint for /mcp that uses the session manager of the running lifespan.
+
+    The SDK's session manager runs once per instance, while an application may start more
+    than once (tests, or a fixture that loads data before serving). ``sessions`` creates a
+    fresh manager for each lifespan; requests go to whichever one is running.
+    """
+
+    def __init__(self, server):
+        self.server = server
+
+    async def __call__(self, scope, receive, send):
+        await self.server.session_manager.asgi_app(scope, receive, send)
+
+
+@asynccontextmanager
+async def sessions(server):
+    """Run a new session manager for one application lifespan."""
+    server.streamable_http_app(**HTTP_OPTIONS)  # replaces the server's session manager
+    async with server.session_manager.run():
+        yield
+
+
 def mount(app):
     """Serve MCP (and OAuth, when configured) and return the server.
 
     Call last in create_app: in OAuth mode the SDK's application is mounted at the root and
-    answers every path that no earlier route matched. The caller runs its session manager.
+    answers every path that no earlier route matched. The application's lifespan must enter
+    ``sessions(server)``.
     """
     from starlette.routing import Route
 
-    from healthops.mcp_oauth import Provider, consent_router
+    from healthops.mcp_oauth import READ, Provider, consent_router
 
     settings = app.state.settings
     provider = None
@@ -570,18 +606,23 @@ def mount(app):
             app.state.session_factory, settings.mcp_public_url, settings.mcp_oauth_account_name
         )
     server = build(app, provider=provider)
-    # Every request carries a bearer token, so a page rebinding DNS to this host still cannot
-    # authenticate. The SDK's localhost-only Host check would reject the cluster's host names.
-    http_app = server.streamable_http_app(
-        streamable_http_path=PATH,
-        stateless_http=True,
-        json_response=True,
-        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
-    )
+    endpoint = CurrentSessions(server)
     if provider is None:
-        endpoint = next(route.endpoint for route in http_app.routes if route.path == PATH)
         app.router.routes.append(Route(PATH, BearerUser(endpoint, app.state.session_factory)))
-    else:
-        app.include_router(consent_router(provider))
-        app.mount("/", http_app)
+        return server
+    from mcp.server.auth.middleware.bearer_auth import RequireAuthMiddleware
+    from mcp.server.auth.routes import build_resource_metadata_url
+
+    # Keep the SDK's discovery, OAuth endpoints and bearer middleware; point /mcp at the
+    # running session manager instead of the one created here.
+    http_app = server.streamable_http_app(**HTTP_OPTIONS)
+    guarded = RequireAuthMiddleware(
+        endpoint, [READ], build_resource_metadata_url(provider.resource)
+    )
+    http_app.router.routes = [
+        Route(PATH, guarded) if getattr(route, "path", None) == PATH else route
+        for route in http_app.router.routes
+    ]
+    app.include_router(consent_router(provider))
+    app.mount("/", http_app)
     return server

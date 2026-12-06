@@ -183,7 +183,9 @@ def create_app(
     async def lifespan(app: FastAPI):
         async with AsyncExitStack() as stack:
             if app.state.mcp is not None:
-                await stack.enter_async_context(app.state.mcp.session_manager.run())
+                from healthops.mcp_server import sessions
+
+                await stack.enter_async_context(sessions(app.state.mcp))
             yield
         engine.dispose()
 

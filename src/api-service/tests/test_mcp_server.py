@@ -328,3 +328,26 @@ def test_header_token_writes_go_to_the_token_holders_journal(migrated_database, 
     assert "Unknown activity" in unknown["error"]
     assert [e["note"] for e in journal["entries"]] == ["Squats 3x8"]
     assert other["entries"] == []
+
+
+def test_the_app_can_start_more_than_once(migrated_database, credentials):
+    """The browser-test fixture loads data under one lifespan, then serves under another."""
+    from fastapi.testclient import TestClient
+
+    app = create_app(settings(migrated_database))
+    initialize = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "lifespan-test", "version": "0"},
+        },
+    }
+    headers = credentials[0] | {"Accept": "application/json, text/event-stream"}
+    for _ in range(2):
+        with TestClient(app) as client:
+            response = client.post("/mcp", headers=headers, json=initialize)
+            assert response.status_code == 200, response.text
+            assert response.json()["result"]["serverInfo"]["name"] == "HealthOps"
