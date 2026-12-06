@@ -15,6 +15,82 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Live evaluation of the tested commit on synthetic accounts, in parallel with the image build.
+  # The release is blocked unless eval/gate.py accepts the run against the committed baseline.
+  eval-gate:
+    if: >-
+      vars.MS5_CD_ENABLED == 'true' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: ms5
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: healthops
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: healthops_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U healthops -d healthops_test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+      ollama:
+        image: ollama/ollama:0.40.21
+        ports: ["11434:11434"]
+    defaults:
+      run:
+        working-directory: src/api-service
+    env:
+      HEALTHOPS_TEST_DATABASE_URL: postgresql+psycopg://healthops:test-only-password@localhost:5432/healthops_test
+      HEALTHOPS_EVAL_VERTEX_PROJECT: ${{ vars.MS5_PROJECT_ID }}
+      HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL: http://localhost:11434
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.MS5_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.MS5_WIF_PROVIDER }}
+          service_account: ${{ vars.MS5_EVAL_SERVICE_ACCOUNT }}
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - name: Install the API with the reconciliation runtime
+        run: uv sync --locked --extra reconcile
+      - name: Fetch the checksum-pinned reconciliation model and the embedding model
+        run: |
+          HEALTHOPS_DEMO_ARTIFACT_ROOT="$RUNNER_TEMP/artifacts" \
+            HEALTHOPS_DEMO_RECONCILIATION_ONLY=true uv run python -m healthops.demo_artifacts
+          curl -fsS http://localhost:11434/api/pull -d '{"model":"nomic-embed-text","stream":false}'
+      - name: Run all live evaluation banks
+        env:
+          HEALTHOPS_RECONCILE_MODEL_DIR: ${{ runner.temp }}/artifacts/reconciliation
+        run: uv run python scripts/eval_live.py --out "$RUNNER_TEMP/eval"
+      - name: Compare with the baseline and decide
+        run: >-
+          uv run python eval/gate.py "$RUNNER_TEMP/eval/cases.jsonl"
+          --summary "$GITHUB_STEP_SUMMARY" --output "$RUNNER_TEMP/eval/gate.json"
+      - name: Retain aggregate outcomes without answers or failure text
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ms5-eval-${{ github.event.workflow_run.head_sha }}
+          path: |
+            ${{ runner.temp }}/eval/summary.json
+            ${{ runner.temp }}/eval/summary.md
+            ${{ runner.temp }}/eval/gate.json
+          if-no-files-found: ignore
+          retention-days: 30
+
   images:
     if: >-
       vars.MS5_CD_ENABLED == 'true' &&
@@ -78,7 +154,7 @@ jobs:
           provenance: true
 
   deploy:
-    needs: images
+    needs: [images, eval-gate]
     runs-on: ubuntu-latest
     environment: ms5
     permissions:

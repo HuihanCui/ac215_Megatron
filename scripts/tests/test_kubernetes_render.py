@@ -137,6 +137,14 @@ def test_vertex_deployment_uses_workload_identity_bounded_egress_and_cpu_scaling
     config = next(r["data"] for r in phases["storage"] if r["kind"] == "ConfigMap")
     assert "HEALTHOPS_ASSISTANT_THINKING" not in config
     assert config["HEALTHOPS_ASSISTANT_WRITER_MODEL_BACKEND"] == "vertex"
+    # Traces leave through the same private Google API VIP as Vertex; no new egress rule.
+    assert (config["HEALTHOPS_TRACE_EXPORTER"], config["HEALTHOPS_TRACE_PROJECT"]) == (
+        "gcp",
+        "example-project",
+    )
+    (alias,) = phases["api"][1]["spec"]["template"]["spec"]["hostAliases"]
+    assert alias["ip"] in kube.GOOGLE_API_VIP.replace("8/30", "8")
+    assert alias["hostnames"] == ["aiplatform.googleapis.com", "cloudtrace.googleapis.com"]
     assert any(r["kind"] == "ServiceAccount" for r in phases["storage"])
     policy = next(p for p in phases["network"] if p["metadata"]["name"] == "api-boundary")
     external = {

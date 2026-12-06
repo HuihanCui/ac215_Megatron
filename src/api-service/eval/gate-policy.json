@@ -1,0 +1,7 @@
+{
+  "baseline": "baselines/live-20261205.json",
+  "max_p95_ratio": 1.5,
+  "max_regression_p": 0.05,
+  "min_pass_rate": 0.9,
+  "zero_regression_groups": ["multilingual_journeys"]
+}

@@ -10,6 +10,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
+from healthops import tracing
+
 
 class TimingSpan(BaseModel):
     stage: str
@@ -52,18 +54,23 @@ current: ContextVar[Recorder | None] = ContextVar("request_timing", default=None
 
 @contextmanager
 def span(stage):
-    """Sibling spans are additive; model-server subdurations are nested diagnostics."""
+    """Sibling spans are additive; model-server subdurations are nested diagnostics.
+
+    Each stage is also an OpenTelemetry span when tracing is configured (healthops.tracing).
+    """
     started = time.perf_counter()
     item = TimingSpan(stage=stage, duration_ms=0)
-    try:
-        yield item
-    except BaseException as exc:
-        item.outcome = "cancelled" if isinstance(exc, asyncio.CancelledError) else "error"
-        raise
-    finally:
-        item.duration_ms = round((time.perf_counter() - started) * 1000, 3)
-        if recorder := current.get():
-            recorder.spans.append(item)
+    with tracing.stage_span(stage) as otel:
+        try:
+            yield item
+        except BaseException as exc:
+            item.outcome = "cancelled" if isinstance(exc, asyncio.CancelledError) else "error"
+            raise
+        finally:
+            item.duration_ms = round((time.perf_counter() - started) * 1000, 3)
+            tracing.finish_stage(otel, item)
+            if recorder := current.get():
+                recorder.spans.append(item)
 
 
 def measured(stage):
@@ -108,10 +115,16 @@ class TimingMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        with request_timing() as recorder:
+        method = scope.get("method", "GET")
+        with (
+            request_timing() as recorder,
+            tracing.request_span(method, scope.get("path", "")) as otel,
+        ):
 
             async def timed_send(message):
                 if message["type"] == "http.response.start":
+                    route = getattr(scope.get("route"), "path", None)
+                    tracing.finish_request(otel, method, route, message["status"])
                     report = recorder.report()
                     message = dict(message)
                     message["headers"] = [

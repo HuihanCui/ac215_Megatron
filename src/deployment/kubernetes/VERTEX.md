@@ -64,6 +64,27 @@ then repeat with one replica. Rerunning the bootstrap restores the configured mi
 The workload-level identity is shared by identically named service accounts in the same
 project pool. Use a dedicated project or constrain IAM further for long-lived installations.
 
+## Long-lived installation for continuous delivery
+
+The commands above describe a two-hour validation session. The CD target runs the same
+bootstrap with these differences, so that every merge to `main` can deploy without an
+operator:
+
+- Cluster, network, subnet and address share one name, `healthops-ms5-cd`. The deploy
+  identity's Cluster Viewer binding is conditioned on exactly that cluster resource.
+- The API's Kubernetes identity (`ns/healthops-demo/sa/vertex-api`) holds Vertex AI User and
+  Cloud Trace Agent without an expiry condition. Traces use the private Google API address
+  through the same `hostAliases` entry and network policy as Vertex.
+- The evaluation identity `healthops-ms5-eval` holds Vertex AI User and can be assumed only
+  through the repository's existing GitHub provider (the CD workflow on `main`).
+- After the bootstrap, apply the release RBAC for the deploy identity:
+  `python3 access.py --service-account "$DEPLOY_SA" | kubectl apply -f -`.
+- Record the kube-system namespace UID and the HTTPS origin as `MS5_CLUSTER_UID` and
+  `MS5_PUBLIC_ORIGIN`, then set the variables listed in [DELIVERY.md](DELIVERY.md).
+
+Teardown follows the section below, plus removing the two unconditional bindings, the eval
+identity's bindings and the deploy identity's conditional Cluster Viewer binding.
+
 ## End the validation session
 
 Delete the Ingress first and wait for the GKE controller to release the forwarding rules

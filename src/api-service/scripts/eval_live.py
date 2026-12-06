@@ -13,6 +13,11 @@ HEALTHOPS_RECONCILE_MODEL_DIR. Vertex AI bills every run.
     uv run python scripts/eval_live.py --check          # report the settings; call nothing
     uv run python scripts/eval_live.py                  # the full run
     uv run python scripts/eval_live.py -k conditional   # a subset (pytest -k expression)
+
+Failed cases do not change the exit status: whether a run is good enough is decided by
+eval/gate.py against the baseline. The exit status is 0 when every selected case ran and was
+recorded, 3 when cases are missing from a full run, and pytest's own status (2 or more) when
+the test session itself broke.
 """
 
 import argparse
@@ -70,6 +75,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="report settings and exit")
     parser.add_argument("-k", dest="select", help="pytest -k expression for a subset")
+    parser.add_argument("--out", type=Path, help="output directory (default .local/eval/live-*)")
     parser.add_argument(
         "--allow-missing",
         action="store_true",
@@ -89,8 +95,8 @@ def main() -> int:
         print("Not running. Provide the settings above (or --allow-missing for optional ones).")
         return 2
 
-    out = ROOT / ".local/eval" / f"live-{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
-    out.mkdir(parents=True)
+    out = args.out or ROOT / ".local/eval" / f"live-{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
+    out.mkdir(parents=True, exist_ok=True)
     env = os.environ | {
         "HEALTHOPS_DATABASE_URL": os.environ["HEALTHOPS_TEST_DATABASE_URL"],
         "HEALTHOPS_ENVIRONMENT": "local",
@@ -139,7 +145,11 @@ def main() -> int:
     (out / "summary.md").write_text(table + "\n")
     print(table)
     print(f"recorded {summary['cases']} of {summary['cases_in_banks']} cases; outputs in {out}")
-    return tests.returncode
+    if tests.returncode not in (0, 1):
+        return tests.returncode
+    if not (args.select or skipped) and summary["cases"] < summary["cases_in_banks"]:
+        return 3
+    return 0
 
 
 if __name__ == "__main__":

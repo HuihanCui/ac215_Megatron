@@ -96,6 +96,35 @@ is not in the repository; the scoring rules above were written on 2026-12-05. Al
 failures of the 2026-12-05 run are source lookups that found nothing to cite; the record lists
 the cause of each and a fix made during the run after a smoke failure.
 
+## Release gate
+
+Continuous delivery runs the same five banks on the exact commit that passed CI, in parallel
+with the image build, and deploys only if
+[`eval/gate.py`](../src/api-service/eval/gate.py) accepts the run. The rules live in
+[`eval/gate-policy.json`](../src/api-service/eval/gate-policy.json) and compare the run with
+the committed [baseline](../src/api-service/eval/baselines/live-20261205.json), which stores
+only each case's group and outcome from the 2026-12-05 run:
+
+| Rule | Blocks the release when |
+| --- | --- |
+| Coverage | any baseline case did not run |
+| Floor | the pass rate is below 90%, about the lower end of the baseline's Wilson interval |
+| Paired regressions | regressions (baseline pass, now fail) outnumber fixes beyond chance: one-sided exact McNemar test, p < 0.05 |
+| Zero tolerance | any multilingual journey regresses; those cases write journal entries |
+| Latency | request p95 exceeds 1.5 times the baseline p95 (4.46 s) |
+
+The paired test uses the fact that the same cases run every time. Only cases whose outcome
+changed carry information: with five regressions and no fixes, p = 1/32 and the release stops;
+two regressions and two fixes (p = 0.69) look like the run-to-run variation already observed on
+public lookups. A deliberately improved release can replace the baseline with
+`eval/gate.py RUN/cases.jsonl --write-baseline PATH` in a reviewed commit.
+
+The gate job uses its own service account, which may only call Vertex AI and can be assumed
+only by this repository's CD workflow on `main`. It uploads `summary.json`, `summary.md` and
+the gate decision, not answers or failure text. Its reconciliation model is the
+checksum-pinned release artifact; the baseline run used a local copy of the bundled model, which
+does not affect the reconciliation cases' pass rule (the tool ran and answered).
+
 ## Keeping evaluation questions out of the code
 
 A question copied into a router example or a regular expression is answered from memory, so

@@ -23,6 +23,8 @@ dependencies = [
   "google-auth[requests]>=2.35,<3",
   "deepagents<1",
   "langchain-google-genai>=4,<5",
+  "opentelemetry-sdk>=1.30,<2",
+  "opentelemetry-exporter-gcp-trace>=1.9,<2",
 ]
 
 [project.optional-dependencies]

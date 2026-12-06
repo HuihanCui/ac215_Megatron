@@ -421,6 +421,9 @@ def render(
             HEALTHOPS_VERTEX_PROJECT=vertex_project,
             HEALTHOPS_VERTEX_LOCATION="global",
             HEALTHOPS_ASSISTANT_WRITER_MODEL_BACKEND="vertex",
+            # Request timings (no content) go to Cloud Trace with the same workload identity.
+            HEALTHOPS_TRACE_EXPORTER="gcp",
+            HEALTHOPS_TRACE_PROJECT=vertex_project,
         )
         phases["storage"].append(
             {
@@ -431,8 +434,12 @@ def render(
         )
         api_pod = phases["api"][1]["spec"]["template"]["spec"]
         api_pod["serviceAccountName"] = VERTEX_KSA
+        # Both APIs are served by the private Google API VIP that the network policy allows.
         api_pod["hostAliases"] = [
-            {"ip": "199.36.153.8", "hostnames": ["aiplatform.googleapis.com"]}
+            {
+                "ip": "199.36.153.8",
+                "hostnames": ["aiplatform.googleapis.com", "cloudtrace.googleapis.com"],
+            }
         ]
         phases["autoscaling"] = [
             {

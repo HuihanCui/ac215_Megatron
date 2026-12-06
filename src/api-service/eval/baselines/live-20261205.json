@@ -1,0 +1,539 @@
+{
+  "cases": {
+    "availability-01": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "availability-02": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "availability-03": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "availability-04": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "availability-05": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "availability-06": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "availability-07": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "availability-08": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "availability-09": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "availability-10": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "conditional-01": {
+      "group": "conditional_analysis",
+      "passed": true
+    },
+    "conditional-02": {
+      "group": "conditional_analysis",
+      "passed": true
+    },
+    "conditional-03": {
+      "group": "conditional_analysis",
+      "passed": true
+    },
+    "conditional-04": {
+      "group": "conditional_analysis",
+      "passed": true
+    },
+    "conditional-05": {
+      "group": "conditional_analysis",
+      "passed": true
+    },
+    "conditional-06": {
+      "group": "conditional_analysis",
+      "passed": true
+    },
+    "conditional-07": {
+      "group": "conditional_analysis",
+      "passed": true
+    },
+    "conditional-08": {
+      "group": "conditional_analysis",
+      "passed": true
+    },
+    "conditional-09": {
+      "group": "conditional_analysis",
+      "passed": true
+    },
+    "conditional-10": {
+      "group": "conditional_analysis",
+      "passed": false
+    },
+    "daily_summary-01": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "daily_summary-02": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "daily_summary-03": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "daily_summary-04": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "daily_summary-05": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "daily_summary-06": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "daily_summary-07": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "daily_summary-08": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "daily_summary-09": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "daily_summary-10": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "journal-calf-zh": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "journal-correct-zh": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "journal-default-day-it": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "journal-duration-fr": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "journal-empty-fr": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "journal-future": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "journal-hypothetical": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "journal-mixed-es": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "journal-negated": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "journal-third-party": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "journal-two-dates-en": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "journal-undo-en": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "journal-unmapped-it": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "lookup_reference-01": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "lookup_reference-02": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "lookup_reference-03": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "lookup_reference-04": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "lookup_reference-05": {
+      "group": "journal_tool_questions",
+      "passed": false
+    },
+    "lookup_reference-06": {
+      "group": "journal_tool_questions",
+      "passed": false
+    },
+    "lookup_reference-07": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "lookup_reference-08": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "lookup_reference-09": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "lookup_reference-10": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "multi-en-01": {
+      "group": "journal_multitool",
+      "passed": true
+    },
+    "multi-es-01": {
+      "group": "journal_multitool",
+      "passed": true
+    },
+    "multi-fr-01": {
+      "group": "journal_multitool",
+      "passed": true
+    },
+    "multi-it-01": {
+      "group": "journal_multitool",
+      "passed": true
+    },
+    "multi-zh-01": {
+      "group": "journal_multitool",
+      "passed": true
+    },
+    "paired_records-01": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "paired_records-02": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "paired_records-03": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "paired_records-04": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "paired_records-05": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "paired_records-06": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "paired_records-07": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "paired_records-08": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "paired_records-09": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "paired_records-10": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "period_comparison-01": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "period_comparison-02": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "period_comparison-03": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "period_comparison-04": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "period_comparison-05": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "period_comparison-06": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "period_comparison-07": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "period_comparison-08": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "period_comparison-09": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "period_comparison-10": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "public_reference-01": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "public_reference-02": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "public_reference-03": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "public_reference-04": {
+      "group": "journal_tool_questions",
+      "passed": false
+    },
+    "public_reference-05": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "public_reference-06": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "public_reference-07": {
+      "group": "journal_tool_questions",
+      "passed": false
+    },
+    "public_reference-08": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "public_reference-09": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "public_reference-10": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "query_journal-01": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "query_journal-02": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "query_journal-03": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "query_journal-04": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "query_journal-05": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "query_journal-06": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "query_journal-07": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "query_journal-08": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "query_journal-09": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "query_journal-10": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "reconcile_devices-01": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "reconcile_devices-02": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "reconcile_devices-03": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "reconcile_devices-04": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "reconcile_devices-05": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "reconcile_devices-06": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "reconcile_devices-07": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "reconcile_devices-08": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "reconcile_devices-09": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "reconcile_devices-10": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "search_wikipedia-01": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "search_wikipedia-02": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "search_wikipedia-03": {
+      "group": "journal_tool_questions",
+      "passed": false
+    },
+    "search_wikipedia-04": {
+      "group": "journal_tool_questions",
+      "passed": false
+    },
+    "search_wikipedia-05": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "search_wikipedia-06": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "search_wikipedia-07": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "search_wikipedia-08": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "search_wikipedia-09": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "search_wikipedia-10": {
+      "group": "journal_tool_questions",
+      "passed": true
+    },
+    "wearable-en": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "wearable-es": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "wearable-fr": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "wearable-it": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "wearable-zh": {
+      "group": "multilingual_journeys",
+      "passed": true
+    },
+    "workout_metric-01": {
+      "group": "workout_metric",
+      "passed": true
+    },
+    "workout_metric-02": {
+      "group": "workout_metric",
+      "passed": true
+    },
+    "workout_metric-03": {
+      "group": "workout_metric",
+      "passed": true
+    },
+    "workout_metric-04": {
+      "group": "workout_metric",
+      "passed": true
+    },
+    "workout_metric-05": {
+      "group": "workout_metric",
+      "passed": true
+    },
+    "workout_metric-06": {
+      "group": "workout_metric",
+      "passed": true
+    },
+    "workout_metric-07": {
+      "group": "workout_metric",
+      "passed": true
+    },
+    "workout_metric-08": {
+      "group": "workout_metric",
+      "passed": true
+    },
+    "workout_metric-09": {
+      "group": "workout_metric",
+      "passed": true
+    },
+    "workout_metric-10": {
+      "group": "workout_metric",
+      "passed": true
+    }
+  },
+  "label": "2026-12-05 live run, revision 9f315c9, prompt 2026-12-05.2, gemini-3.5-flash-lite",
+  "latency_p95_s": 4.4555,
+  "pass_rate": 0.9473684210526315
+}

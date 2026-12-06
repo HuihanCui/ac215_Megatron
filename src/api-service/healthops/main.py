@@ -14,7 +14,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
-from healthops import demo_data
+from healthops import demo_data, tracing
 from healthops.assistant.contracts import AskRequest, AskResponse
 from healthops.assistant.conversations import ConversationConflict, ConversationStore
 from healthops.assistant.debug_page import DEBUG_PAGE_HTML
@@ -180,6 +180,7 @@ def create_app(
         engine.dispose()
 
     app = FastAPI(title="HealthOps local ingestion API", version="0.1.0", lifespan=lifespan)
+    tracing.configure(settings)
     app.add_middleware(TimingMiddleware)
     app.state.session_factory = sessionmaker(engine, expire_on_commit=False)
     app.state.reconcile_predictor = (

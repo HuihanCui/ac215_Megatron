@@ -3,7 +3,8 @@
 The shared API instruments requests from both the browser gateway and the iOS client. It
 uses a monotonic clock and a request-local context; no prompt, answer, token credential,
 account identifier, or health measurement is copied into a timing report. Timing does not
-change request budgets or enable external tracing.
+change request budgets. External tracing is optional and exports the same fields (see
+[Cloud Trace export](#cloud-trace-export)).
 
 ## Contract and interpretation
 
@@ -38,6 +39,23 @@ answer disclosure covers decoded assistant responses, including clarification an
 transport failures still use the existing error presentation. A server deployment and an
 updated iOS build are needed before an existing physical-phone installation can show the
 new server breakdown. Local implementation does not update a cloud deployment automatically.
+
+## Cloud Trace export
+
+With `HEALTHOPS_TRACE_EXPORTER=gcp`, every API request becomes an OpenTelemetry server span
+named after its route template (`POST /v1/assistant/ask`), and every timing stage becomes a
+child span: journal intake, router, tool execution, the `conditional_agent` Deep Agents run
+and the rest of the list above. The GKE renderer enables it for Vertex deployments, and the
+API's Kubernetes identity holds Cloud Trace Agent. Spans leave through the private Google API
+address that the network policy already allows for Vertex, so the policy gains no rule.
+
+Spans carry only an allowlist of attributes: stage, outcome, model name, prompt and
+completion tokens, HTTP method, route template and status. Exceptions are not recorded, so
+error messages that might quote input never leave the Pod. `console` prints spans locally;
+`none`, the default, exports nothing. `HEALTHOPS_TRACE_SAMPLE_RATIO` (default 1.0) samples
+whole requests. [`healthops/tracing.py`](../src/api-service/healthops/tracing.py) holds the
+allowlist; [`tests/test_tracing.py`](../src/api-service/tests/test_tracing.py) checks that a
+synthetic marker in a question appears in no span name or attribute.
 
 ## Read the code
 

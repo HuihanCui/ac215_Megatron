@@ -8,9 +8,12 @@ have not been configured. No remote deployment or current GitHub Actions success
 
 `.github/workflows/cd.yml` runs only after CI completes successfully for a **push to main in
 this repository**, and only when `MS5_CD_ENABLED=true`. A successful pull-request CI run cannot
-trigger deployment. The workflow checks out the exact tested commit, builds API/frontend
-images, pushes them to Artifact Registry, and deploys the returned immutable image digests.
-Releases serialize; a later run does not interrupt a migration or rollback.
+trigger deployment. The workflow checks out the exact tested commit and runs two jobs in
+parallel: `eval-gate` runs the 133-case live evaluation on synthetic accounts and decides with
+`src/api-service/eval/gate.py` against the committed baseline
+([rules](../../../docs/evaluation.md#release-gate)), while `images` builds and pushes the
+API/frontend images. `deploy` starts only when both succeed and releases the immutable image
+digests. Releases serialize; a later run does not interrupt a migration or rollback.
 
 Use the `ms5` GitHub environment restricted to main. Workload Identity Federation must bind
 this repository's immutable repository/owner IDs, the main ref and the CD workflow identity.
@@ -21,6 +24,8 @@ Separate cloud service accounts:
 
 - Build identity: Artifact Registry writer on the one showcase image repository, with no
   Kubernetes, database, Secret Manager or production permissions.
+- Evaluation identity (`healthops-ms5-eval`): Vertex AI User only, for the gate's model calls.
+  Its databases are the job's own service containers; it holds no cluster or registry access.
 - Deploy identity: cluster-viewer access for obtaining credentials to the one showcase
   cluster, plus the Kubernetes RBAC rendered by `access.py`. No registry write or provisioning
   permission, and no service-account JSON keys. Grant federation impersonation only to the
@@ -48,13 +53,14 @@ See [Google's auth action](https://github.com/google-github-actions/auth) and
 | `MS5_WIF_PROVIDER` | Full Workload Identity Federation provider resource |
 | `MS5_BUILD_SERVICE_ACCOUNT` | Scoped image publisher email |
 | `MS5_DEPLOY_SERVICE_ACCOUNT` | Scoped release identity email |
+| `MS5_EVAL_SERVICE_ACCOUNT` | Evaluation gate identity email (Vertex AI User only) |
 | `MS5_REGISTRY_HOST` | Artifact Registry hostname, such as `us-central1-docker.pkg.dev` |
 | `MS5_IMAGE_PREFIX` | Registry host/project/repository prefix |
 | `MS5_CLUSTER_NAME` | Dedicated GKE cluster name |
 | `MS5_CLUSTER_LOCATION` | GKE region or zone |
 | `MS5_CLUSTER_UID` | Observed kube-system namespace UID, pinned after bootstrap |
 | `MS5_PUBLIC_ORIGIN` | Verified HTTPS origin configured in the frontend |
-| `MS5_WRITER_MODEL` | Verified Step 32 Writer serving name |
+| `MS5_WRITER_MODEL` | Writer model checked by the release verification (`google/gemini-3.5-flash-lite` for the Vertex deployment) |
 
 Enable flags must be repository-level variables so job admission can evaluate them before
 an environment starts. Other values can be scoped to the appropriate GitHub environment.

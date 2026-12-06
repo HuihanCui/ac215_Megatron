@@ -57,6 +57,13 @@ class Settings(BaseSettings):
     # Trusted local artifact directory; disabled when unset. No download during requests.
     reconcile_model_dir: str | None = None
 
+    # Request tracing (healthops.tracing). Off by default; "gcp" exports to Cloud Trace with the
+    # workload's Google credentials, "console" prints spans. Spans hold timings, never content.
+    trace_exporter: Literal["none", "gcp", "console"] = "none"
+    trace_sample_ratio: float = Field(default=1.0, ge=0, le=1)
+    trace_project: str | None = None  # defaults to the credentials' project
+    release_revision: str = "unknown"  # set by the deployment to the released commit
+
     # Google Health connector (server-side OAuth). Disabled unless all three are set. The
     # client secret and the token-encryption key live only in the server environment.
     google_oauth_client_id: str | None = None
