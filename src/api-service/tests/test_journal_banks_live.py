@@ -12,7 +12,6 @@ reviewer; they are not scored here.
 """
 
 import json
-import os
 import re
 from datetime import date, timedelta
 from decimal import Decimal
@@ -20,6 +19,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from conftest import live_model, live_model_settings
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -45,9 +45,7 @@ JOURNAL = [
     dict(day="2026-12-02", kind="workout", activity="lat_pulldown", note="lat pulldowns"),
     dict(day="2026-12-02", kind="meal", activity="unknown", note="rice bowl"),
 ]
-live = pytest.mark.skipif(
-    not os.getenv("HEALTHOPS_EVAL_VERTEX_PROJECT"), reason="Live Vertex opt-in"
-)
+live = live_model
 
 
 def reading(provider, metric, day, value):
@@ -93,9 +91,7 @@ def settings(database_url):
         database_url=database_url,
         environment="local",
         data_mode="synthetic",
-        assistant_model_backend="vertex",
-        vertex_project=os.environ["HEALTHOPS_EVAL_VERTEX_PROJECT"],
-        assistant_model_name="google/gemini-3.5-flash-lite",
+        **live_model_settings(),
         assistant_allow_today_override=True,
     )
 

@@ -12,7 +12,7 @@ from healthops.assistant.contracts import (
     ClarificationOption,
     TimeSemantics,
 )
-from healthops.assistant.model import ChatModel, ModelError
+from healthops.assistant.model import ChatModel, ModelError, capabilities, openapi_subset
 from healthops.schemas import Metric
 from healthops.timing import model_call
 from healthops.tools.local_days import LocalDayWindow, ToolInputError
@@ -546,13 +546,16 @@ def structured_summary(messages, semantics):
     )
 
 
-async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics):
+async def route(
+    model: ChatModel, messages: list[dict], semantics: TimeSemantics, *, structured=False
+):
+    """``structured``: the model-led pipeline (AssistantSettings.structured_routing)."""
     schema = router_tool_schema()
     prompt = ROUTER_PROMPT
-    if getattr(model.info, "name", "").startswith("google/gemini-"):
-        structured = structured_summary(messages, semantics)
-        if structured is not None:
-            return "ready", structured, "out_of_scope"
+    if structured:
+        summary = structured_summary(messages, semantics)
+        if summary is not None:
+            return "ready", summary, "out_of_scope"
         prompt += (
             " Descriptive associations between sleep duration and HRV are supported as summary "
             "requests. Ask which HRV measure (SDNN or RMSSD) and time window if unspecified. "
@@ -573,11 +576,11 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
             "Standalone associations between two named metrics are summaries. "
             "Do not diagnose a condition or determine individual causality."
         )
-    from healthops.assistant.vertex import VertexChatModel, vertex_parameters
-
     options = {}
-    if isinstance(model, VertexChatModel):
-        schema["function"]["parameters"] = vertex_parameters(schema["function"]["parameters"])
+    declared = capabilities(model)
+    if declared.schema_subset:
+        schema["function"]["parameters"] = openapi_subset(schema["function"]["parameters"])
+    if declared.required_tool_choice:
         options["require_tool"] = True
     turn = await model_call(
         model, [{"role": "system", "content": prompt}, *messages], [schema], "router", **options
@@ -615,7 +618,7 @@ async def route(model: ChatModel, messages: list[dict], semantics: TimeSemantics
         )
     ]
     missing = []
-    if getattr(model.info, "name", "").startswith("google/gemini-"):
+    if structured:
         from healthops.assistant.short_path import relationship
 
         dialogue = " ".join(users)

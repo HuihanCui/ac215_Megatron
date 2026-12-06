@@ -43,8 +43,9 @@ uv run python scripts/eval_live.py
 ```
 
 `--check` lists missing settings and calls nothing. A run needs the dedicated test database
-(`HEALTHOPS_TEST_DATABASE_URL`, database `healthops_test`), `HEALTHOPS_EVAL_VERTEX_PROJECT`
-with Application Default Credentials, the Ollama embedder for project-reference cases
+(`HEALTHOPS_TEST_DATABASE_URL`, database `healthops_test`), the model under evaluation (by
+default Vertex Gemini 3.5 Flash-Lite, which needs `HEALTHOPS_EVAL_VERTEX_PROJECT` with
+Application Default Credentials; see [Comparing models](#comparing-models)), the Ollama embedder for project-reference cases
 (`HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL`; the runner ingests the project documents into the
 test database) and the reconciliation model for reconciliation cases
 (`HEALTHOPS_RECONCILE_MODEL_DIR`). Without the last two the runner stops unless
@@ -90,11 +91,35 @@ prompt tokens and 110 completion tokens in December 2026
 | 2026-12-02 | [`95704ee`](https://github.com/HuihanCui/ac215_Megatron/commit/95704ee47c46ec4eed1b366d3ad382e3d34ba3eb) | 113 (90 + 5 + 18) | 113 met their scoring criteria | not recorded | not retained in the repository |
 | 2026-12-04 | public demo, prompt `2026-11-29.2` | 2 questions × 4 | latency probe only | median 1.70 s ([record](evidence/gemini-public-latency-20261204.md)) | ignored local directory |
 | 2026-12-05 | `5beb429` and the journal-day fallback, prompt `2026-12-05.2` | 133 (all five banks) | 126/133 (94.7%; Wilson 95% 89.5% to 97.4%) | p50 2.15 s, p95 4.46 s over 150 requests ([record](evidence/live-eval-20261205.md)) | ignored local directory |
+| 2026-12-06 | `4e5620a` and the model-agnostic harness, prompt `2026-12-05.2` | 133 (all five banks), four model configurations | Gemini 3.5 Flash-Lite 128/133 (96.2%; Wilson 95% 91.5% to 98.4%); gate accepted it against the baseline | Flash-Lite p50 2.17 s, p95 4.58 s over 150 requests ([record](evidence/model-comparison-20261206.md)) | ignored local directory |
 
 The 2026-12-02 run predates the workout-date and conditional banks, and its scoring script
 is not in the repository; the scoring rules above were written on 2026-12-05. All seven
 failures of the 2026-12-05 run are source lookups that found nothing to cite; the record lists
 the cause of each and a fix made during the run after a smoke failure.
+
+## Comparing models
+
+The live cases do not depend on one model. `HEALTHOPS_EVAL_MODEL_BACKEND` (`vertex`, `ollama`,
+`vllm` or `openai_compatible`), `HEALTHOPS_EVAL_MODEL_NAME`, and either
+`HEALTHOPS_EVAL_VERTEX_PROJECT` or `HEALTHOPS_EVAL_MODEL_BASE_URL` select the model;
+`HEALTHOPS_EVAL_MODEL_THINKING=false` turns reasoning off where the backend supports it. Every
+model runs the same model-led pipeline (`HEALTHOPS_ASSISTANT_STRUCTURED_ROUTING=true`): journal
+intake, the structured router, the single-call answer paths and the Deep Agents analysis, each
+built from the configured adapter.
+
+```bash
+HEALTHOPS_EVAL_MODEL_BACKEND=ollama HEALTHOPS_EVAL_MODEL_NAME=qwen3:8b \
+HEALTHOPS_EVAL_MODEL_BASE_URL=http://127.0.0.1:11434 HEALTHOPS_EVAL_MODEL_THINKING=false \
+  uv run python scripts/eval_live.py --out .local/eval/qwen3-8b
+uv run python scripts/compare_models.py .local/eval/flash-lite .local/eval/qwen3-8b
+```
+
+[`scripts/compare_models.py`](../src/api-service/scripts/compare_models.py) refuses runs over
+different case sets and reports pass rate with its Wilson interval, request latency p50 and
+p95, tokens per request and the list-price cost of 1,000 requests from
+[`eval/model-prices.json`](../src/api-service/eval/model-prices.json) (read from the Cloud
+Billing Catalog, with SKU identifiers). Results: [model comparison](evidence/model-comparison-20261206.md).
 
 ## Release gate
 
@@ -143,7 +168,8 @@ path, which never consults those commands.
 
 ## Next run
 
-The seven failures point at retrieval rather than routing: scope rules that exclude the right
-project document, vector-only recall, a Wikipedia relevance check that misses acronyms, and
-router topics that exceed the public-lookup limit. After fixing them, run `scripts/eval_live.py`
-again and add a row; three runs would also measure run-to-run variation.
+The remaining failures point at retrieval rather than routing: scope rules that exclude the
+right project document, vector-only recall, a Wikipedia relevance check that misses acronyms,
+and router topics that exceed the public-lookup limit. The same four lookups failed for every
+Gemini configuration on 2026-12-06. After fixing them, run `scripts/eval_live.py` again and add
+a row; three runs would also measure run-to-run variation.

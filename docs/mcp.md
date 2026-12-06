@@ -111,9 +111,17 @@ The classroom demo behind the QR code serves MCP with OAuth at
 `https://healthops-classroom-799925593771.us-central1.run.app/mcp` since 2026-12-06
 ([record](evidence/classroom-update-20261206.md)). Its classroom override removes
 `ask_healthops`, because the classroom caps Gemini use with a shared question allowance; the
-other ten tools are available. The GKE renderer sets `HEALTHOPS_MCP_PUBLIC_URL` to the
-showcase's HTTPS origin, so the next continuous-delivery release serves OAuth there as well, and
-requests appear in Cloud Trace as `POST /mcp` with one `mcp_<tool>` stage per tool call.
+other ten tools are available; ChatGPT connected and listed them after the
+[routing-header fix](evidence/classroom-update-20261206.md#follow-up-chatgpt-connected-but-found-no-tools).
+
+The GKE showcase has run the MCP release since the
+[first continuous-delivery release](evidence/cd-first-release-20261206.md) and serves OAuth at
+`https://8-232-168-238.sslip.io/mcp` with all eleven tools. OAuth needs
+`HEALTHOPS_MCP_PUBLIC_URL` in the API's configuration. The renderer writes it at bootstrap, but
+a release replaces only images (the deploy identity can read the configuration, not change it),
+and this cluster was bootstrapped before MCP existed, so an operator added the setting and
+restarted the API after the release. With tracing on, an MCP request appears in Cloud Trace as
+`POST /mcp` with one `mcp_<tool>` stage per tool call.
 
 ## Tests
 

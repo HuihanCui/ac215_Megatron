@@ -277,15 +277,22 @@ Synthetic example response: [period-comparison.synthetic.json](../src/api-servic
 
 Status: engineering implemented and tested with a scripted model; **model quality is measured
 separately** by `src/api-service/scripts/eval_assistant.py` against a local model and reported as observed.
-Disabled unless `HEALTHOPS_ASSISTANT_MODEL_BASE_URL` is set. Two adapters exist behind one
-`ChatModel` interface, selected by `HEALTHOPS_ASSISTANT_MODEL_BACKEND`: `ollama` (default) uses
-Ollama's native `/api/chat`, the only backend with verified reasoning control
+Disabled unless a model endpoint is configured (`HEALTHOPS_ASSISTANT_MODEL_BASE_URL`, or
+`HEALTHOPS_VERTEX_PROJECT` for Vertex). Adapters sit behind one `ChatModel` interface, selected
+by `HEALTHOPS_ASSISTANT_MODEL_BACKEND` and registered in one place
+([`assistant/providers.py`](../src/api-service/healthops/assistant/providers.py)): `ollama`
+(default) uses Ollama's native `/api/chat`, with verified reasoning control
 (`HEALTHOPS_ASSISTANT_THINKING=false` suppresses Qwen3's thinking; verified by the absence of
-the `thinking` field and a much smaller generated-token count); `openai_compatible` targets any
-OpenAI-style endpoint (vLLM later) and refuses a thinking setting because that endpoint ignores
-it. The orchestrator does not depend on a specific model server, but a compatible HTTP shape
-does not guarantee identical behaviour: changing the server requires rerunning the protocol
-tests and the evaluation.
+the `thinking` field and a much smaller generated-token count); `vllm` adds Qwen's thinking
+switch on an OpenAI-style server; `openai_compatible` targets any OpenAI-style endpoint and
+refuses a thinking setting because that endpoint ignores it; `vertex` serves Gemini or a Model
+Garden model on Vertex AI, synthetic data only. Differences between endpoints are declared by
+the adapters (`ModelCapabilities`: forced tool calls, structured-output schema subset), never
+inferred from model names, and `HEALTHOPS_ASSISTANT_STRUCTURED_ROUTING` selects the model-led
+pipeline (on by default for `vertex`). The same live evaluation runs on any backend
+([evaluation](evaluation.md#comparing-models)), but a compatible HTTP shape does not guarantee
+identical behaviour: changing the server requires rerunning the protocol tests and the
+evaluation.
 
 | Method / route | Meaning |
 |---|---|

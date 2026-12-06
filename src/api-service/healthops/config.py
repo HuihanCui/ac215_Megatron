@@ -29,7 +29,11 @@ class Settings(BaseSettings):
     # "ollama": native /api/chat with verified reasoning control (assistant_thinking honoured).
     # "openai_compatible": any OpenAI-style endpoint; assistant_thinking must stay unset.
     # "vllm": OpenAI-style chat with Qwen thinking controls and per-request metrics.
+    # "vertex": Gemini or a Model Garden model on Vertex AI (synthetic data only).
     assistant_model_backend: str = "ollama"
+    # The model-led pipeline (model journal intake, structured router, single-call answers,
+    # Deep Agents analysis). Unset: on for vertex, off otherwise (see assistant/providers.py).
+    assistant_structured_routing: bool | None = None
     vertex_project: str | None = None
     vertex_location: str = Field(default="global", pattern=r"^[a-z][a-z0-9-]*$")
     assistant_model_name: str = "qwen3:8b"

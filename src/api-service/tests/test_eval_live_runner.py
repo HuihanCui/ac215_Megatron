@@ -42,3 +42,16 @@ def test_wrong_database_name_is_refused():
     )
     assert result.returncode == 1
     assert "database healthops_test" in result.stdout
+
+
+def test_other_backends_need_a_base_url_instead_of_a_vertex_project():
+    result = run(
+        "--check",
+        HEALTHOPS_TEST_DATABASE_URL="postgresql+psycopg://u:p@localhost/healthops_test",
+        HEALTHOPS_EVAL_MODEL_BACKEND="ollama",
+        HEALTHOPS_EVAL_MODEL_NAME="qwen3:8b",
+    )
+    assert result.returncode == 1
+    assert "model    ollama qwen3:8b" in result.stdout
+    assert "missing  HEALTHOPS_EVAL_MODEL_BASE_URL" in result.stdout
+    assert "HEALTHOPS_EVAL_VERTEX_PROJECT" not in result.stdout

@@ -149,7 +149,9 @@ class RoutedAssistant:
             with span("router_queue"):
                 await core._gate.acquire()
             try:
-                decision, spec, reason = await route(core.model, messages, semantics)
+                decision, spec, reason = await route(
+                    core.model, messages, semantics, structured=core.settings.structured_routing
+                )
             finally:
                 core._gate.release()
             if (

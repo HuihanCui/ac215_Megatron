@@ -18,6 +18,32 @@ from healthops.db import build_engine
 from healthops.main import create_app
 from healthops.models import ApiToken, User
 
+# The live evaluation's model, chosen by the environment so the same cases run on any backend.
+# Default: Vertex Gemini 3.5 Flash-Lite, the model of the committed baseline.
+LIVE_BACKEND = os.getenv("HEALTHOPS_EVAL_MODEL_BACKEND", "vertex")
+LIVE_MODEL_READY = bool(
+    os.getenv("HEALTHOPS_EVAL_VERTEX_PROJECT")
+    if LIVE_BACKEND == "vertex"
+    else os.getenv("HEALTHOPS_EVAL_MODEL_BASE_URL")
+)
+live_model = pytest.mark.skipif(not LIVE_MODEL_READY, reason="Live model opt-in")
+
+
+def live_model_settings():
+    """Settings for the model under evaluation, always on the model-led pipeline."""
+    values = dict(
+        assistant_model_backend=LIVE_BACKEND,
+        assistant_model_name=os.getenv("HEALTHOPS_EVAL_MODEL_NAME", "google/gemini-3.5-flash-lite"),
+        assistant_structured_routing=True,
+    )
+    if LIVE_BACKEND == "vertex":
+        values["vertex_project"] = os.environ["HEALTHOPS_EVAL_VERTEX_PROJECT"]
+    else:
+        values["assistant_model_base_url"] = os.environ["HEALTHOPS_EVAL_MODEL_BASE_URL"]
+    if thinking := os.getenv("HEALTHOPS_EVAL_MODEL_THINKING"):
+        values["assistant_thinking"] = thinking == "true"
+    return values
+
 
 @pytest.fixture
 def record():

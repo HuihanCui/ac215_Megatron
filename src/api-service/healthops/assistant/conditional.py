@@ -22,11 +22,11 @@ import re
 
 from deepagents import create_deep_agent
 from langchain.agents.middleware import AgentMiddleware
-from langchain_google_genai import ChatGoogleGenerativeAI
 
 from healthops.assistant import short_path
 from healthops.assistant.cards import build_cards
 from healthops.assistant.claims import Claim, verify_claim
+from healthops.assistant.model import ModelError
 from healthops.assistant.paired import explain_pairs
 from healthops.schemas import Metric
 from healthops.timing import span
@@ -58,6 +58,14 @@ class AnalysisTools(AgentMiddleware):
         if request.tool_call["name"] not in self.names:
             raise ValueError("Unsupported analysis operation")
         return await handler(request)
+
+
+async def agent_model(model, *, max_tokens):
+    """The LangChain model for the analysis agent, built by the configured adapter."""
+    build = getattr(model, "langchain_model", None)
+    if build is None:
+        raise ModelError("This model adapter cannot run the analysis agent.")
+    return await build(max_tokens=max_tokens)
 
 
 async def analyze(core, request, user_id, state, spec, context):
@@ -226,14 +234,7 @@ async def analyze(core, request, user_id, state, spec, context):
     final_ids = None
     status = "completed"
     try:
-        model = ChatGoogleGenerativeAI(
-            model=core.model.info.name.removeprefix("google/"),
-            vertexai=True,
-            project=core.settings.vertex_project,
-            location=core.settings.vertex_location,
-            max_tokens=384,
-            max_retries=0,
-        )
+        model = await agent_model(core.model, max_tokens=384)
         agent = create_deep_agent(
             model=model,
             tools=tools,

@@ -1,10 +1,10 @@
 import json
-import os
 from datetime import date, timedelta
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from conftest import live_model, live_model_settings
 from fastapi.testclient import TestClient
 
 from healthops.config import Settings
@@ -19,7 +19,7 @@ CASES = [
 ]
 
 
-@pytest.mark.skipif(not os.getenv("HEALTHOPS_EVAL_VERTEX_PROJECT"), reason="Live Vertex opt-in")
+@live_model
 @pytest.mark.parametrize("case", CASES, ids=[c["ask"] for c in CASES])
 def test_workout_metric(case, migrated_database, credentials, record, live_eval):
     live_eval.case(f"workout_metric-{CASES.index(case) + 1:02d}", "workout_metric")
@@ -27,9 +27,7 @@ def test_workout_metric(case, migrated_database, credentials, record, live_eval)
         database_url=migrated_database,
         environment="local",
         data_mode="synthetic",
-        assistant_model_backend="vertex",
-        vertex_project=os.environ["HEALTHOPS_EVAL_VERTEX_PROJECT"],
-        assistant_model_name="google/gemini-3.5-flash-lite",
+        **live_model_settings(),
         assistant_allow_today_override=True,
     )
     headers = credentials[0] | {"X-HealthOps-Data-Kind": "synthetic"}

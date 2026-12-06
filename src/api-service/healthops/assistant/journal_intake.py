@@ -10,9 +10,8 @@ from uuid import uuid4, uuid5
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from healthops.assistant.model import ModelError
+from healthops.assistant.model import ModelError, capabilities, openapi_subset
 from healthops.assistant.routing import METRIC_ALIASES, quoted_window, resolve_window
-from healthops.assistant.vertex import vertex_parameters
 from healthops.assistant.workout_metrics import analyze_workout_metric
 from healthops.journal import (
     EXERCISES,
@@ -106,7 +105,7 @@ def function(name, description, schema):
         "function": {
             "name": name,
             "description": description,
-            "parameters": vertex_parameters(schema),
+            "parameters": openapi_subset(schema),
         },
     }
 
@@ -197,7 +196,13 @@ Do not log content quoted as an example, third-party activities or unsupported l
     tools = intake_tools()
     for attempt in range(2):
         try:
-            turn = await model_call(model, messages, tools, "journal_intake", require_tool=True)
+            turn = await model_call(
+                model,
+                messages,
+                tools,
+                "journal_intake",
+                require_tool=capabilities(model).required_tool_choice,
+            )
         except ModelError as exc:
             if attempt or str(exc) not in {
                 "model server returned HTTP 429",
@@ -399,7 +404,7 @@ async def handle_journal(assistant, body, clock, owner, request, records_owner):
         except ToolInputError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    if request.app.state.settings.assistant_model_backend != "vertex":
+    if assistant is None or not assistant.settings.structured_routing:
         query = offline_workout_metric(body.question)
         if query:
             return await read_metric(query)

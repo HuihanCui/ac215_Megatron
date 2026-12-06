@@ -1,11 +1,11 @@
 """Deep Agents conditional analysis: tool contract, decisions and its evaluation bank."""
 
 import json
-import os
 from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
+from conftest import live_model, live_model_settings
 from fastapi.testclient import TestClient
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, ToolMessage
@@ -22,6 +22,15 @@ QUESTION = (
     "Was my resting heart rate lower from 2026-10-08 to 2026-10-14 compared with "
     "2026-10-01 to 2026-10-07? If so, check its relationship with heart rate."
 )
+
+
+def agent(model):
+    """Stand-in for the adapter-built LangChain model that the analysis agent runs on."""
+
+    async def build(adapter, *, max_tokens):
+        return model
+
+    return build
 
 
 class EvidenceModel(FakeMessagesListChatModel):
@@ -72,9 +81,7 @@ def test_conditional_question(
         ],
         name="google/gemini-3.5-flash-lite",
     )
-    monkeypatch.setattr(
-        conditional, "ChatGoogleGenerativeAI", lambda **kw: EvidenceModel(responses=[])
-    )
+    monkeypatch.setattr(conditional, "agent_model", agent(EvidenceModel(responses=[])))
     settings = Settings(
         database_url=migrated_database,
         environment="local",
@@ -199,7 +206,7 @@ def run_policy(migrated_database, credentials, record, monkeypatch, policy, ques
         name="google/gemini-3.5-flash-lite",
     )
     model = PolicyModel(responses=[], policy=policy, seen_tools=[])
-    monkeypatch.setattr(conditional, "ChatGoogleGenerativeAI", lambda **kw: model)
+    monkeypatch.setattr(conditional, "agent_model", agent(model))
     settings = Settings(
         database_url=migrated_database,
         environment="local",
@@ -510,7 +517,7 @@ def test_bank_fixtures_with_a_scripted_agent(
 
     monkeypatch.setattr(public_knowledge, "lookup", lookup)
     model = PolicyModel(responses=[], policy=ideal, seen_tools=[])
-    monkeypatch.setattr(conditional, "ChatGoogleGenerativeAI", lambda **kw: model)
+    monkeypatch.setattr(conditional, "agent_model", agent(model))
     settings = Settings(
         database_url=migrated_database,
         environment="local",
@@ -529,7 +536,7 @@ def test_bank_fixtures_with_a_scripted_agent(
     assert score(case, answer) == []
 
 
-@pytest.mark.skipif(not os.getenv("HEALTHOPS_EVAL_VERTEX_PROJECT"), reason="Live Vertex opt-in")
+@live_model
 @pytest.mark.parametrize("case", BANK, ids=[c["id"] for c in BANK])
 def test_live_conditional_case(case, migrated_database, credentials, engine, live_eval):
     live_eval.case(case["id"], "conditional_analysis")
@@ -537,9 +544,7 @@ def test_live_conditional_case(case, migrated_database, credentials, engine, liv
         database_url=migrated_database,
         environment="local",
         data_mode="synthetic",
-        assistant_model_backend="vertex",
-        vertex_project=os.environ["HEALTHOPS_EVAL_VERTEX_PROJECT"],
-        assistant_model_name="google/gemini-3.5-flash-lite",
+        **live_model_settings(),
         assistant_allow_today_override=True,
     )
     headers = credentials[0] | {"X-HealthOps-Data-Kind": "synthetic"}

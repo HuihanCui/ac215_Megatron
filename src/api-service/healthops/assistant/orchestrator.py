@@ -66,8 +66,8 @@ class AssistantSettings:
     allow_today_override: bool = False
     narrative_enabled: bool = False
     narrative_timeout_seconds: float = 30.0
-    vertex_project: str | None = None
-    vertex_location: str = "global"
+    # The model-led pipeline; resolved from settings by assistant/providers.py.
+    structured_routing: bool = False
 
 
 class TodayOverrideNotAllowed(Exception):
@@ -274,14 +274,14 @@ class Assistant:
                     from healthops.assistant import short_path
 
                     if (
-                        self.settings.vertex_project
+                        self.settings.structured_routing
                         and request_spec
                         and request_spec.intent == "reference"
                         and request_spec.language == "en"
                     ):
                         await short_path.project_reference(self, request, user_id, state)
                     elif (
-                        self.settings.vertex_project
+                        self.settings.structured_routing
                         and request_spec
                         and request_spec.window
                         and not request_spec.unresolved_fields

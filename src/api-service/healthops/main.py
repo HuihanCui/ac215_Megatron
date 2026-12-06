@@ -15,16 +15,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
 from healthops import demo_data, tracing
+from healthops.assistant import providers
 from healthops.assistant.contracts import AskRequest, AskResponse
 from healthops.assistant.conversations import ConversationConflict, ConversationStore
 from healthops.assistant.debug_page import DEBUG_PAGE_HTML
 from healthops.assistant.limits import PostgresRateLimiter, RateLimiter
-from healthops.assistant.model import (
-    ChatModel,
-    OllamaChatModel,
-    OpenAICompatibleChatModel,
-    VLLMChatModel,
-)
+from healthops.assistant.model import ChatModel
 from healthops.assistant.orchestrator import Assistant, AssistantSettings, TodayOverrideNotAllowed
 from healthops.assistant.prompts import PROMPT_VERSION
 from healthops.assistant.routed import RoutedAssistant
@@ -91,28 +87,9 @@ def build_assistant(
     """The assistant exists only when a model endpoint is configured or a model is injected."""
     writer_model = None
     if chat_model is None:
-        if not settings.assistant_model_base_url and settings.assistant_model_backend != "vertex":
+        if not providers.configured(settings):
             return None
-        adapters = {
-            "ollama": OllamaChatModel,
-            "openai_compatible": OpenAICompatibleChatModel,
-            "vllm": VLLMChatModel,
-        }
-        if "vertex" in (settings.assistant_model_backend, settings.assistant_writer_model_backend):
-            from functools import partial
-
-            from healthops.assistant.vertex import VertexChatModel
-
-            if settings.data_mode != "synthetic" or not settings.vertex_project:
-                raise ValueError("Vertex requires synthetic data mode and a vertex_project")
-            adapters["vertex"] = partial(
-                VertexChatModel, project=settings.vertex_project, location=settings.vertex_location
-            )
-        adapter = adapters.get(settings.assistant_model_backend)
-        if adapter is None:
-            raise ValueError(
-                f"unknown assistant_model_backend {settings.assistant_model_backend!r}"
-            )
+        adapter = providers.adapter(settings, settings.assistant_model_backend)
         chat_model = adapter(
             settings.assistant_model_base_url,
             settings.assistant_model_name,
@@ -129,10 +106,9 @@ def build_assistant(
             writer_backend = (
                 settings.assistant_writer_model_backend or settings.assistant_model_backend
             )
-            writer_adapter = adapters.get(writer_backend)
-            if writer_adapter is None:
-                raise ValueError(f"unknown assistant_writer_model_backend {writer_backend!r}")
-            writer_model = writer_adapter(
+            writer_model = providers.adapter(
+                settings, writer_backend, "assistant_writer_model_backend"
+            )(
                 settings.assistant_writer_model_base_url or settings.assistant_model_base_url,
                 settings.assistant_writer_model_name,
                 prompt_version=WRITER_PROMPT_VERSION,
@@ -146,10 +122,7 @@ def build_assistant(
         chat_model,
         build_toolbox(settings, session_factory, predictor),
         AssistantSettings(
-            vertex_project=settings.vertex_project
-            if settings.assistant_model_backend == "vertex"
-            else None,
-            vertex_location=settings.vertex_location,
+            structured_routing=providers.structured_routing(settings),
             max_tool_calls=settings.assistant_max_tool_calls,
             max_model_turns=settings.assistant_max_model_turns,
             deadline_seconds=settings.assistant_deadline_seconds,

@@ -1,6 +1,6 @@
 # HealthOps
 
-**Harvard AC215 · Milestone 4**
+**Harvard AC215 course project**
 
 HealthOps brings wearable readings from Apple Health and Google Health together with the workouts and meals you record. Ask about two devices that disagree, inspect the readings behind an answer, or use the body map to revisit a workout.
 
@@ -16,16 +16,6 @@ The demo opens with synthetic wearable history. No sign-in or cloud credentials 
 2. **Record a workout and a meal.** Enter “Yesterday I did bench presses and had chicken salad for lunch.” Open **Workouts & meals**, select yesterday, and hover over the highlighted chest region to see the workout. The entries for that date also include the meal.
 
 ![A device reconciliation answer in the browser with the readings and model estimate](docs/screenshots/web-demo/vertex-reconciliation.png)
-
-## Milestone 4 deliverables
-
-| Course deliverable | What to inspect |
-| --- | --- |
-| Application design | [Design document](docs/application-design.md) with the [early wireframe and screenshots](docs/app-mockup/README.md), user flows, architecture, data flow, sequence diagrams and API contract |
-| APIs and frontend | [FastAPI service](src/api-service/README.md), [browser frontend](src/web-frontend/README.md) and [iOS Apple Health companion](src/frontend-app/README.md) |
-| Continuous integration | [GitHub Actions workflow](.github/workflows/ci.yml) and [runs for this branch](https://github.com/HuihanCui/ac215_Megatron/actions/workflows/ci.yml?query=branch%3Amilestone4) |
-| Automated tests and coverage | [API tests](src/api-service/tests), [browser journeys](src/web-frontend/tests/test_browser.py), and per-service coverage reports attached to CI runs |
-| Test documentation | [Testing guide](docs/testing.md) with the tools, fixtures, local commands and scope of each suite |
 
 ## Run locally
 
@@ -53,11 +43,22 @@ External agents can use the same record tools through an MCP server at `/mcp`. H
 
 On pushes and pull requests, CI builds the service images, runs lint checks, exercises FastAPI against PostgreSQL, and tests the web gateway and Chromium user journeys. The API and Python backend coverage gates are **70%**, above the course minimum of **50%**. Each run publishes test results and coverage artifacts. [Test commands and reports](docs/testing.md)
 
-Live model evaluation runs separately from CI. On December 5 the current workflow passed **126 of 133** synthetic live cases (94.7%; Wilson 95% interval 89.5% to 97.4%), with **p50 2.15 s** and **p95 4.46 s** over 150 requests. The banks cover tool selection, compound journal questions, multilingual journal journeys, workout-date lookups and 10 conditional analyses on the Deep Agents path. All seven failures were source lookups that found nothing to cite. One command runs and summarizes the evaluation. [Run record and failures](docs/evidence/live-eval-20261205.md) · [Evaluation method](docs/evaluation.md) · [Evaluation cases](src/api-service/eval)
+Live model evaluation runs separately from CI, and every release to the GKE showcase must pass it as a gate. The 133 synthetic live cases cover tool selection, compound journal questions, multilingual journal journeys, workout-date lookups and 10 conditional analyses on the Deep Agents path. The harness is model-agnostic: on December 6 the same cases ran on three models through the same pipeline.
+
+| Model | Pass rate (Wilson 95%) | p50 | p95 | Cost per 1,000 requests |
+|---|---:|---:|---:|---:|
+| **Gemini 3.5 Flash-Lite (deployed)** | **128/133, 96.2%** (91.5–98.4%) | **2.17 s** | **4.58 s** | **$1.65** |
+| Gemini 3.5 Flash, thinking minimal | 128/133, 96.2% (91.5–98.4%) | 2.87 s | 16.85 s | $7.91 |
+| Gemini 3.5 Flash, default thinking | 115/133, 86.5% (79.6–91.3%) | 5.27 s | 28.33 s | over $7.83 |
+| gpt-oss-120b (Vertex Model Garden) | 112/133, 84.2% (77.1–89.4%) | 2.31 s | 5.13 s | $0.56 |
+
+Flash-Lite matches Flash on accuracy (paired McNemar p = 1.0) at a fifth of the cost and a much shorter latency tail; Flash with default thinking spent its output limit on reasoning, and gpt-oss-120b misread more requests. The pipeline was developed on Flash-Lite, so the table compares models on this pipeline rather than in general. Costs are list prices from the Cloud Billing Catalog. [Model comparison and failure analysis](docs/evidence/model-comparison-20261206.md) · [Evaluation method](docs/evaluation.md) · [Evaluation cases](src/api-service/eval)
 
 ## Deployment and scaling evidence
 
 The classroom link uses a Cloud Run HTTPS entry point backed by the classroom VM. A public Assistant request confirmed the [v0.3 reconciliation model](docs/evidence/model-replacement-cloud-20261203.md#public-classroom-verification). A separate GKE deployment verified migrations, persistent PostgreSQL storage, Vertex access through Workload Identity and visitor isolation. During a two-minute readiness load test, the Horizontal Pod Autoscaler increased the API from **two to four ready Pods**. This exercise measured API CPU scaling; concurrent Gemini requests and database writes need separate load tests. [GKE run and observed scaling events](docs/evidence/gke-vertex-20261202.md)
+
+Every merge to `main` deploys the GKE showcase through continuous delivery. After CI passes, the [delivery workflow](.github/workflows/cd.yml) runs the 133-case live evaluation as a release gate (a paired McNemar test against the committed baseline and a p95 latency limit) while it builds the images; the release then migrates the database, rolls out the new images, verifies a live answer and restores the previous images if verification fails. The first release from `main` ran on 2026-12-06. [First release and its checks](docs/evidence/cd-first-release-20261206.md) · [Release gate](docs/evaluation.md#release-gate)
 
 ## Earlier milestones and technical reports
 
@@ -71,3 +72,13 @@ Milestone 3 used **Qwen3-8B** for the self-hosted assistant. The router establis
 </details>
 
 For cross-device reconciliation, **synthetic-v0.2** contained **5,000 simulated users**. The user-level split assigned **3,494 to training, 750 to validation and 756 to testing**. We compared LightGBM, a Transformer and conditional diffusion on sleep duration, steps and resting heart rate. [Training results and held-out comparisons](docs/evidence/model-training-results.md)
+
+### Milestone 4 deliverables
+
+| Course deliverable | What to inspect |
+| --- | --- |
+| Application design | [Design document](docs/application-design.md) with the [early wireframe and screenshots](docs/app-mockup/README.md), user flows, architecture, data flow, sequence diagrams and API contract |
+| APIs and frontend | [FastAPI service](src/api-service/README.md), [browser frontend](src/web-frontend/README.md) and [iOS Apple Health companion](src/frontend-app/README.md) |
+| Continuous integration | [GitHub Actions workflow](.github/workflows/ci.yml) and [runs on the milestone4 branch](https://github.com/HuihanCui/ac215_Megatron/actions/workflows/ci.yml?query=branch%3Amilestone4) |
+| Automated tests and coverage | [API tests](src/api-service/tests), [browser journeys](src/web-frontend/tests/test_browser.py), and per-service coverage reports attached to CI runs |
+| Test documentation | [Testing guide](docs/testing.md) with the tools, fixtures, local commands and scope of each suite |
