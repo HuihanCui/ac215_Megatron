@@ -1,6 +1,6 @@
 # HealthOps
 
-**Harvard AC215 · Milestone 4**
+**Harvard AC215 course project**
 
 HealthOps brings wearable readings from Apple Health and Google Health together with the workouts and meals you record. Ask about two devices that disagree, inspect the readings behind an answer, or use the body map to revisit a workout.
 
@@ -16,16 +16,6 @@ The demo opens with synthetic wearable history. No sign-in or cloud credentials 
 2. **Record a workout and a meal.** Enter “Yesterday I did bench presses and had chicken salad for lunch.” Open **Workouts & meals**, select yesterday, and hover over the highlighted chest region to see the workout. The entries for that date also include the meal.
 
 ![A device reconciliation answer in the browser with the readings and model estimate](docs/screenshots/web-demo/vertex-reconciliation.png)
-
-## Milestone 4 deliverables
-
-| Course deliverable | What to inspect |
-| --- | --- |
-| Application design | [Design document](docs/application-design.md) with the [early wireframe and screenshots](docs/app-mockup/README.md), user flows, architecture, data flow, sequence diagrams and API contract |
-| APIs and frontend | [FastAPI service](src/api-service/README.md), [browser frontend](src/web-frontend/README.md) and [iOS Apple Health companion](src/frontend-app/README.md) |
-| Continuous integration | [GitHub Actions workflow](.github/workflows/ci.yml) and [runs for this branch](https://github.com/HuihanCui/ac215_Megatron/actions/workflows/ci.yml?query=branch%3Amilestone4) |
-| Automated tests and coverage | [API tests](src/api-service/tests), [browser journeys](src/web-frontend/tests/test_browser.py), and per-service coverage reports attached to CI runs |
-| Test documentation | [Testing guide](docs/testing.md) with the tools, fixtures, local commands and scope of each suite |
 
 ## Run locally
 
@@ -82,3 +72,13 @@ Milestone 3 used **Qwen3-8B** for the self-hosted assistant. The router establis
 </details>
 
 For cross-device reconciliation, **synthetic-v0.2** contained **5,000 simulated users**. The user-level split assigned **3,494 to training, 750 to validation and 756 to testing**. We compared LightGBM, a Transformer and conditional diffusion on sleep duration, steps and resting heart rate. [Training results and held-out comparisons](docs/evidence/model-training-results.md)
+
+### Milestone 4 deliverables
+
+| Course deliverable | What to inspect |
+| --- | --- |
+| Application design | [Design document](docs/application-design.md) with the [early wireframe and screenshots](docs/app-mockup/README.md), user flows, architecture, data flow, sequence diagrams and API contract |
+| APIs and frontend | [FastAPI service](src/api-service/README.md), [browser frontend](src/web-frontend/README.md) and [iOS Apple Health companion](src/frontend-app/README.md) |
+| Continuous integration | [GitHub Actions workflow](.github/workflows/ci.yml) and [runs on the milestone4 branch](https://github.com/HuihanCui/ac215_Megatron/actions/workflows/ci.yml?query=branch%3Amilestone4) |
+| Automated tests and coverage | [API tests](src/api-service/tests), [browser journeys](src/web-frontend/tests/test_browser.py), and per-service coverage reports attached to CI runs |
+| Test documentation | [Testing guide](docs/testing.md) with the tools, fixtures, local commands and scope of each suite |
