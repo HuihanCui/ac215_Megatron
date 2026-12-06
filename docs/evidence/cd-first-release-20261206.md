@@ -44,14 +44,32 @@ Writer name, evidence cards) and the expected reconciliation artifact; otherwise
   check, with nine spans: authentication, rate limit, journal intake, router, router queue,
   tool execution, execution queue and conversation save. Health probes were traced until the
   rollout and not after it, as the new code intends.
-- MCP answers in header mode: an unauthenticated request gets 401 with
-  `Bearer realm="HealthOps MCP"`, and the OAuth endpoints are absent. The API configuration
-  still dates from the bootstrap, before MCP existed, and a release does not change it
+- MCP answered in header mode: an unauthenticated request got 401 with
+  `Bearer realm="HealthOps MCP"`, and the OAuth endpoints were absent. The API configuration
+  dated from the bootstrap, before MCP existed, and a release does not change it
   ([DELIVERY.md](../../src/deployment/kubernetes/DELIVERY.md#release-behavior)).
+
+## OAuth enabled after the release
+
+An operator added `HEALTHOPS_MCP_PUBLIC_URL=https://8-232-168-238.sslip.io` to
+`demo-api-config` (14 keys to 15, the value the renderer writes at bootstrap) and restarted
+`demo-api`; revision 3 was ready on both replicas after 40 s. Removing the key and restarting
+again returns to header mode. Checks through the public origin with a synthetic OAuth client:
+
+| Check | Result |
+| --- | --- |
+| Unauthenticated `POST /mcp` | 401 with `resource_metadata`; the protected-resource document names `https://8-232-168-238.sslip.io/mcp` and this origin as its authorization server |
+| Registration, consent, PKCE token exchange | Token issued |
+| 2026-07-28 `server/discover` with `Mcp-Method` | 200, `tools.listChanged: false` |
+| Official client pinned to 2026-07-28 | 11 tools including `ask_healthops` (not called); `daily_summary` answered; a workout logged, read back and deleted |
+| Handshake-era client | negotiated 2025-11-25, 11 tools |
+| `GET /mcp` | 405 with `Allow: POST` in 0.11 s |
+| Cloud Trace | 19 traces for the session: `/register`, `/authorize`, `/oauth/consent`, `/token`, and one `POST /mcp` per MCP request; each tool call carries one stage span (`mcp_daily_summary`, request 45 ms; `mcp_log_journal_entries`, 31 ms; `mcp_read_journal_day`, twice; `mcp_delete_journal_entry`) |
 
 ## Limits
 
 - The gate's aggregate figures (pass rate, latency percentiles, paired test) are in the run's
   `ms5-eval-d098edb…` artifact and are not copied here.
 - The release check's answer text was not inspected beyond the checks listed above.
-- OAuth for hosted agents is not enabled on the GKE showcase; the classroom demo serves it.
+- On the GKE showcase `ask_healthops` is offered to OAuth clients and calls Gemini, limited to
+  10 questions a minute per connection like the public page; the classroom demo removes it.

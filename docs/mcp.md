@@ -115,12 +115,13 @@ other ten tools are available; ChatGPT connected and listed them after the
 [routing-header fix](evidence/classroom-update-20261206.md#follow-up-chatgpt-connected-but-found-no-tools).
 
 The GKE showcase has run the MCP release since the
-[first continuous-delivery release](evidence/cd-first-release-20261206.md), in header mode
-(HealthOps API tokens). OAuth there also needs `HEALTHOPS_MCP_PUBLIC_URL` in the API's
-configuration. The renderer writes it at bootstrap, but a release replaces only images (the
-deploy identity can read the configuration, not change it), and this cluster was bootstrapped
-before MCP existed. With tracing on, an MCP request appears in Cloud Trace as `POST /mcp` with
-one `mcp_<tool>` stage per tool call.
+[first continuous-delivery release](evidence/cd-first-release-20261206.md) and serves OAuth at
+`https://8-232-168-238.sslip.io/mcp` with all eleven tools. OAuth needs
+`HEALTHOPS_MCP_PUBLIC_URL` in the API's configuration. The renderer writes it at bootstrap, but
+a release replaces only images (the deploy identity can read the configuration, not change it),
+and this cluster was bootstrapped before MCP existed, so an operator added the setting and
+restarted the API after the release. With tracing on, an MCP request appears in Cloud Trace as
+`POST /mcp` with one `mcp_<tool>` stage per tool call.
 
 ## Tests
 
