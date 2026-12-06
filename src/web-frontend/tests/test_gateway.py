@@ -584,6 +584,14 @@ def test_oauth_redirects_and_the_consent_policy_pass_through(config):
     assert "form-action 'self'" in ui.headers["content-security-policy"]  # the UI is unchanged
 
 
+def test_method_not_allowed_keeps_the_allow_header(config):
+    # The API answers GET /mcp with 405; HTTP requires the Allow header on that answer.
+    with client(config, lambda r: httpx.Response(405, headers={"Allow": "POST"})) as web:
+        response = web.get("/mcp")
+    assert response.status_code == 405
+    assert response.headers["allow"] == "POST"
+
+
 def test_agent_request_size_is_bounded(config):
     with client(config, lambda r: httpx.Response(200)) as web:
         assert web.post("/mcp", content=b"x" * 1_048_577).status_code == 413

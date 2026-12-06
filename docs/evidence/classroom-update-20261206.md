@@ -1,7 +1,9 @@
 # Classroom demo updated to the MCP release: 2026-12-06
 
-The QR-code classroom demo now runs commit `2d568c4` (milestone5, CI passed), including the MCP
-server with OAuth for hosted agents. Synthetic data only.
+The QR-code classroom demo was updated to commit `2d568c4` (milestone5, CI passed), including the
+MCP server with OAuth for hosted agents, and later the same day to `0c2acb8`, which lets ChatGPT
+discover the tools ([follow-up](#follow-up-chatgpt-connected-but-found-no-tools)). Synthetic
+data only.
 
 ## Stack
 
@@ -65,17 +67,43 @@ registration, consent, token exchange) and then reported that no tools were avai
   advertises change notifications in the 2026-07-28 era, so clients do not open a stream the
   gateway cannot relay.
 
+### Fix deployed: `0c2acb8`
+
+Commit `0c2acb8` (CI passed) was built on the VM with the same build arguments and swapped in
+the same way: database backed up, containers renamed `*-before-0c2acb8`, same network, user,
+environment file, mounts and command. The schema stayed at `0009` and the classroom override
+was unchanged. The API was ready after 11 s and the gateway after 3 s; the gateway runs without
+access logs again.
+
+Verification through the public URL with a synthetic OAuth client:
+
+| Check | Result |
+| --- | --- |
+| Web page, `/health/ready`, `/demo-config` | 200 |
+| Unauthenticated `POST /mcp` | 401 with `resource_metadata` |
+| 2026-07-28 `server/discover` with `Mcp-Method` (the request shape that failed) | 200, `tools.listChanged: false` |
+| Official client pinned to 2026-07-28 (no fallback to the handshake) | 10 tools, no `ask_healthops`; `daily_summary` answered; a workout logged, read back and deleted |
+| Handshake-era client | negotiated 2025-11-25, 10 tools |
+| `GET /mcp` | 405 in 0.12 s instead of a hang |
+
+Through the gateway the 405 arrived without its `Allow` header; the gateway now forwards it
+(the next commit), which reaches the classroom at its next update. The final check is
+reconnecting the ChatGPT connector, which still holds its earlier failed state.
+
 ## Rollback
 
-The previous containers and images remain on the VM. Restoring them takes four commands; the
-added tables are ignored by the previous code, so no schema downgrade is needed.
+The previous containers and images remain on the VM. To undo the `0c2acb8` update (no schema
+change):
 
 ```bash
 sudo docker stop demo-api demo-web && sudo docker rm demo-api demo-web
-sudo docker rename demo-api-before-2d568c4 demo-api && sudo docker rename demo-web-before-2d568c4 demo-web
-sudo cp -p /opt/healthops-demo/classroom.py.before-2d568c4 /opt/healthops-demo/classroom.py
+sudo docker rename demo-api-before-0c2acb8 demo-api && sudo docker rename demo-web-before-0c2acb8 demo-web
 sudo docker start demo-api demo-web
 ```
+
+To return to the release before MCP, restore the `*-before-2d568c4` containers and
+`classroom.py.before-2d568c4` the same way; the added tables are ignored by the previous code,
+so no schema downgrade is needed.
 
 ## Limits
 

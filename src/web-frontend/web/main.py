@@ -53,6 +53,7 @@ AGENT_RESPONSE_HEADERS = (
     "content-type",
     "www-authenticate",
     "location",
+    "allow",  # required on 405, which the API returns for GET /mcp
     "cache-control",
     "pragma",
     "content-security-policy",
