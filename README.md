@@ -54,6 +54,48 @@ Live model evaluation runs separately from CI, and every release to the GKE show
 
 Flash-Lite matches Flash on accuracy (paired McNemar p = 1.0) at a fifth of the cost and a much shorter latency tail; Flash with default thinking spent its output limit on reasoning, and gpt-oss-120b misread more requests. The pipeline was developed on Flash-Lite, so the table compares models on this pipeline rather than in general. Costs are list prices from the Cloud Billing Catalog. [Model comparison and failure analysis](docs/evidence/model-comparison-20261206.md) · [Evaluation method](docs/evaluation.md) · [Evaluation cases](src/api-service/eval)
 
+## Deploy
+
+Three ways to run the application on Kubernetes, from least to most manual. Full command
+sequences and the reasons behind each flag are in the [Vertex GKE runbook](src/deployment/kubernetes/VERTEX.md)
+and the [Kubernetes tooling README](src/deployment/kubernetes/README.md).
+
+**Continuous delivery (how the showcase is updated).** Merge to `main`. When CI passes, the
+[delivery workflow](.github/workflows/cd.yml) builds the API and web images, runs the live
+evaluation as a release gate, then calls `src/deployment/kubernetes/release.py` against the GKE
+cluster: migrate the database, roll out the new image digests, verify a live answer, and restore
+the previous images if verification fails. No operator step is needed.
+
+**First deployment to GKE (one-time bootstrap).** Prerequisites: a Google Cloud project with
+billing, Vertex AI and Kubernetes Engine enabled, an Artifact Registry repository, a node service
+account, and locally Docker Buildx, `gcloud`, the GKE auth plugin, `kubectl`, Python 3.12 and `uv`.
+From the repository root, with the variables set as in the runbook:
+
+```sh
+docker buildx build --platform linux/amd64 --push -t "$REG/api:$TAG" src/api-service
+docker buildx build --platform linux/amd64 --push -t "$REG/web:$TAG" src/web-frontend
+# create the network, the GKE Standard cluster with Workload Identity, and a global address (runbook)
+python3 src/deployment/kubernetes/deploy_cloud.py --context "$(kubectl config current-context)" \
+  --expected-cluster-uid "$(kubectl get ns kube-system -o jsonpath='{.metadata.uid}')" \
+  --api-image "$(digest api)" --web-image "$(digest web)" --public-origin "$ORIGIN" \
+  --kubeconfig "$KUBECONFIG" --output "$PWD/.local/$NAME/demo-state"
+python3 src/deployment/kubernetes/public_ingress.py --origin "$ORIGIN" --address-name "$NAME" | kubectl apply -f -
+kubectl -n healthops-demo get deploy,sts,pvc,hpa,ingress,managedcertificate
+```
+
+The renderer emits native Kubernetes JSON in phases (storage, migration, API, frontend) so the
+database is migrated before the API rolls out. Cloud images are referenced by digest; secrets are
+references and never appear in rendered configuration.
+
+**Local cluster (kind).** Prerequisites: Docker, kind, kubectl, uv. Build the two images, load them
+into the cluster, run `src/deployment/kubernetes/deploy_local.py`, then port-forward the
+`web-frontend` service to open the app on `localhost:3001`. Exact commands are in the tooling README.
+
+**Scaling.** The API runs under a Horizontal Pod Autoscaler (two to four Pods at 65 % CPU). To
+scale by hand, remove the HPA temporarily and run
+`kubectl -n healthops-demo scale deployment/demo-api --replicas=3`, wait for `rollout status`,
+then repeat with one replica. Rerunning the bootstrap restores the configured minimum and the HPA.
+
 ## Deployment and scaling evidence
 
 The classroom link uses a Cloud Run HTTPS entry point backed by the classroom VM. A public Assistant request confirmed the [v0.3 reconciliation model](docs/evidence/model-replacement-cloud-20261203.md#public-classroom-verification). A separate GKE deployment verified migrations, persistent PostgreSQL storage, Vertex access through Workload Identity and visitor isolation. During a two-minute readiness load test, the Horizontal Pod Autoscaler increased the API from **two to four ready Pods**. This exercise measured API CPU scaling; concurrent Gemini requests and database writes need separate load tests. [GKE run and observed scaling events](docs/evidence/gke-vertex-20261202.md)
