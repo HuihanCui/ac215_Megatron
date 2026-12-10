@@ -102,6 +102,23 @@ The classroom link uses a Cloud Run HTTPS entry point backed by the classroom VM
 
 Every merge to `main` deploys the GKE showcase through continuous delivery. After CI passes, the [delivery workflow](.github/workflows/cd.yml) runs the 133-case live evaluation as a release gate (a paired McNemar test against the committed baseline and a p95 latency limit) while it builds the images; the release then migrates the database, rolls out the new images, verifies a live answer and restores the previous images if verification fails. The first release from `main` ran on 2026-12-06. [First release and its checks](docs/evidence/cd-first-release-20261206.md) · [Release gate](docs/evaluation.md#release-gate)
 
+## Known issues and limitations
+
+**Data and models**
+
+- Everything is trained, evaluated and demonstrated on synthetic data. The reconciliation model is calibrated against published daily statistics, not real users wearing both devices. Every estimate carries the `synthetic_model` warning and makes no clinical claim. No public dataset records the same person on two devices against a reference, and collecting one would need an IRB-approved study. We can only use synthetic data with known truth to measure error and attribution.
+- All-day heart rate is not modelled: the calibration source publishes daily values only, and the Google Health connector does not sync continuous samples. A synthesizer cannot calibrate intra-day heart rates without real data. Moreover, continuous samples would exceed the tools' per-query record budget. Therefore, we choose to model average resting heart rate.
+
+**Assistant**
+
+- Guardrails are deterministic rules with regression tests against a scripted model. No adversarial testing against the live model has been done. Red-teaming the live model is separate work that needs a model budget per run and was not in scope.
+- `explanation_status=model_generated` means the prose passed structural and sensitive-content checks, not that every number was re-verified after editing. The numbers users act on are in the verified evidence cards, which are computed by Python and shown next to the prose. A full re-verification after the editor pass would cost a third model call per answer, and we kept the two-call budget for latency.
+
+**Deployment and tests**
+
+- The scaling exercise measured API CPU only (two to four Pods). Concurrent Gemini requests were not load-tested because they are bounded by Vertex rate limits rather than by our Pods. Also, database writes are small per-visitor rows, and bulk data only comes from the synthetic initialiser, so no scale is needed. A class-size load test would spend model quota without changing what we deploy.
+- The LLM is scripted in every automated test, so tests prove the wiring, not answer quality. Quality is measured by the 133 cases of live evaluation that gates each release. Calling a model inside CI would make every push cost money and make tests non-deterministic. Therefore, we kept the live evaluation as a release gate, with a paired statistical test against the committed baseline.
+
 ## Earlier milestones and technical reports
 
 Milestone 3 used **Qwen3-8B** for the self-hosted assistant. The router established the question's scope, tools computed evidence, and an optional writer turned verified findings into a readable answer. We used **Direct Preference Optimization (DPO)** to tune the writer using preferred and rejected responses. The tuned writer was compared on serving speed and accepted outputs ([serving comparison](docs/evidence/serving-l4-comparison-20261126.md)); the showcase then moved to Gemini through Vertex AI, so the self-hosted writer is not deployed. [Writer training code](src/model-training/writer_dpo) · [Preference data preparation](docs/evidence/writer-dpo-preparation-20261108.md)
