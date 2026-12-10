@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 yaml = pytest.importorskip("yaml")
-WORKFLOW = yaml.safe_load((Path(__file__).parents[2] / ".github/workflows/cd.yml").read_text())
+ROOT = Path(__file__).parents[2]
+WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/cd.yml").read_text())
 JOBS = WORKFLOW["jobs"]
 
 
@@ -29,6 +30,32 @@ def test_gate_uses_its_own_identity_and_the_committed_decision_rule():
     assert "--policy" not in gate  # the committed gate-policy.json decides
     upload = next(s for s in steps if s.get("uses", "").startswith("actions/upload-artifact"))
     assert "cases.jsonl" not in upload["with"]["path"]  # aggregates only
+
+
+def test_released_api_image_serves_the_reconciliation_model_the_gate_evaluated():
+    # The gate fetches the pinned artifacts (healthops/demo-artifacts.json) and evaluates with
+    # them; the released image must bundle the same ones, or device comparisons are refused.
+    gate = JOBS["eval-gate"]["steps"]
+    fetch = next(s["run"] for s in gate if "healthops.demo_artifacts" in s.get("run", ""))
+    assert "HEALTHOPS_DEMO_RECONCILIATION_ONLY=true" in fetch
+    evaluate = next(s for s in gate if "scripts/eval_live.py" in s.get("run", ""))
+    assert evaluate["env"]["HEALTHOPS_RECONCILE_MODEL_DIR"].endswith("/artifacts/reconciliation")
+
+    api = next(s for s in JOBS["images"]["steps"] if s.get("id") == "api")
+    args = dict(line.split("=", 1) for line in api["with"]["build-args"].split())
+    assert args["INSTALL_RECONCILE"] == "true"
+    assert args["BUNDLE_DEMO_RECONCILIATION"] == "true"  # Dockerfile installs under /app/models
+
+    # The same image arguments as the local Vertex demo, which serves the model.
+    class ComposeLoader(yaml.SafeLoader):
+        """Compose's merge tags (!reset, !override) do not affect build arguments."""
+
+    ComposeLoader.add_multi_constructor("!", lambda loader, suffix, node: None)
+    demo = yaml.load((ROOT / "compose.web-demo-vertex.yml").read_text(), Loader=ComposeLoader)
+    assert (
+        args["RECONCILE_MODEL_DIR"]
+        == demo["services"]["demo-api"]["build"]["args"]["RECONCILE_MODEL_DIR"]
+    )
 
 
 def test_gate_database_is_the_isolated_test_database():
