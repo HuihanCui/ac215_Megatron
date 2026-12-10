@@ -62,7 +62,7 @@ Every merge to `main` deploys the GKE showcase through continuous delivery. Afte
 
 ## Earlier milestones and technical reports
 
-Milestone 3 used **Qwen3-8B** for the self-hosted assistant. The router established the question's scope, tools computed evidence, and an optional writer turned verified findings into a readable answer. We used **Direct Preference Optimization (DPO)** to tune the writer using preferred and rejected responses. [Writer training code](src/model-training/writer_dpo) · [Preference data preparation](docs/evidence/writer-dpo-preparation-20261108.md)
+Milestone 3 used **Qwen3-8B** for the self-hosted assistant. The router established the question's scope, tools computed evidence, and an optional writer turned verified findings into a readable answer. We used **Direct Preference Optimization (DPO)** to tune the writer using preferred and rejected responses. The tuned writer was compared on serving speed and accepted outputs ([serving comparison](docs/evidence/serving-l4-comparison-20261126.md)); the showcase then moved to Gemini through Vertex AI, so the self-hosted writer is not deployed. [Writer training code](src/model-training/writer_dpo) · [Preference data preparation](docs/evidence/writer-dpo-preparation-20261108.md)
 
 <details>
 <summary>Milestone 3 agent workflow · Qwen3-8B</summary>
