@@ -54,15 +54,74 @@ Live model evaluation runs separately from CI, and every release to the GKE show
 
 Flash-Lite matches Flash on accuracy (paired McNemar p = 1.0) at a fifth of the cost and a much shorter latency tail; Flash with default thinking spent its output limit on reasoning, and gpt-oss-120b misread more requests. The pipeline was developed on Flash-Lite, so the table compares models on this pipeline rather than in general. Costs are list prices from the Cloud Billing Catalog. [Model comparison and failure analysis](docs/evidence/model-comparison-20261206.md) · [Evaluation method](docs/evaluation.md) · [Evaluation cases](src/api-service/eval)
 
+## Deploy
+
+Three ways to run the application on Kubernetes, from least to most manual. Full command
+sequences and the reasons behind each flag are in the [Vertex GKE runbook](src/deployment/kubernetes/VERTEX.md)
+and the [Kubernetes tooling README](src/deployment/kubernetes/README.md).
+
+**Continuous delivery (how the showcase is updated).** Merge to `main`. When CI passes, the
+[delivery workflow](.github/workflows/cd.yml) builds the API and web images, runs the live
+evaluation as a release gate, then calls `src/deployment/kubernetes/release.py` against the GKE
+cluster: migrate the database, roll out the new image digests, verify a live answer, and restore
+the previous images if verification fails. No operator step is needed.
+
+**First deployment to GKE (one-time bootstrap).** Prerequisites: a Google Cloud project with
+billing, Vertex AI and Kubernetes Engine enabled, an Artifact Registry repository, a node service
+account, and locally Docker Buildx, `gcloud`, the GKE auth plugin, `kubectl`, Python 3.12 and `uv`.
+From the repository root, with the variables set as in the runbook:
+
+```sh
+docker buildx build --platform linux/amd64 --push -t "$REG/api:$TAG" src/api-service
+docker buildx build --platform linux/amd64 --push -t "$REG/web:$TAG" src/web-frontend
+# create the network, the GKE Standard cluster with Workload Identity, and a global address (runbook)
+python3 src/deployment/kubernetes/deploy_cloud.py --context "$(kubectl config current-context)" \
+  --expected-cluster-uid "$(kubectl get ns kube-system -o jsonpath='{.metadata.uid}')" \
+  --api-image "$(digest api)" --web-image "$(digest web)" --public-origin "$ORIGIN" \
+  --kubeconfig "$KUBECONFIG" --output "$PWD/.local/$NAME/demo-state"
+python3 src/deployment/kubernetes/public_ingress.py --origin "$ORIGIN" --address-name "$NAME" | kubectl apply -f -
+kubectl -n healthops-demo get deploy,sts,pvc,hpa,ingress,managedcertificate
+```
+
+The renderer emits native Kubernetes JSON in phases (storage, migration, API, frontend) so the
+database is migrated before the API rolls out. Cloud images are referenced by digest; secrets are
+references and never appear in rendered configuration.
+
+**Local cluster (kind).** Prerequisites: Docker, kind, kubectl, uv. Build the two images, load them
+into the cluster, run `src/deployment/kubernetes/deploy_local.py`, then port-forward the
+`web-frontend` service to open the app on `localhost:3001`. Exact commands are in the tooling README.
+
+**Scaling.** The API runs under a Horizontal Pod Autoscaler (two to four Pods at 65 % CPU). To
+scale by hand, remove the HPA temporarily and run
+`kubectl -n healthops-demo scale deployment/demo-api --replicas=3`, wait for `rollout status`,
+then repeat with one replica. Rerunning the bootstrap restores the configured minimum and the HPA.
+
 ## Deployment and scaling evidence
 
 The classroom link uses a Cloud Run HTTPS entry point backed by the classroom VM. A public Assistant request confirmed the [v0.3 reconciliation model](docs/evidence/model-replacement-cloud-20261203.md#public-classroom-verification). A separate GKE deployment verified migrations, persistent PostgreSQL storage, Vertex access through Workload Identity and visitor isolation. During a two-minute readiness load test, the Horizontal Pod Autoscaler increased the API from **two to four ready Pods**. This exercise measured API CPU scaling; concurrent Gemini requests and database writes need separate load tests. [GKE run and observed scaling events](docs/evidence/gke-vertex-20261202.md)
 
 Every merge to `main` deploys the GKE showcase through continuous delivery. After CI passes, the [delivery workflow](.github/workflows/cd.yml) runs the 133-case live evaluation as a release gate (a paired McNemar test against the committed baseline and a p95 latency limit) while it builds the images; the release then migrates the database, rolls out the new images, verifies a live answer and restores the previous images if verification fails. The first release from `main` ran on 2026-12-06. [First release and its checks](docs/evidence/cd-first-release-20261206.md) · [Release gate](docs/evaluation.md#release-gate)
 
+## Known issues and limitations
+
+**Data and models**
+
+- Everything is trained, evaluated and demonstrated on synthetic data. The reconciliation model is calibrated against published daily statistics, not real users wearing both devices. Every estimate carries the `synthetic_model` warning and makes no clinical claim. No public dataset records the same person on two devices against a reference, and collecting one would need an IRB-approved study. We can only use synthetic data with known truth to measure error and attribution.
+- All-day heart rate is not modelled: the calibration source publishes daily values only, and the Google Health connector does not sync continuous samples. A synthesizer cannot calibrate intra-day heart rates without real data. Moreover, continuous samples would exceed the tools' per-query record budget. Therefore, we choose to model average resting heart rate.
+
+**Assistant**
+
+- Guardrails are deterministic rules with regression tests against a scripted model. No adversarial testing against the live model has been done. Red-teaming the live model is separate work that needs a model budget per run and was not in scope.
+- `explanation_status=model_generated` means the prose passed structural and sensitive-content checks, not that every number was re-verified after editing. The numbers users act on are in the verified evidence cards, which are computed by Python and shown next to the prose. A full re-verification after the editor pass would cost a third model call per answer, and we kept the two-call budget for latency.
+
+**Deployment and tests**
+
+- The scaling exercise measured API CPU only (two to four Pods). Concurrent Gemini requests were not load-tested because they are bounded by Vertex rate limits rather than by our Pods. Also, database writes are small per-visitor rows, and bulk data only comes from the synthetic initialiser, so no scale is needed. A class-size load test would spend model quota without changing what we deploy.
+- The LLM is scripted in every automated test, so tests prove the wiring, not answer quality. Quality is measured by the 133 cases of live evaluation that gates each release. Calling a model inside CI would make every push cost money and make tests non-deterministic. Therefore, we kept the live evaluation as a release gate, with a paired statistical test against the committed baseline.
+
 ## Earlier milestones and technical reports
 
-Milestone 3 used **Qwen3-8B** for the self-hosted assistant. The router established the question's scope, tools computed evidence, and an optional writer turned verified findings into a readable answer. We used **Direct Preference Optimization (DPO)** to tune the writer using preferred and rejected responses. [Writer training code](src/model-training/writer_dpo) · [Preference data preparation](docs/evidence/writer-dpo-preparation-20261108.md)
+Milestone 3 used **Qwen3-8B** for the self-hosted assistant. The router established the question's scope, tools computed evidence, and an optional writer turned verified findings into a readable answer. We used **Direct Preference Optimization (DPO)** to tune the writer using preferred and rejected responses. The tuned writer was compared on serving speed and accepted outputs ([serving comparison](docs/evidence/serving-l4-comparison-20261126.md)); the showcase then moved to Gemini through Vertex AI, so the self-hosted writer is not deployed. [Writer training code](src/model-training/writer_dpo) · [Preference data preparation](docs/evidence/writer-dpo-preparation-20261108.md)
 
 <details>
 <summary>Milestone 3 agent workflow · Qwen3-8B</summary>

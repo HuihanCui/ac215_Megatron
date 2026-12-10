@@ -1,6 +1,6 @@
 import { displaySourceNames, journalEntryLabel } from './domain.js';
 import { drawBody } from './body-map.js';
-import { METRICS, providerLabel, shiftDate, seriesFrom, segments, formatValue,
+import { METRICS, providerLabel, shiftDate, seriesFrom, segments, formatValue, formatNumber,
   explanationLabel, clarificationReply, requestTimeoutMs } from './domain.js';
 
 // Only the bundled iOS account workspace installs this handler. The bearer stays in Keychain.
@@ -325,11 +325,11 @@ function renderCard(card) {
       const side = card[k] || {};
       return [k === 'baseline' ? 'Baseline' : 'Current',
         [side.start_date, side.end_date].filter(Boolean).join(' to ') || 'Unavailable',
-        side.display ?? side.value,
+        side.display ?? formatNumber(side.value),
         side.days_with_data != null && side.days_in_window != null
           ? `${side.days_with_data} / ${side.days_in_window} days` : 'Unavailable'];
     })));
-    node.append(el('p', card.difference != null ? `Difference: ${card.difference} ${card.unit || ''}${card.direction ? ` (${card.direction})` : ''}` : 'Difference unavailable: one period has no value.'));
+    node.append(el('p', card.difference != null ? `Difference: ${formatNumber(card.difference)} ${card.unit || ''}${card.direction ? ` (${card.direction})` : ''}` : 'Difference unavailable: one period has no value.'));
   } else if (card.kind === 'availability') node.append(table(['Source', 'Metric', 'Days with records'], (card.series || []).map(s => [providerLabel(s.provider), s.metric?.replaceAll('_', ' '), s.local_days_with_records])));
   else if (card.kind === 'reference') {
     node.append(el('p', card.evidence_id ? `[${card.evidence_id}] Source excerpt` : 'Source excerpt', 'muted'));
@@ -521,7 +521,7 @@ function pairedPlot(series) {
   }
   node.append(svg('text',{x:10,y:16},ylabel),svg('text',{x:310,y:198,'text-anchor':'middle'},xlabel));
   for (const p of points) {
-    const label = p.date+' · '+xlabel+' '+p.x.toFixed(2)+' · '+(p.y_date || p.date)+' · '+ylabel+' '+p.y;
+    const label = p.date+' · '+xlabel+' '+formatNumber(p.x)+' · '+(p.y_date || p.date)+' · '+ylabel+' '+formatNumber(p.y);
     const dot = svg('circle',{cx:64+490*(p.x-xmin)/(xmax-xmin),cy:156-125*(p.y-ymin)/(ymax-ymin),
       r:3.5,fill:'#157575',tabindex:0,'aria-label':label});
     dot.append(svg('title',{},label)); node.append(dot);
@@ -533,7 +533,7 @@ function pairedPlot(series) {
   table.append(header);
   for (const point of points) {
     const row = el('tr');
-    for (const value of [point.date,point.x,point.y_date || point.date,point.y]) row.append(el('td',String(value)));
+    for (const value of [point.date,formatNumber(point.x),point.y_date || point.date,formatNumber(point.y)]) row.append(el('td',String(value)));
     table.append(row);
   }
   details.append(table); section.append(node, details); return section;
