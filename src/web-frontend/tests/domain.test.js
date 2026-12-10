@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { seriesFrom, segments, formatValue, shiftDate, explanationLabel,
+import { seriesFrom, segments, formatValue, formatNumber, shiftDate, explanationLabel,
   clarificationReply, requestTimeoutMs } from '../web/static/domain.js';
 
 test('daily totals take priority; zero, missing and unusable remain distinct', () => {
@@ -52,4 +52,15 @@ test('evidence displays source names for both readings and attribution', async (
   const { displaySourceNames } = await import('../web/static/domain.js');
   assert.equal(displaySourceNames('healthkit: 9,032. google_health: 12,021. HealthKit is farther.'),
     'Apple Health: 9,032. Google Health: 12,021. Apple Health is farther.');
+});
+test('displayed values carry at most two decimals and keep integers whole', () => {
+  assert.equal(formatNumber('61.333333'), '61.33');
+  assert.equal(formatNumber(7.083333333333333), '7.08');
+  assert.equal(formatNumber('938.000000'), '938');
+  assert.equal(formatNumber('12.5'), '12.5');
+  assert.equal(formatNumber(0.005), '0.01');
+  assert.equal(formatNumber(null), 'No data');
+  assert.equal(formatValue('61.333333', 'bpm'), '61.33 bpm');
+  assert.equal(formatValue('8412.000000', 'count'), '8412 steps');
+  assert.equal(formatValue('26100', 's'), '7 h 15 min');
 });

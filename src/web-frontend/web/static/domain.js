@@ -47,13 +47,16 @@ export function segments(points) {
   if (current.length) runs.push(current);
   return runs;
 }
+// Displayed numbers carry at most two decimals; the API keeps its full precision for the tools.
+export function formatNumber(raw, places = 2) {
+  if (raw == null || !Number.isFinite(Number(raw))) return 'No data';
+  return Number(raw).toFixed(places).replace(/\.?0+$/, '');
+}
 export function formatValue(raw, unit) {
   if (raw == null || !Number.isFinite(Number(raw))) return 'No data';
   const n = Number(raw);
   if (unit === 's') return `${Math.floor(n / 3600)} h ${Math.floor(n % 3600 / 60)} min`;
-  // Keep the API decimal string for non-duration labels; conversion is for plotting only.
-  const value = String(raw).includes('.') ? String(raw).replace(/0+$/, '').replace(/\.$/, '') : String(raw);
-  return `${value} ${unit === 'count' ? 'steps' : unit}`;
+  return `${formatNumber(raw)} ${unit === 'count' ? 'steps' : unit}`;
 }
 export function explanationLabel(response) {
   const eligible = ['answered', 'insufficient_data'].includes(response.status);
