@@ -4,11 +4,11 @@
 
 HealthOps brings wearable readings from Apple Health and Google Health together with the workouts and meals you record. Ask about two devices that disagree, inspect the readings behind an answer, or use the body map to revisit a workout.
 
-**[Open the live classroom demo](https://healthops-classroom-799925593771.us-central1.run.app)** · [Application design](docs/application-design.md) · [Testing guide](docs/testing.md)
+**[Open the live demo](https://8-232-168-238.sslip.io)** · [Application design](docs/application-design.md) · [Testing guide](docs/testing.md)
 
-<a href="https://healthops-classroom-799925593771.us-central1.run.app"><img src="docs/screenshots/web-demo/classroom-qr.png" width="128" height="128" alt="Scan to open the HealthOps classroom demo"></a>
+<a href="https://8-232-168-238.sslip.io"><img src="docs/screenshots/web-demo/showcase-qr.png" width="128" height="128" alt="Scan to open the HealthOps live demo"></a>
 
-The demo opens with synthetic wearable history. No sign-in or cloud credentials are required to visit. Workouts and meals you add are saved under your browser's visitor identity.
+The demo runs on Google Kubernetes Engine and is updated by every merge to `main`. It opens with synthetic wearable history. No sign-in or cloud credentials are required to visit. Workouts and meals you add are saved under your browser's visitor identity.
 
 ## Try HealthOps in two minutes
 
@@ -41,7 +41,7 @@ External agents can use the same record tools through an MCP server at `/mcp`. H
 
 ## Tests and verification
 
-On pushes and pull requests, CI builds the service images, runs lint checks, exercises FastAPI against PostgreSQL, and tests the web gateway and Chromium user journeys. The API and Python backend coverage gates are **70%**, above the course minimum of **50%**. Each run publishes test results and coverage artifacts. [Test commands and reports](docs/testing.md)
+On pushes and pull requests, CI builds the service images, runs lint checks, exercises FastAPI against PostgreSQL, and tests the web gateway and Chromium user journeys. Every service enforces a **70%** line-coverage gate; on the latest inventory each service is between **80% and 99.6%**. Each run publishes test results and coverage artifacts. [Test commands and reports](docs/testing.md) · [Coverage inventory and untested functions](docs/evidence/ms5-coverage-20261210.md)
 
 Live model evaluation runs separately from CI, and every release to the GKE showcase must pass it as a gate. The 133 synthetic live cases cover tool selection, compound journal questions, multilingual journal journeys, workout-date lookups and 10 conditional analyses on the Deep Agents path. The harness is model-agnostic: on December 6 the same cases ran on three models through the same pipeline.
 
@@ -98,7 +98,7 @@ then repeat with one replica. Rerunning the bootstrap restores the configured mi
 
 ## Deployment and scaling evidence
 
-The classroom link uses a Cloud Run HTTPS entry point backed by the classroom VM. A public Assistant request confirmed the [v0.3 reconciliation model](docs/evidence/model-replacement-cloud-20261203.md#public-classroom-verification). A separate GKE deployment verified migrations, persistent PostgreSQL storage, Vertex access through Workload Identity and visitor isolation. During a two-minute readiness load test, the Horizontal Pod Autoscaler increased the API from **two to four ready Pods**. This exercise measured API CPU scaling; concurrent Gemini requests and database writes need separate load tests. [GKE run and observed scaling events](docs/evidence/gke-vertex-20261202.md)
+The live demo runs on GKE at a reserved static address with a Google-managed certificate: two API and two web Pods on one e2-standard-2 node, PostgreSQL on a persistent volume, and Vertex AI access through Workload Identity with no key file. The API image bundles the same checksum-pinned [v0.3 reconciliation model](docs/evidence/model-replacement-cloud-20261203.md) that the release gate evaluates. An earlier GKE run verified migrations, persistent storage and visitor isolation. During a two-minute readiness load test, the Horizontal Pod Autoscaler increased the API from **two to four ready Pods**. This exercise measured API CPU scaling; concurrent Gemini requests and database writes need separate load tests. [GKE run and observed scaling events](docs/evidence/gke-vertex-20261202.md)
 
 Every merge to `main` deploys the GKE showcase through continuous delivery. After CI passes, the [delivery workflow](.github/workflows/cd.yml) runs the 133-case live evaluation as a release gate (a paired McNemar test against the committed baseline and a p95 latency limit) while it builds the images; the release then migrates the database, rolls out the new images, verifies a live answer and restores the previous images if verification fails. The first release from `main` ran on 2026-12-06. [First release and its checks](docs/evidence/cd-first-release-20261206.md) · [Release gate](docs/evaluation.md#release-gate)
 
@@ -113,11 +113,17 @@ Every merge to `main` deploys the GKE showcase through continuous delivery. Afte
 
 - Guardrails are deterministic rules with regression tests against a scripted model. No adversarial testing against the live model has been done. Red-teaming the live model is separate work that needs a model budget per run and was not in scope.
 - `explanation_status=model_generated` means the prose passed structural and sensitive-content checks, not that every number was re-verified after editing. The numbers users act on are in the verified evidence cards, which are computed by Python and shown next to the prose. A full re-verification after the editor pass would cost a third model call per answer, and we kept the two-call budget for latency.
+- Four of the 133 live cases still fail on the deployed model because a source lookup finds nothing to cite: two over the project documentation and two over public reference passages. The assistant then replies that no supporting source was found instead of answering from memory; improving retrieval is open work. [Failure analysis](docs/evidence/model-comparison-20261206.md#what-the-failures-were)
+- Prompts, router rules and tool schemas were developed on Gemini 3.5 Flash-Lite, and no prompt was tuned per model, so the three-model comparison ranks models on this pipeline, not in general. Each configuration ran once; the paired McNemar test separates model differences from run-to-run variation only in aggregate.
+- External agents reach the synthetic demo account only. OAuth over MCP gives each connection (for example, one ChatGPT user) a private journal, but no one can sign in to their own health records on the public demo, because hosted models may only receive synthetic data.
 
 **Deployment and tests**
 
 - The scaling exercise measured API CPU only (two to four Pods). Concurrent Gemini requests were not load-tested because they are bounded by Vertex rate limits rather than by our Pods. Also, database writes are small per-visitor rows, and bulk data only comes from the synthetic initialiser, so no scale is needed. A class-size load test would spend model quota without changing what we deploy.
 - The LLM is scripted in every automated test, so tests prove the wiring, not answer quality. Quality is measured by the 133 cases of live evaluation that gates each release. Calling a model inside CI would make every push cost money and make tests non-deterministic. Therefore, we kept the live evaluation as a release gate, with a paired statistical test against the committed baseline.
+- One nondeterministic case can block a release. The multilingual group allows no regression, and on December 6 a single Gemini sampling difference on an unchanged case stopped the release until the job was rerun. The gate does not yet retest a regressed case before blocking; the planned rule is to block only when at least two of three attempts fail.
+- The showcase has no high availability: one zonal cluster, one node and one PostgreSQL primary, so a node or zone failure takes it offline until GKE replaces the node. Releases change only the image digests; configuration such as the model name or the MCP public URL is changed by an operator in the API's ConfigMap.
+- Latency figures come from one laptop (model comparison) or one GitHub runner (release gate) calling Vertex AI. A visitor's latency also depends on their network and on Vertex load.
 
 ## Earlier milestones and technical reports
 

@@ -141,8 +141,12 @@ jobs:
           context: src/api-service
           push: true
           tags: ${{ vars.MS5_IMAGE_PREFIX }}/api:${{ github.event.workflow_run.head_sha }}
+          # The same checksum-pinned reconciliation model the eval gate used, validated inside
+          # the image at build time. Without it the showcase refuses device-comparison questions.
           build-args: |
             INSTALL_RECONCILE=true
+            BUNDLE_DEMO_RECONCILIATION=true
+            RECONCILE_MODEL_DIR=/app/models/reconciliation
           provenance: true
       - name: Build and publish tested frontend source
         uses: docker/build-push-action@v7
