@@ -277,7 +277,7 @@ were neither inspected nor used as fixtures.
 All API/backend service configurations now enforce 70% line coverage, including both
 `training/` and `writer_dpo/`; no module is excluded to reach the threshold. Historical
 Milestone 4 counts above are retained as dated evidence. Current passing results and uncovered
-functions are recorded in the [Milestone 5 coverage inventory](evidence/ms5-coverage-20261126.md).
+functions are recorded in the [Milestone 5 coverage inventory](evidence/ms5-coverage-20261210.md).
 
 On macOS, the training suite can abort when PyTorch and LightGBM load separate OpenMP
 runtimes. Use the Linux test environment; do not suppress the duplicate-runtime error.
