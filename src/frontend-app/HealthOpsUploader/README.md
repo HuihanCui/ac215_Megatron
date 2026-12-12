@@ -16,7 +16,7 @@ result above does not validate this new deployment. See the [personal pilot guid
 
 ## Workspace
 
-The first three bottom tabs share one web view so switching pages preserves the current chat and draft. Setup opens the native settings. The app opens the public classroom demo for guests. Its persistent website cookie identifies
+The first three bottom tabs share one web view so switching pages preserves the current chat and draft. Setup opens the native settings. The app opens the public showcase (the same GKE deployment as the repository README's link and QR code) for guests. Its persistent website cookie identifies
 this app installation's visitor. Safari and the app normally have separate visitor journals.
 After verifying a server account in Setup, Workspace uses that account's API. It packages the
 web frontend from the same checkout for Overview, Ask, and Workouts & meals. A native transport
