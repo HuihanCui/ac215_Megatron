@@ -9,7 +9,9 @@ migrated and redeployed. Real Qwen multi-turn accuracy has not been evaluated fo
 2. If a continuation is present, load its owner-scoped, unexpired PostgreSQL row.
 3. Ask the same chat model for one `route_request` structured decision. This intake model call
    cannot execute data tools. Pydantic validates allowed intents and metrics. Metric names or recognized aliases must also
-   appear in user text; proposed options alone do not confirm metrics.
+   appear in user text; proposed options alone do not confirm metrics. When the only problem is
+   an extra metric the user never named beside ones they did name, the router is asked once more;
+   only a second decision that passes every check is used, otherwise the request is clarified.
 4. Python grounds time phrases in user messages (not assistant suggestions), resolves relative
    dates, and validates windows. Missing fields produce fixed clarification questions. Generic
    wellbeing requests should clarify metrics; medical advice and unrelated requests are refused.
