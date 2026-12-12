@@ -571,6 +571,78 @@ def test_inventory_of_named_readings_preserves_metric():
     assert spec.metrics == ["steps"]
 
 
+HEART_RATE_ES = "¿Cuál fue mi frecuencia cardíaca el 2026-12-01?"
+
+
+def route_heart_rate(*proposals, question=HEART_RATE_ES, intent="summary"):
+    """Route one question; each proposal is the metric list of one scripted router call."""
+    model = ScriptedChatModel(
+        [
+            decision(intent=intent, metrics=m, window={"phrase": "2026-12-01"}, language="es")
+            for m in proposals
+        ]
+    )
+    outcome, spec, _ = asyncio.run(
+        route(
+            model,
+            [{"role": "user", "content": question}],
+            resolve("America/New_York", date(2026, 12, 2)),
+            structured=True,
+        )
+    )
+    return outcome, spec, len(model.requests)
+
+
+@pytest.mark.parametrize("stray", ["resting_heart_rate", "exercise_duration", "sleep_duration"])
+def test_one_stray_metric_beside_a_named_one_is_resampled(stray):
+    # Observed live: the router occasionally adds one of these to a plain heart-rate question.
+    outcome, spec, calls = route_heart_rate(["heart_rate", stray], ["heart_rate"])
+    assert (outcome, spec.metrics, spec.unresolved_fields, calls) == (
+        "ready",
+        ["heart_rate"],
+        [],
+        2,
+    )
+
+
+def test_a_repeated_guess_or_a_failed_second_call_still_asks():
+    repeated = route_heart_rate(["heart_rate", "steps"], ["heart_rate", "steps"])
+    # The scripted model has no second turn, so the second call fails.
+    failed = route_heart_rate(["heart_rate", "steps"])
+    for outcome, spec, calls in (repeated, failed):
+        assert outcome == "needs_clarification"
+        assert spec.unresolved_fields == ["metrics"]
+    assert (repeated[2], failed[2]) == (2, 2)
+
+
+@pytest.mark.parametrize(
+    ("question", "proposal", "intent", "outcome"),
+    [
+        # Every proposed metric is named: one call, answered.
+        (
+            "¿Cuál fue mi frecuencia cardíaca en reposo el 2026-12-01?",
+            ["heart_rate", "resting_heart_rate"],
+            "summary",
+            "ready",
+        ),
+        # Nothing the user named survives: the existing clarification, no second call.
+        (HEART_RATE_ES, ["resting_heart_rate"], "summary", "needs_clarification"),
+        # Device reconciliation outside its metrics stays unsupported, no second call.
+        (
+            HEART_RATE_ES,
+            ["heart_rate", "resting_heart_rate"],
+            "device_reconciliation",
+            "unsupported",
+        ),
+    ],
+)
+def test_router_is_called_once_unless_a_stray_metric_is_the_only_problem(
+    question, proposal, intent, outcome
+):
+    result, _, calls = route_heart_rate(proposal, question=question, intent=intent)
+    assert (result, calls) == (outcome, 1)
+
+
 def test_mixed_read_keeps_journal_evidence_out_of_public_query(monkeypatch):
     from healthops.assistant import public_knowledge
     from healthops.assistant.journal_intake import JournalWithFollowup

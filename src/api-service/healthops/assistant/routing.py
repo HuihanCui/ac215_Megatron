@@ -549,13 +549,37 @@ def structured_summary(messages, semantics):
 async def route(
     model: ChatModel, messages: list[dict], semantics: TimeSemantics, *, structured=False
 ):
-    """``structured``: the model-led pipeline (AssistantSettings.structured_routing)."""
+    """``structured``: the model-led pipeline (AssistantSettings.structured_routing).
+
+    A proposal that adds a metric the user never named beside ones they did name is sampled
+    once more. Only a second proposal that passes every check replaces the clarification; a
+    guess the router repeats, or a failed second call, still asks the user. Without this, a
+    single stray metric (observed live: resting heart rate, sleep or exercise duration added
+    to a plain heart-rate question) turns a clear question into a clarification.
+    """
+    decision, spec, reason, guessed = await _route_once(
+        model, messages, semantics, structured=structured
+    )
+    if decision == "needs_clarification" and guessed and spec.unresolved_fields == ["metrics"]:
+        try:
+            second = await _route_once(model, messages, semantics, structured=structured)
+        except ModelError:
+            return decision, spec, reason
+        if second[0] == "ready":
+            return second[:3]
+    return decision, spec, reason
+
+
+async def _route_once(
+    model: ChatModel, messages: list[dict], semantics: TimeSemantics, *, structured
+):
+    """One router call and its server-side checks; also reports an ungrounded extra metric."""
     schema = router_tool_schema()
     prompt = ROUTER_PROMPT
     if structured:
         summary = structured_summary(messages, semantics)
         if summary is not None:
-            return "ready", summary, "out_of_scope"
+            return "ready", summary, "out_of_scope", False
         prompt += (
             " Descriptive associations between sleep duration and HRV are supported as summary "
             "requests. Ask which HRV measure (SDNN or RMSSD) and time window if unspecified. "
@@ -708,7 +732,8 @@ async def route(
     decision = (
         "unsupported" if p.route == "unsupported" else "needs_clarification" if missing else "ready"
     )
-    return decision, spec, p.reason
+    guessed = bool(confirmed_metrics) and any(m not in confirmed_metrics for m in p.metrics)
+    return decision, spec, p.reason, guessed
 
 
 def clarification(spec: RequestSpec) -> str:
