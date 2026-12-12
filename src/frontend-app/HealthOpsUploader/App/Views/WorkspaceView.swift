@@ -2,7 +2,7 @@ import HealthOpsCore
 import SwiftUI
 import WebKit
 
-/// The classroom uses its own website cookie. Only a verified account uses the bundled UI
+/// The public showcase uses its own website cookie. Only a verified account uses the bundled UI
 /// and native transport. A remote page never receives the native account's credentials.
 struct WorkspaceView: View {
     let model: AppModel
@@ -28,7 +28,7 @@ struct WorkspaceView: View {
 }
 
 private struct WorkspaceBrowser: UIViewRepresentable {
-    static let classroom = URL(string: "https://healthops-classroom-799925593771.us-central1.run.app")!
+    static let showcase = URL(string: "https://8-232-168-238.sslip.io")!
     let model: AppModel
     let account: IdentitySession.Verified?
     @Binding var selectedTab: AppTab
@@ -61,7 +61,7 @@ private struct WorkspaceBrowser: UIViewRepresentable {
         if account != nil {
             view.load(URLRequest(url: BundledWorkspace.index))
         } else {
-            view.load(URLRequest(url: Self.classroom))
+            view.load(URLRequest(url: Self.showcase))
         }
         return view
     }
@@ -114,7 +114,7 @@ private struct WorkspaceBrowser: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard let url = action.request.url else { decisionHandler(.cancel); return }
-            if browser.account == nil && url.scheme == "https" && url.host == WorkspaceBrowser.classroom.host ||
+            if browser.account == nil && url.scheme == "https" && url.host == WorkspaceBrowser.showcase.host ||
                 browser.account != nil && url.absoluteString.split(separator: "#").first.map(String.init) == BundledWorkspace.index.absoluteString {
                 decisionHandler(.allow)
             } else {
