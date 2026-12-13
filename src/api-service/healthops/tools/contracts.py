@@ -99,7 +99,9 @@ class PeriodComparisonParams(BaseModel):
     provider: Provider | None = None
 
 
-WindowMethod = Literal["mean_of_daily_sample_means", "mean_of_daily_totals"]
+WindowMethod = Literal[
+    "mean_of_daily_sample_means", "mean_of_daily_totals", "mean_of_vendor_daily_summaries"
+]
 
 
 class WindowSummary(BaseModel):

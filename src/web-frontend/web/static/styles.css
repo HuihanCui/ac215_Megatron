@@ -38,3 +38,22 @@
 
 .body-stage {position:relative}
 #region-preview {position:absolute;z-index:1;max-width:calc(100% - 1rem);padding:.5rem .75rem;background:#163633;color:white;border-radius:.45rem;white-space:pre-line;overflow-wrap:anywhere;pointer-events:none;box-shadow:0 2px 8px #0002}
+
+#jfeedback {color:var(--accent);font-weight:600}
+#jentries {list-style:none;padding:0;display:grid;gap:.65rem}
+#jentries li {display:flex;flex-wrap:wrap;gap:.8rem;align-items:center;justify-content:space-between;padding:1rem 1.2rem;background:white;border:1px solid var(--border);border-radius:1rem}
+#jentries li > :first-child {flex:1 1 14rem;overflow-wrap:anywhere}
+#jentries strong {display:block;margin-bottom:.3rem;color:var(--accent);font-size:.875rem}
+.entry-actions {display:flex;flex-wrap:wrap;gap:.55rem;justify-content:flex-end}
+.delete-entry,#entry-error {color:var(--error)}
+.delete-entry:hover {background:#fff2f1}
+.delete-confirm {background:var(--error);border-color:var(--error);color:white}
+.delete-confirm:hover {background:#812635}
+#journal-dialog {width:min(30rem,calc(100% - 2rem));max-height:90vh;max-height:90dvh;margin:auto;border:none;border-radius:1.15rem;padding:clamp(1.15rem,4vw,2rem);color:var(--ink);box-shadow:0 1rem 4rem #142d3940}
+#journal-dialog::backdrop {background:#0d263677}
+#entry-title {margin:0}
+#entry-description {white-space:pre-line;overflow-wrap:anywhere;color:var(--muted);line-height:1.55;margin:.65rem 0 0}
+#entry-fields {padding:0;border:none;min-width:0;margin:0}
+#entry-fields label {display:block;margin:1rem 0 .35rem}
+#entry-fields input,#entry-fields select {width:100%;min-width:0}
+#entry-form .entry-actions {margin-top:1.25rem}

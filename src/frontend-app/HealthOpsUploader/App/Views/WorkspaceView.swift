@@ -135,27 +135,11 @@ private struct WorkspaceBrowser: UIViewRepresentable {
                                    replyHandler: @escaping (Any?, String?) -> Void) {
             guard message.frameInfo.isMainFrame, let account = browser.account,
                   browser.model.identity.current == account, let token = browser.model.currentToken(),
-                  let args = message.body as? [String: Any], let path = args["path"] as? String,
-                  let parts = URLComponents(string: path), parts.scheme == nil, parts.host == nil,
-                  let url = URLComponents(url: account.serverURL.appendingPathComponent(parts.path),
-                                          resolvingAgainstBaseURL: false)
+                  let args = message.body as? [String: Any]
             else { replyHandler(nil, "Reconnect the account in Setup."); return }
-            let body = args["body"] as? [String: Any]
-            let reads = ["/v1/me", "/v1/journal/events", "/v1/journal/days", "/v1/tools/daily-summary", "/v1/knowledge/project-source"]
-            guard body == nil ? reads.contains(parts.path) : parts.path == "/v1/assistant/ask"
+            guard let request = BundledWorkspace.apiRequest(args, server: account.serverURL,
+                                                            token: token, dataMode: account.user.dataMode)
             else { replyHandler(nil, "Unsupported workspace request."); return }
-            var destination = url
-            destination.percentEncodedQuery = parts.percentEncodedQuery
-            guard let target = destination.url else { replyHandler(nil, "Invalid request."); return }
-            var request = URLRequest(url: target, timeoutInterval: 150)
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            if let body {
-                request.httpMethod = "POST"
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.setValue(account.user.dataMode, forHTTPHeaderField: "X-HealthOps-Data-Kind")
-                do { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
-                catch { replyHandler(nil, "Invalid question."); return }
-            }
             Task {
                 do {
                     let (data, response) = try await session.data(for: request)
@@ -177,6 +161,46 @@ final class BundledWorkspace: NSObject, WKURLSchemeHandler {
     static let index = URL(string: "healthops://workspace/index.html")!
     private let types = ["index.html": "text/html", "styles.css": "text/css", "app.js": "text/javascript",
                          "domain.js": "text/javascript", "body-map.js": "text/javascript"]
+
+    static func apiRequest(_ args: [String: Any], server: URL, token: String, dataMode: String?) -> URLRequest? {
+        let body = args["body"] as? [String: Any]
+        guard args["body"] == nil || args["body"] is NSNull || body != nil,
+              let method = (args["method"] ?? (body == nil ? "GET" : "POST")) as? String,
+              let path = args["path"] as? String, let parts = URLComponents(string: path),
+              parts.scheme == nil, parts.host == nil, parts.fragment == nil
+        else { return nil }
+        switch (method, body != nil) {
+        case ("GET", false):
+            let reads = ["/v1/me", "/v1/journal/events", "/v1/journal/days",
+                         "/v1/tools/daily-summary", "/v1/knowledge/project-source"]
+            guard reads.contains(parts.path) else { return nil }
+        case ("POST", true):
+            guard parts.path == "/v1/assistant/ask" else { return nil }
+        case ("PUT", true), ("DELETE", false):
+            let prefix = "/v1/journal/events/"
+            guard parts.path.hasPrefix(prefix) else { return nil }
+            let id = String(parts.path.dropFirst(prefix.count))
+            guard let uuid = UUID(uuidString: id), uuid.uuidString.lowercased() == id.lowercased()
+            else { return nil }
+        default: return nil
+        }
+        guard var destination = URLComponents(url: server.appendingPathComponent(parts.path),
+                                              resolvingAgainstBaseURL: false) else { return nil }
+        destination.percentEncodedQuery = parts.percentEncodedQuery
+        guard let target = destination.url else { return nil }
+        var request = URLRequest(url: target, timeoutInterval: 150)
+        request.httpMethod = method
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if method != "GET" {
+            request.setValue(dataMode, forHTTPHeaderField: "X-HealthOps-Data-Kind")
+        }
+        if let body {
+            guard let json = try? JSONSerialization.data(withJSONObject: body) else { return nil }
+            request.httpBody = json
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        return request
+    }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url, url.host == Self.index.host,

@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from healthops.assistant.time_semantics import resolve
 from healthops.auth import SessionDep, UserDep, visitor_owner
+from healthops.tools.local_days import ToolInputError
 
 router = APIRouter(prefix="/v1/journal")
 REGIONS = {
@@ -91,8 +92,7 @@ def workout_regions(activity, note):
     return [region for region in regions if region not in excluded]
 
 
-class Entry(BaseModel):
-    id: UUID
+class EntryFields(BaseModel, extra="forbid"):
     day: date
     kind: Literal["meal", "workout"]
     note: str = Field(min_length=1, max_length=2000)
@@ -112,18 +112,78 @@ class Entry(BaseModel):
         return self
 
 
-@router.post("/events")
-def save(entry: Entry, user: UserDep, session: SessionDep, request: Request, timezone: str = "UTC"):
-    if entry.day > resolve(timezone, None).today:
+class Entry(EntryFields, extra="ignore"):
+    id: UUID
+
+
+def check_journal_day(day: date, timezone: str):
+    try:
+        today = resolve(timezone, None).today
+    except ToolInputError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if day > today:
         raise HTTPException(422, "Journal entries must be dated today or earlier.")
+
+
+def check_write_mode(request: Request):
     mode = request.app.state.settings.data_mode
     declared = request.headers.get("X-HealthOps-Data-Kind")
     if (mode != "development" and declared != mode) or (
         declared == "personal" and mode != "personal"
     ):
         raise HTTPException(403, "Journal data kind does not match this environment.")
+
+
+@router.post("/events")
+def save(entry: Entry, user: UserDep, session: SessionDep, request: Request, timezone: str = "UTC"):
+    check_journal_day(entry.day, timezone)
+    check_write_mode(request)
     save_journal_events([entry], visitor_owner(request, session, user), session)
     return entry
+
+
+@router.put("/events/{entry_id}", response_model=Entry)
+def edit_event(
+    entry_id: UUID,
+    entry: EntryFields,
+    user: UserDep,
+    session: SessionDep,
+    request: Request,
+    timezone: str = "UTC",
+):
+    check_write_mode(request)
+    check_journal_day(entry.day, timezone)
+    key = {"uid": visitor_owner(request, session, user), "id": entry_id}
+    kind = session.scalar(
+        text("SELECT kind FROM journal_events WHERE user_id=:uid AND id=:id FOR UPDATE"), key
+    )
+    if kind is None:
+        raise HTTPException(404, "Journal entry not found.")
+    if kind != entry.kind:
+        raise HTTPException(409, "The kind of a saved journal entry cannot be changed.")
+    values = entry.model_dump()
+    session.execute(
+        text(
+            "UPDATE journal_events SET day=:day, note=:note, activity=:activity, "
+            "duration_text=:duration_text WHERE user_id=:uid AND id=:id"
+        ),
+        key | values,
+    )
+    session.commit()
+    return Entry(id=entry_id, **values)
+
+
+@router.delete("/events/{entry_id}")
+def delete_event(entry_id: UUID, user: UserDep, session: SessionDep, request: Request):
+    check_write_mode(request)
+    result = session.execute(
+        text("DELETE FROM journal_events WHERE user_id=:uid AND id=:id"),
+        {"uid": visitor_owner(request, session, user), "id": entry_id},
+    )
+    if not result.rowcount:
+        raise HTTPException(404, "Journal entry not found.")
+    session.commit()
+    return {"id": entry_id, "deleted": 1}
 
 
 def save_journal_events(entries, user_id, session):

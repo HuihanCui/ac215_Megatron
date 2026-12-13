@@ -38,7 +38,13 @@ The historical CPU comparison entry is `make web-demo-cpu`.
 | Historical CPU profile only · `demo-ollama` | CPU-only base and Step 32 serving, no published host port |
 
 The browser calls `/api/v1/me`, `/api/v1/tools/daily-summary`, and `/api/v1/assistant/ask`.
-Journal uses owner-scoped GETs to /api/v1/journal/events and /api/v1/journal/days. Public writes go through Assistant.
+Workouts & meals reads the current visitor's entries and calendar via
+`/api/v1/journal/events` and `/api/v1/journal/days`. Add entries in Assistant. Its Undo
+removes the remaining entries from that submission, including any that have been edited.
+After a reload, open Workouts & meals in the same browser profile and select the date.
+Edit or confirm deletion of one entry via PUT or DELETE on `/api/v1/journal/events/{id}`.
+This works without the original chat receipt. Clearing the visitor cookie loses access to
+that visitor's journal. A confirmed deletion is permanent.
 The gateway also permits read-only `/api/v1/tools/availability`. All other API paths, including
 uploads and account administration, are blocked. API identity and arithmetic remain server-owned.
 The historical CPU profile fixes both model endpoints to `http://demo-ollama:11434` and mounts
@@ -59,6 +65,9 @@ HRV SDNN, HRV RMSSD, active energy and exercise duration; zero steps and missing
 remain distinct. Heart rate, SDNN, energy and exercise use only Apple Health; RMSSD uses only
 Google Health, matching the current ingestion paths. SDNN and RMSSD are separate definitions,
 not interchangeable readings. The three original curves retain their values.
+For Google Health RMSSD comparisons with no samples in either period, coverage counts
+valid vendor daily summaries. Each recorded day has equal weight. If either period has raw
+samples, both periods use sample means to keep the comparison consistent.
 Sleep is a vendor daily total, not an invented overnight sample. Today's values are
 illustrative synthetic daily values, not an assertion of a completed real day.
 
@@ -142,6 +151,10 @@ bash scripts/test_web_browser.sh
 ```
 
 The script uses ports 8002 and 3001 and refuses an already running service on either port.
+The browser logs a workout and a meal together, reloads, and edits and deletes individual
+entries using the visible controls. It checks the saved list and body map across reloads.
+Separate tests exercise batch Undo and compare two weeks of Google Health RMSSD, including
+days without records. These journeys run in CI, independently of the live model gate in CD.
 `tests/serve_web_fixture.py` in the API service supplies deterministic LLM turns; authentication,
 upload, summary calculations, clarification handling, verification, PostgreSQL, and rendering
 remain real. The fixture refuses any database name other than `healthops_test`. Separate browser

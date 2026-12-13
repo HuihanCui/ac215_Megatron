@@ -1,7 +1,10 @@
 """Tool endpoints against real PostgreSQL: identity injection, SQL day counting, limits."""
 
+from datetime import date
+
 import pytest
 
+from healthops.demo_data import observations
 from healthops.tools import queries
 
 pytestmark = pytest.mark.integration
@@ -294,6 +297,40 @@ def test_period_comparison_over_http_uses_authenticated_identity(client, credent
     assert result["details"]["current"]["record_count"] == 1
     assert comparison(client, bob).json()["warnings"] == ["no_records_in_window"]
     assert comparison(client, alice, current_start="2026-10-02").status_code == 422
+
+
+def test_demo_rmssd_periods_match_the_overview_local_days(client, credentials):
+    alice = credentials[0]
+    # Keep both HRV metrics in the same account. Only Google Health provides RMSSD.
+    rows = [r for r in observations(date(2026, 12, 13)) if r["metric"] in {"hrv_sdnn", "hrv_rmssd"}]
+    upload(client, alice, *rows)
+    scope = {"metric": "hrv_rmssd", "provider": "google_health", "timezone": NY}
+    result = comparison(
+        client,
+        alice,
+        **scope,
+        baseline_start="2026-11-30",
+        baseline_end="2026-12-06",
+        current_start="2026-12-07",
+        current_end="2026-12-13",
+    ).json()
+    (provider,) = result["providers"]
+    assert provider["provider"] == "google_health" and result["unit"] == "ms"
+    for side, count, expected in (("baseline", 5, "25.501915"), ("current", 6, "28.093575")):
+        window = result[f"{side}_window"]
+        overview = client.get(
+            "/v1/tools/daily-summary",
+            headers=alice,
+            params=scope | {"start_date": window["start_date"], "end_date": window["end_date"]},
+        ).json()
+        (source,) = overview["providers"]
+        assert len(source["days"]) == provider[side]["days_in_window"] == 7
+        assert all(day["sample_mean"] is None for day in source["days"])
+        assert sum(day["daily_summary"] is not None for day in source["days"]) == count
+        assert provider[side]["days_with_data"] == count
+        assert provider[side]["value"] == expected
+        assert provider[side]["method"] == "mean_of_vendor_daily_summaries"
+    assert provider["difference"] == "2.591660"
 
 
 def test_period_comparison_budget_counts_unique_records(client, credentials, record, monkeypatch):

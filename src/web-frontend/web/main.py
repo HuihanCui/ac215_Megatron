@@ -26,6 +26,9 @@ ALLOWED = {
 PUBLIC_SESSION = "public-synthetic-demo"  # A UI marker, never an API credential.
 VISITOR_COOKIE = "__Host-healthops-visitor"
 VISITOR_HEADER = "X-HealthOps-Demo-Visitor"
+JOURNAL_EVENT_PATH = re.compile(
+    r"v1/journal/events/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+)
 PUBLIC_CONFIG_KEYS = {"version", "timezone", "start_date", "end_date"}
 # MCP and its OAuth endpoints belong to the agent that connects, not to this browser UI: the
 # request keeps the agent's own Authorization header and never receives the demo credential.
@@ -121,7 +124,7 @@ def create_app(
         return (
             request.headers.get("host") == public_url.netloc.decode()
             and request.headers.get("origin", "")
-            in ({public_origin} if request.method == "POST" else {"", public_origin})
+            in ({"", public_origin} if request.method == "GET" else {public_origin})
             and request.headers.get("sec-fetch-site", "same-origin") == "same-origin"
         )
 
@@ -277,8 +280,13 @@ def create_app(
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     async def proxy(path: str, request: Request):
         journal_read = request.method == "GET" and path in {"v1/journal/events", "v1/journal/days"}
-        local_write = not public_origin and request.method == "POST" and path == "v1/journal/events"
-        if not (journal_read or local_write) and (request.method, path) not in ALLOWED:
+        journal_edit = (
+            request.method in {"PUT", "DELETE"} and JOURNAL_EVENT_PATH.fullmatch(path) is not None
+        )
+        journal_write = journal_edit or (
+            not public_origin and request.method == "POST" and path == "v1/journal/events"
+        )
+        if not (journal_read or journal_write) and (request.method, path) not in ALLOWED:
             raise HTTPException(404, "Operation not available in this demo.")
         auth = request.headers.get("authorization", "")
         if not auth.startswith("Bearer ") or len(auth) > 520:
@@ -300,13 +308,15 @@ def create_app(
         client = request.app.state.upstream
         forwarded = {"Authorization": auth, "Content-Type": "application/json"}
 
-        visitor_request = public_origin and (journal_read or path == "v1/assistant/ask")
+        visitor_request = public_origin and (
+            journal_read or journal_write or path == "v1/assistant/ask"
+        )
         if visitor_request:
             visitor = request.cookies.get(VISITOR_COOKIE, "")
             if not re.fullmatch("[0-9a-f]{64}", visitor):
                 raise HTTPException(401, "Reconnect to establish your visitor session.")
             forwarded[VISITOR_HEADER] = hashlib.sha256(visitor.encode()).hexdigest()
-        if local_write or path == "v1/assistant/ask":
+        if journal_write or path == "v1/assistant/ask":
             forwarded["X-HealthOps-Data-Kind"] = "synthetic"
 
         async def upstream_call(stage, method, path, **kwargs):
