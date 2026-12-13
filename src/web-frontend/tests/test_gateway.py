@@ -1,4 +1,6 @@
+import hashlib
 import json
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -514,6 +516,71 @@ def test_public_journal_requires_cookie_and_compatible_api(config):
         assert web.get(path, headers=headers).status_code == 503
         assert web.post("/api/v1/assistant/ask", headers=headers, json={}).status_code == 503
         assert calls == ["/v1/me"] * 3
+
+
+def test_public_journal_allows_only_single_entry_changes_from_the_current_visitor(config):
+    (config.parent / "credentials.json").write_text(
+        json.dumps({"token": "synthetic-test-token", "user_id": "demo"})
+    )
+    origin = "https://demo.example"
+    event = f"/v1/journal/events/{uuid4()}"
+    edits = []
+
+    def upstream(request):
+        if request.url.path == "/v1/me":
+            return httpx.Response(
+                200,
+                json={"id": "demo", "data_mode": "synthetic"},
+                headers={"X-HealthOps-Visitor-Scope": "1"},
+            )
+        assert request.url.path == event
+        edits.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    app = create_app(
+        config_path=config, transport=httpx.MockTransport(upstream), public_origin=origin
+    )
+    with TestClient(app, base_url=origin) as web:
+        auth = {"Authorization": "Bearer public-synthetic-demo"}
+        same_origin = auth | {"Origin": origin}
+        path = "/api" + event
+        assert web.put(path, headers=same_origin, json={}).status_code == 401
+        web.post(
+            "/demo-session", headers={"Origin": origin, "X-HealthOps-Demo": "connect"}
+        ).raise_for_status()
+        for method in ("PUT", "DELETE"):
+            assert web.request(method, path, headers=auth).status_code == 403
+            assert (
+                web.request(
+                    method, path, headers=auth | {"Origin": "https://other.example"}
+                ).status_code
+                == 403
+            )
+        for method, unavailable in [
+            ("POST", "/api/v1/journal/events"),
+            ("DELETE", "/api/v1/journal/events"),
+            ("PUT", "/api/v1/journal/events/no-id"),
+            ("DELETE", path + "/extra"),
+            ("GET", path),
+            ("PATCH", path),
+        ]:
+            assert web.request(method, unavailable, headers=same_origin).status_code == 404
+        assert not edits
+
+        headers = same_origin | {
+            "X-HealthOps-Demo-Visitor": "x" * 64,
+            "X-HealthOps-Data-Kind": "personal",
+        }
+        fields = {"day": "2026-11-29", "kind": "meal", "note": "Noodles"}
+        assert web.put(path + "?timezone=UTC", headers=headers, json=fields).is_success
+        assert web.delete(path, headers=headers).is_success
+        assert [r.method for r in edits] == ["PUT", "DELETE"]
+        assert json.loads(edits[0].content) == fields and edits[0].url.params["timezone"] == "UTC"
+        visitor = hashlib.sha256(web.cookies["__Host-healthops-visitor"].encode()).hexdigest()
+        for request in edits:
+            assert request.headers["X-HealthOps-Demo-Visitor"] == visitor
+            assert request.headers["X-HealthOps-Data-Kind"] == "synthetic"
+            assert request.headers["Authorization"] == "Bearer synthetic-test-token"
 
 
 def test_agent_paths_keep_the_agents_token_and_never_add_the_demo_credential(config):

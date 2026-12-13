@@ -1,6 +1,6 @@
-"""UI contracts plus a real browser -> gateway -> API -> PostgreSQL journey.
+"""UI contracts plus real browser -> gateway -> API -> PostgreSQL journeys.
 
-Only the test API replaces the LLM; browser routes are not mocked in the journey test.
+Only the test API replaces the LLM; browser routes are not mocked in the journey tests.
 Other cases deliberately mock edge responses to verify UI failure handling deterministically.
 """
 
@@ -127,6 +127,134 @@ def test_browser_real_api_journey_and_clarification(page):
     expect(page.locator("#turns")).to_be_empty()
     expect(page.locator(".metric-card")).to_have_count(8)
     expect(page.get_by_role("button", name="Send question", exact=True)).to_be_enabled()
+
+
+def test_google_health_hrv_comparison_uses_recorded_daily_summaries(page):
+    """The fixture has vendor RMSSD summaries, no point samples and missing days."""
+    from playwright.sync_api import expect
+
+    page.goto(BASE + "/#ask")
+    page.get_by_label("Data source", exact=True).select_option("google_health")
+    page.get_by_label("Ask a question or add a detail").fill(
+        "Compare my HRV RMSSD from 2026-11-18 to 2026-11-24 against 2026-11-11 to 2026-11-17."
+    )
+    page.get_by_role("button", name="Send question", exact=True).click()
+    expect(page.locator(".answer-text")).to_contain_text("28.1 ms versus 25.5 ms")
+    page.get_by_text("Evidence and sources (1)", exact=True).click()
+    card = page.locator('.evidence-card[data-kind="comparison"]')
+    expect(card).to_contain_text("Google Health")
+    expect(card).to_contain_text("vendor daily summaries")
+    expect(card).to_contain_text("Coverage counts the days used in each average.")
+    for label, period, value, coverage in [
+        ("Baseline", "2026-11-11 to 2026-11-17", "25.5 ms", "5 / 7 days"),
+        ("Current", "2026-11-18 to 2026-11-24", "28.1 ms", "6 / 7 days"),
+    ]:
+        row = card.get_by_role("row").filter(has_text=label)
+        expect(row.get_by_role("cell")).to_have_text([label, period, value, coverage])
+    expect(card).to_contain_text("Difference: 2.59 ms (higher)")
+
+
+def log_workout_and_meal(page):
+    from playwright.sync_api import expect
+
+    page.goto(BASE + "/#ask")
+    page.get_by_label("Ask a question or add a detail").fill(
+        "Today I did bench press and I ate noodles."
+    )
+    page.get_by_role("button", name="Send question", exact=True).click()
+    expect(page.locator(".answer-text")).to_contain_text("Saved")
+    expect(page.get_by_role("button", name="Undo", exact=True)).to_be_visible()
+
+
+def test_edit_and_delete_individual_journal_entries_after_reload(page):
+    """One Assistant submission yields two independently editable, persistent rows."""
+    from playwright.sync_api import expect
+
+    log_workout_and_meal(page)
+    page.reload()
+    expect(page.locator("#turns")).to_be_empty()
+    page.get_by_role("link", name="Workouts & meals", exact=True).click()
+    entries = page.locator("#jentries li")
+    meal = entries.filter(has_text="noodles")
+    bench = entries.filter(has_text="bench press")
+    squat = entries.filter(has_text="Squats 3x8")
+    dialog = page.get_by_role("dialog")
+    chest = page.locator('#jfront .logged[data-region="chest"]')
+    quads = page.locator('#jfront .logged[data-region="quads"]')
+    glutes = page.locator('#jback .logged[data-region="glutes"]')
+    stomach = page.locator('#jfront .logged[data-region="digestive"]')
+    expect(entries).to_have_count(2)
+    expect(meal).to_be_visible()
+    expect(chest).to_have_count(2)
+    expect(stomach).to_be_visible()
+    expect(quads).to_have_count(0)
+
+    bench.get_by_role("button", name="Edit").click()
+    expect(dialog.get_by_label("Date")).to_have_value(page.locator("#jday").input_value())
+    activity = dialog.get_by_label("Activity")
+    expect(activity).to_have_value("bench_press")
+    activity.select_option("squat")
+    expect(dialog.get_by_label("Note")).to_have_value("Squat")
+    dialog.get_by_label("Note").fill("Squats 3x8")
+    dialog.get_by_label("Duration").fill("15 minutes")
+    dialog.get_by_role("button", name="Save changes").click()
+    expect(squat).to_contain_text("15 minutes")
+    expect(bench).to_have_count(0)
+    expect(meal).to_be_visible()
+    expect(chest).to_have_count(0)
+    expect(quads).to_have_count(2)
+    expect(glutes).to_have_count(2)
+    page.reload()
+    expect(squat).to_contain_text("15 minutes")
+    expect(quads).to_have_count(2)
+    squat.get_by_role("button", name="Edit").click()
+    activity.select_option("plank")
+    expect(dialog.get_by_label("Note")).to_have_value("Squats 3x8")
+    dialog.get_by_role("button", name="Cancel").click()
+
+    squat.get_by_role("button", name="Delete").click()
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(squat).to_be_visible()
+    squat.get_by_role("button", name="Delete").click()
+    dialog.get_by_role("button", name="Delete entry").click()
+    expect(entries).to_have_count(1)
+    expect(meal).to_be_visible()
+    expect(quads).to_have_count(0)
+    expect(glutes).to_have_count(0)
+    page.reload()
+    expect(meal).to_be_visible()
+    expect(entries).to_have_count(1)
+    expect(stomach).to_be_visible()
+    expect(page.locator(".body-stage .logged")).to_have_count(1)
+
+    meal.get_by_role("button", name="Edit").click()
+    expect(dialog.get_by_label("Note")).to_have_value("noodles")
+    expect(activity).not_to_be_visible()
+    expect(dialog.get_by_label("Duration")).not_to_be_visible()
+    dialog.get_by_label("Note").fill("rice and vegetables")
+    dialog.get_by_role("button", name="Save changes").click()
+    edited_meal = entries.filter(has_text="rice and vegetables")
+    expect(edited_meal).to_be_visible()
+    page.reload()
+    edited_meal.get_by_role("button", name="Delete").click()
+    dialog.get_by_role("button", name="Delete entry").click()
+    expect(page.locator("#jstatus")).to_have_text("0 entries")
+    page.reload()
+    expect(page.locator("#jstatus")).to_have_text("0 entries")
+    expect(entries).to_have_count(0)
+    expect(page.locator(".body-stage .logged")).to_have_count(0)
+    expect(page.locator("#jweek .has-entry[aria-pressed=true]")).to_have_count(0)
+
+
+def test_assistant_undo_still_removes_the_whole_submission(page):
+    from playwright.sync_api import expect
+
+    log_workout_and_meal(page)
+    page.get_by_role("button", name="Undo", exact=True).click()
+    expect(page.locator(".answer-text").last).to_have_text("Entry removed: 2")
+    page.get_by_role("link", name="Workouts & meals", exact=True).click()
+    expect(page.locator("#jstatus")).to_have_text("0 entries")
+    expect(page.locator("#jentries li")).to_have_count(0)
 
 
 @pytest.mark.parametrize(

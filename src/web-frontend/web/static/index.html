@@ -57,7 +57,50 @@
       <details class="journal-month"><summary id="jmonth-label">Month calendar</summary><div id="jmonth"></div></details>
       <div class="body-stage"><figure><svg id="jfront" viewBox="0 0 140 284" aria-label="Front muscle map"></svg><figcaption>Front</figcaption></figure>
       <figure><svg id="jback" viewBox="0 0 140 284" aria-label="Back muscle map"></svg><figcaption>Back</figcaption></figure><div id="region-preview" role="tooltip" hidden></div></div>
+      <p id="jfeedback" role="status" hidden></p>
       <p id="jstatus" role="status"></p><ul id="jentries"></ul>
+      <dialog id="journal-dialog" aria-labelledby="entry-title">
+        <form id="entry-form">
+          <h2 id="entry-title"></h2>
+          <p id="entry-description"></p>
+          <fieldset id="entry-fields">
+            <label for="entry-day">Date</label>
+            <input id="entry-day" type="date" required>
+            <div id="workout-fields">
+              <label for="entry-activity">Activity</label>
+              <select id="entry-activity">
+                <option value="unknown">Unspecified</option>
+                <option value="general_workout">General workout</option>
+                <option value="back_training">Back training</option>
+                <option value="bench_press">Bench press</option>
+                <option value="curl">Biceps curl</option>
+                <option value="calf_raise">Calf raise</option>
+                <option value="core_training">Core training</option>
+                <option value="deadlift">Deadlift</option>
+                <option value="lat_pulldown">Lat pulldown</option>
+                <option value="leg_curl">Leg curl</option>
+                <option value="leg_training">Leg training</option>
+                <option value="plank">Plank</option>
+                <option value="pushup">Push-up</option>
+                <option value="row">Row</option>
+                <option value="seated_calf_raise">Seated calf raise</option>
+                <option value="shoulder_press">Shoulder press</option>
+                <option value="shrug">Shrug</option>
+                <option value="squat">Squat</option>
+              </select>
+              <label for="entry-duration">Duration</label>
+              <input id="entry-duration" maxlength="2000" placeholder="Optional, e.g. 15 minutes">
+            </div>
+            <label for="entry-note">Note</label>
+            <textarea id="entry-note" required rows="3" maxlength="2000"></textarea>
+          </fieldset>
+          <p id="entry-error" role="alert" hidden></p>
+          <div class="entry-actions">
+            <button type="button" id="entry-cancel">Cancel</button>
+            <button type="submit" id="entry-confirm"></button>
+          </div>
+        </form>
+      </dialog>
     </section>
     <section id="ask-page" class="page" aria-labelledby="ask-title" hidden>
       <p class="eyebrow">From records to understanding</p><h1 id="ask-title">Ask about your history.</h1>

@@ -33,6 +33,89 @@ def test_localized_entry_journey(client, credentials, note):
     )
 
 
+def test_edit_and_delete_individual_visitor_entries_preserve_batch_undo(
+    migrated_database, credentials
+):
+    from fastapi.testclient import TestClient
+
+    from healthops.assistant.model import ScriptedChatModel
+    from healthops.config import Settings
+    from healthops.main import create_app
+
+    settings = Settings(
+        database_url=migrated_database, data_mode="synthetic", assistant_allow_today_override=True
+    )
+    headers = credentials[0] | {"X-HealthOps-Data-Kind": "synthetic"}
+    owner = headers | {"X-HealthOps-Demo-Visitor": "a" * 64}
+    other = headers | {"X-HealthOps-Demo-Visitor": "b" * 64}
+    clock = {"today": "2026-11-30", "timezone": "UTC"}
+    events = "/v1/journal/events"
+    with TestClient(create_app(settings, chat_model=ScriptedChatModel([]))) as client:
+        saved = client.post(
+            "/v1/assistant/ask",
+            headers=owner,
+            json=clock | {"question": "Yesterday I did seated calf raises and I ate noodles."},
+        )
+        saved.raise_for_status()
+        rows = {row["kind"]: row["id"] for row in saved.json()["journal_evidence"]}
+        workout, meal = rows["workout"], rows["meal"]
+        fields = dict(day="2026-11-27", kind="workout", note="Bench press", duration_text="5 min")
+        for path, actor in [(f"{events}/{workout}", other), (f"{events}/{uuid4()}", owner)]:
+            assert client.put(path, headers=actor, json=fields).status_code == 404
+            assert client.delete(path, headers=actor).status_code == 404
+        for kind in ("", "personal"):
+            bad_headers = owner | {"X-HealthOps-Data-Kind": kind}
+            assert (
+                client.put(f"{events}/{workout}", headers=bad_headers, json=fields).status_code
+                == 403
+            )
+            assert client.delete(f"{events}/{meal}", headers=bad_headers).status_code == 403
+
+        for _ in range(2):
+            updated = client.put(f"{events}/{workout}?timezone=UTC", headers=owner, json=fields)
+            assert updated.json() == fields | {"id": workout, "activity": "bench_press"}
+        day = client.get(events, headers=owner, params={"day": fields["day"]}).json()
+        assert len(day) == 1 and day[0]["regions"] == ["chest", "triceps", "shoulders"]
+        assert client.get(events, headers=other, params={"day": fields["day"]}).json() == []
+        assert client.delete(f"{events}/{meal}", headers=owner).json() == {"id": meal, "deleted": 1}
+        assert client.delete(f"{events}/{meal}", headers=owner).status_code == 404
+        assert client.put(f"{events}/{meal}", headers=owner, json=fields).status_code == 404
+        result = client.post(
+            "/v1/assistant/ask",
+            headers=owner,
+            json=clock
+            | {
+                "question": "Undo my last entry",
+                "journal_receipt": saved.json()["journal_receipt"],
+            },
+        )
+        assert result.json()["answer"] == "Entry removed: 1"
+        assert client.get(events, headers=owner, params={"day": fields["day"]}).json() == []
+
+
+def test_entry_update_rejects_invalid_edits_without_changing_the_saved_row(client, credentials):
+    events = "/v1/journal/events"
+    headers = credentials[0]
+    fields = dict(day="2026-11-29", kind="meal", activity="unknown", note="Noodles")
+    entry = fields | {"id": str(uuid4())}
+    client.post(events, headers=headers, json=entry).raise_for_status()
+    path = f"{events}/{entry['id']}"
+    for invalid in (
+        {"day": "2999-01-01"},
+        {"activity": "squat"},
+        {"note": " "},
+        {"id": str(uuid4())},
+    ):
+        assert client.put(path, json=fields | invalid, headers=headers).status_code == 422
+    assert (
+        client.put(path + "?timezone=Unknown/Zone", headers=headers, json=fields).status_code == 422
+    )
+    assert client.put(path, json=fields | {"kind": "workout"}, headers=headers).status_code == 409
+    assert client.get(events, params={"day": fields["day"]}, headers=headers).json() == [
+        entry | {"regions": ["digestive"]}
+    ]
+
+
 def test_journal_questions_through_ask(migrated_database, credentials):
     import json
     from pathlib import Path

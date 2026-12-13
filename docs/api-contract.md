@@ -24,11 +24,42 @@ list-all endpoint. SQL row-level security is not implemented; isolation is in ap
 | POST `/v1/observations/batch` | Atomic ingestion of 1-500 observations |
 | GET `/v1/observations` | User-scoped history, oldest start time first |
 | DELETE `/v1/observations/{id}` | Delete one owned observation; unknown/other user's ID returns 404 |
+| GET `/v1/journal/events?day=YYYY-MM-DD` | List the current owner's saved meals and workouts for one day, including each entry's ID and body-map regions |
+| PUT `/v1/journal/events/{id}?timezone=UTC` | Replace the editable fields of one saved journal entry |
+| DELETE `/v1/journal/events/{id}` | Delete one saved journal entry |
 | GET `/v1/tools/...` | Deterministic history tools; see below |
 | GET `/v1/tools/reconcile` | Optional pinned CPU Transformer for a single-day cross-device estimate |
 | POST `/v1/assistant/ask` | Single-turn assistant over the tools; see below |
 
 `ready` is an initial schema check, not proof that every migration or external provider works.
+
+## Editing a saved journal entry
+
+Use the UUID from the selected entry in the day view. A PUT request supplies the full new
+contents. The example below moves an existing workout to December 1 and changes its note and
+duration.
+
+```json
+{"day":"2026-12-01","kind":"workout","note":"Bench press","activity":"bench_press","duration_text":"15 minutes"}
+```
+
+The day must be on or before today in the request's IANA timezone (default UTC). A nonblank
+note and the original kind (`meal` or `workout`) are required. `activity` defaults to
+`unknown` and must be a catalog ID. Meals use `unknown`. For a workout, an exact exercise
+name can resolve an unspecified activity. Omitting `duration_text` or sending `null`
+clears the saved duration. A successful edit returns HTTP 200 with the saved fields and the
+same ID. Invalid fields return 422 and changing the entry's kind returns 409.
+
+DELETE takes no body and returns HTTP 200 with `{"id":"<entry UUID>","deleted":1}`.
+Both operations return 404 for a missing entry or one belonging to another owner, including
+a repeated DELETE. An assistant's original batch Undo still applies to the remaining entries
+from its message, including an edited entry whose date changed.
+
+In synthetic and personal environments, direct writers must set `X-HealthOps-Data-Kind`
+to the environment's data mode. A mismatch returns 403. The public browser gateway accepts
+these two methods at `/api/v1/journal/events/{id}` for a same-origin request with the
+established visitor cookie. It derives the owner from that cookie and sets the synthetic
+data-kind header. The dated list and changes therefore use the same visitor journal.
 
 ## Cross-device model tool
 
@@ -241,7 +272,8 @@ the window length and warning `provider_missing_in_window`, and the difference i
 
 | Metric class | `method` | Day value | Valid day |
 |---|---|---|---|
-| Point | `mean_of_daily_sample_means` | the day's `sample_mean` | `sample_count > 0` |
+| Point (default) | `mean_of_daily_sample_means` | the day's `sample_mean` | `sample_count > 0` |
+| Google Health `hrv_rmssd` with no samples in either window | `mean_of_vendor_daily_summaries` | the day's `daily_summary` | one summary aligned to the local day, with no conflicting or unsupported records |
 | Cumulative | `mean_of_daily_totals` | the single aligned `daily_total` when the day has no other daily_total record; otherwise `interval_total_sum` only when the day has **no** daily_total record at all | a usable value exists |
 
 - The window value is the unweighted mean of day values over valid days, rounded half-even to
@@ -257,9 +289,12 @@ the window length and warning `provider_missing_in_window`, and the difference i
   back to interval sums when any daily_total record exists for that day.
   Overlapping intervals also make the day invalid. Invalid days are counted in `days_invalid`.
 - A zero total is a valid value. Missing data stays `null`.
-- Point metrics use `sample_mean` only. A day with a vendor `daily_summary` but no samples is not
-  a valid day, but it is not a day without records either: it is counted in
-  `days_with_unused_daily_summary` with warning `daily_summary_not_used`.
+- Both windows use the same method for a given provider. Google Health normally supplies
+  RMSSD as daily summaries. If neither window contains samples, each eligible daily summary
+  contributes once to the mean and counts as one day of coverage. Missing days stay missing.
+  When either window contains samples, both use sample means. In this mode a summary-only
+  day counts toward `days_with_unused_daily_summary` with warning `daily_summary_not_used`.
+  Other point metrics retain the sample-mean rule.
 - Each side reports `days_in_window`, `days_with_data`, `days_without_records`, `days_invalid`,
   `days_from_daily_total`, `days_from_interval_total`, `days_with_unused_daily_summary`,
   `record_count` and `warnings` (its own codes plus the daily-summary codes of its days).

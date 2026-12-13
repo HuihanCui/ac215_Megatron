@@ -63,8 +63,47 @@ def build_fixture():
             ),
         ]
 
-    model = ScriptedChatModel(answer_turns() + [decision("needs_clarification")] + answer_turns())
-    app = create_app(Settings(database_url=database, data_mode="synthetic"), chat_model=model)
+    steps = ScriptedChatModel(answer_turns() + [decision("needs_clarification")] + answer_turns())
+    hrv = ScriptedChatModel(
+        [
+            decision(
+                intent="comparison",
+                metrics=["hrv_rmssd"],
+                window={"phrase": "2026-11-18 to 2026-11-24"},
+                baseline={"phrase": "2026-11-11 to 2026-11-17"},
+            ),
+            ModelTurn(
+                tool_calls=[
+                    call(
+                        "period_comparison",
+                        metric="hrv_rmssd",
+                        timezone=ZONE,
+                        baseline_start="2026-11-11",
+                        baseline_end="2026-11-17",
+                        current_start="2026-11-18",
+                        current_end="2026-11-24",
+                    )
+                ]
+            ),
+            ModelTurn(
+                tool_calls=[call("state_findings", findings=["window_difference e1.google_health"])]
+            ),
+        ]
+    )
+
+    class BrowserModel:
+        """Keep the two scripted conversations independent of pytest collection order."""
+
+        info = steps.info
+
+        async def complete(self, messages, tools, *, require_tool=False):
+            is_hrv = any(m["role"] == "user" and "RMSSD" in m["content"] for m in messages)
+            model = hrv if is_hrv else steps
+            return await model.complete(messages, tools, require_tool=require_tool)
+
+    app = create_app(
+        Settings(database_url=database, data_mode="synthetic"), chat_model=BrowserModel()
+    )
     token = json.loads(credential.read_text())["token"]
     with TestClient(app) as client:
         # Give the UI fixed, distinguishable zero and missing values on the seven-day chart.

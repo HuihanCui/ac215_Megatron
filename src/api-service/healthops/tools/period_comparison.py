@@ -26,18 +26,20 @@ PERIOD_DEFINITIONS = {
     "mean_of_daily_sample_means": "Unweighted mean of sample_mean over valid days (days with "
     "at least one sample). Every day weighs the same; this is not the pooled mean of all samples, "
     "which would weigh densely sampled days more, and not a time-weighted average.",
+    "mean_of_vendor_daily_summaries": "For Google Health HRV RMSSD when neither window has "
+    "samples, average one unambiguous vendor summary per valid local day with equal weights. "
+    "Both windows use the same method.",
     "mean_of_daily_totals": "Unweighted mean of one total per valid day. A day's total is its "
     "unique, day-aligned daily_total; only days with no daily_total record at all fall back to "
     "interval_total_sum. A zero total is a valid value.",
     "valid_day": "A day that contributes a value. Validity means a usable value exists, not that "
     "the device covered the whole day.",
     "days_invalid": "Days with records but no usable value: conflicting or unaligned daily "
-    "totals, overlapping intervals, or only unsupported records.",
+    "records, overlapping intervals, or unsupported records.",
     "days_from_interval_total": "Days whose total came from interval_total_sum. Interval sums "
     "cover only the recorded intervals and do not guarantee full-day coverage.",
-    "days_with_unused_daily_summary": "Point-metric days that have a vendor daily_summary but "
-    "no samples. daily_summary does not enter the window mean; such days are not valid days, "
-    "but they are not days without data either.",
+    "days_with_unused_daily_summary": "Days with vendor summaries but no samples when the "
+    "comparison uses sample means. These days have records but do not enter the mean.",
     "difference": "current.value minus baseline.value, null when either window value is null. "
     "No percentage is reported.",
     "warning:sparse_window": "Fewer than half of the days in the window are valid.",
@@ -70,6 +72,16 @@ def _point_day_value(day: DaySummary) -> tuple[Decimal | None, str]:
     return None, "none"
 
 
+def _vendor_day_value(day: DaySummary) -> tuple[Decimal | None, str]:
+    if day.unaligned_count or day.unsupported_count or day.sample_count:
+        return None, "invalid"
+    if not day.daily_summary_count:
+        return None, "none"
+    if day.daily_summary_count == 1 and day.daily_summary is not None:
+        return day.daily_summary, "daily_summary"
+    return None, "invalid"
+
+
 def _cumulative_day_value(day: DaySummary) -> tuple[Decimal | None, str]:
     has_daily_records = day.daily_total_count > 0 or day.unaligned_count > 0
     if has_daily_records:
@@ -87,15 +99,26 @@ def _cumulative_day_value(day: DaySummary) -> tuple[Decimal | None, str]:
     return None, "none"
 
 
-def summarize_window(provider_days: ProviderDailySummary | None, kind: str, days_in_window: int):
+def summarize_window(
+    provider_days: ProviderDailySummary | None,
+    kind: str,
+    days_in_window: int,
+    *,
+    vendor_daily: bool = False,
+) -> WindowSummary:
     """Pure: reduce one provider's daily summaries of one window to a WindowSummary."""
-    method = "mean_of_daily_sample_means" if kind == "point" else "mean_of_daily_totals"
+    if vendor_daily:
+        method, day_value = "mean_of_vendor_daily_summaries", _vendor_day_value
+    elif kind == "point":
+        method, day_value = "mean_of_daily_sample_means", _point_day_value
+    else:
+        method, day_value = "mean_of_daily_totals", _cumulative_day_value
     values: list[Decimal] = []
     counts = {"invalid": 0, "none": 0, "daily_total": 0, "interval_total": 0, "unused": 0}
     warnings: set[str] = set()
     days = provider_days.days if provider_days is not None else []
     for day in days:
-        value, basis = _point_day_value(day) if kind == "point" else _cumulative_day_value(day)
+        value, basis = day_value(day)
         warnings.update(day.warnings)
         if value is not None:
             values.append(value)
@@ -162,8 +185,17 @@ def compare_periods(
     }
     providers = []
     for provider in sorted(set(by_provider["baseline"]) | set(by_provider["current"])):
-        before = summarize_window(by_provider["baseline"].get(provider), kind, days["baseline"])
-        after = summarize_window(by_provider["current"].get(provider), kind, days["current"])
+        # Choose one basis across both windows. A vendor RMSSD summary is not a raw sample,
+        # so it must never fill gaps in a sample series or be compared against a sample mean.
+        prior = by_provider["baseline"].get(provider)
+        recent = by_provider["current"].get(provider)
+        vendor_daily = (
+            metric == Metric.HRV_RMSSD
+            and provider == "google_health"
+            and not any(day.sample_count for side in (prior, recent) if side for day in side.days)
+        )
+        before = summarize_window(prior, kind, days["baseline"], vendor_daily=vendor_daily)
+        after = summarize_window(recent, kind, days["current"], vendor_daily=vendor_daily)
         warnings = set(before.warnings) | set(after.warnings)
         if before.value is not None and after.value is not None:
             difference = after.value - before.value

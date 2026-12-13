@@ -1,10 +1,13 @@
 """Period comparison rules on synthetic in-memory daily summaries; no database required."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 
+from healthops.assistant.cards import build_cards
+from healthops.assistant.claims import Claim, verify_claim
 from healthops.models import Observation
 from healthops.schemas import UNITS, Metric
 from healthops.tools.contracts import PeriodComparisonParams
@@ -107,6 +110,98 @@ def test_daily_summary_records_are_not_used_and_not_counted_as_missing():
     assert before.value == Decimal("58.000000") and before.days_with_data == 1
     assert before.days_with_unused_daily_summary == 1 and before.days_without_records == 0
     assert "daily_summary_not_used" in before.warnings
+
+
+def vendor_hrv(day, value, *, metric=Metric.HRV_RMSSD, provider="google_health"):
+    start = datetime.fromisoformat(day).replace(tzinfo=ZoneInfo(NY))
+    return obs(
+        metric,
+        "daily_summary",
+        value,
+        start.isoformat(),
+        (start + timedelta(days=1)).isoformat(),
+        provider=provider,
+    )
+
+
+def test_google_rmssd_uses_local_daily_summaries_in_both_windows_and_verified_answer():
+    # November 1 lasts 25 hours in New York. Both week boundaries are local midnights.
+    prior = [vendor_hrv(f"2026-10-{day}", 20) for day in range(25, 32)]
+    recent = [vendor_hrv(f"2026-11-0{day}", 20 + day) for day in range(1, 8)]
+    result = compare(
+        Metric.HRV_RMSSD,
+        prior,
+        recent,
+        b=("2026-10-25", "2026-10-31"),
+        c=("2026-11-01", "2026-11-07"),
+    )
+    (provider,) = result.providers
+    assert provider.baseline.value == 20 and provider.current.value == 24
+    assert provider.difference == 4 and not provider.warnings
+    for side in (provider.baseline, provider.current):
+        assert side.method == "mean_of_vendor_daily_summaries"
+        assert side.days_with_data == side.days_in_window == 7
+        assert side.days_with_unused_daily_summary == side.days_invalid == 0
+    cards = build_cards([{"tool": "period_comparison", "result": result.model_dump(mode="json")}])
+    (card,) = cards
+    assert card.statistic == "mean of vendor daily summaries"
+    assert card.direction == "higher" and card.current["display"] == "24 ms"
+    claim = verify_claim(Claim(type="window_difference", evidence_id=card.evidence_id), cards)
+    assert claim.valid and card.statistic in claim.sentence
+    assert "Google Health" in claim.sentence and "7 of 7 and 7 of 7" in claim.sentence
+
+
+def test_rmssd_excludes_duplicate_and_unaligned_summaries_without_turning_gaps_into_zero():
+    prior = [
+        vendor_hrv("2026-10-01", 25),
+        vendor_hrv("2026-10-01", 23),
+        vendor_hrv("2026-10-02", 31),
+        # This UTC day starts on October 2 in New York, conflicting with its aligned summary.
+        obs(
+            Metric.HRV_RMSSD,
+            "daily_summary",
+            33,
+            "2026-10-03T00:00:00Z",
+            "2026-10-04T00:00:00Z",
+            provider="google_health",
+        ),
+    ]
+    result = compare(Metric.HRV_RMSSD, prior, [vendor_hrv("2026-10-03", 21)])
+    (provider,) = result.providers
+    assert provider.baseline.days_invalid == 2 and provider.baseline.value is None
+    assert provider.current.days_with_data == 1 and provider.current.days_without_records == 1
+    assert provider.current.value == 21 and provider.difference is None
+    assert {"multiple_daily_records", "unaligned_daily_record"} <= set(provider.warnings)
+
+
+def test_google_rmssd_does_not_mix_samples_and_vendor_summaries_across_either_window():
+    prior = [vendor_hrv("2026-10-01", 20)]
+    recent = [
+        vendor_hrv("2026-10-03", 28),
+        vendor_hrv("2026-10-04", 35),
+        obs(Metric.HRV_RMSSD, "sample", 40, "2026-10-04T12:00:00Z", provider="google_health"),
+    ]
+    (provider,) = compare(Metric.HRV_RMSSD, prior, recent).providers
+    assert provider.baseline.method == provider.current.method == "mean_of_daily_sample_means"
+    assert provider.baseline.value is None and provider.difference is None
+    assert provider.current.value == 40 and provider.current.days_with_data == 1
+    assert provider.current.days_with_unused_daily_summary == 1
+    assert "daily_summary_not_used" in provider.warnings
+
+
+@pytest.mark.parametrize(
+    ("metric", "provider"),
+    [
+        (Metric.HRV_SDNN, "google_health"),
+        (Metric.HRV_RMSSD, "healthkit"),
+        (Metric.RESTING_HEART_RATE, "google_health"),
+    ],
+)
+def test_vendor_rmssd_method_is_specific_to_google_rmssd(metric, provider):
+    row = vendor_hrv("2026-10-01", 20, metric=metric, provider=provider)
+    (result,) = compare(metric, [row], []).providers
+    assert result.baseline.method == "mean_of_daily_sample_means"
+    assert result.baseline.value is None and result.baseline.days_with_unused_daily_summary == 1
 
 
 def test_cumulative_prefers_unique_aligned_daily_total_and_keeps_zero():

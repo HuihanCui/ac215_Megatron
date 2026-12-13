@@ -20,7 +20,8 @@ function route() {
   let page = location.hash.slice(1) || 'overview';
   if (!['overview', 'ask', 'journal'].includes(page)) page = 'overview';
   for (const name of ['overview', 'ask', 'journal']) $(`${name}-page`).hidden = name !== page;
-  if (page === "journal" && state.token) loadJournal();
+  if (page === 'journal' && state.token) loadJournal();
+  else closeEntry();
   for (const link of document.querySelectorAll('[data-page]')) {
     if (link.dataset.page === page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -40,6 +41,8 @@ function endRequest(message = '') {
   setBusy(false); notice('ask-notice', message);
 }
 function clearIdentity() {
+  closeEntry();
+  notice('jfeedback', '');
   endRequest(); state.chartEpoch++; state.token = ''; state.user = null; state.config = null; state.retryAt = 0;
   $('identity').textContent = 'Synthetic demo'; $('turns').replaceChildren(); $('charts').replaceChildren();
   $('charts').setAttribute('aria-busy', 'false');
@@ -49,15 +52,15 @@ function clearIdentity() {
   sessionNotice('The demo session ended. Retry to continue.', true);
   $('overview-progress').textContent = ''; setBusy(false); route();
 }
-async function accountResponse(path, body, signal) {
+async function accountResponse(path, method, body, signal) {
   signal?.throwIfAborted();
-  const result = await account.postMessage({ path, body: body ?? null });
+  const result = await account.postMessage({ path, method, body: body ?? null });
   signal?.throwIfAborted();
   return new Response(result.text, { status: result.status, headers: result.headers });
 }
-async function api(path, { body, signal, token = state.token } = {}) {
+async function api(path, { body, method = body ? 'POST' : 'GET', signal, token = state.token } = {}) {
   const started = performance.now();
-  const response = account ? await accountResponse(path, body, signal) : await fetch(`/api${path}`, { method: body ? 'POST' : 'GET', signal,
+  const response = account ? await accountResponse(path, method, body, signal) : await fetch(`/api${path}`, { method, signal,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}) });
   const data = await response.json();
@@ -73,6 +76,13 @@ async function api(path, { body, signal, token = state.token } = {}) {
       429: 'Too many questions. Wait before trying again.',
       502: 'The API is temporarily unavailable.', 503: 'The service is not ready.',
       504: 'The request timed out. The server may have processed it; start a new question.' };
+    if (path.startsWith('/v1/journal/')) Object.assign(messages, {
+      404: 'This entry is no longer available. The list has been refreshed.',
+      409: 'The entry changed. Close this window and reopen the entry.',
+      422: 'Check the date, activity and note. Future dates are not allowed.',
+      429: 'Too many requests. Please wait before trying again.',
+      504: 'The request timed out. Check the journal before trying again.',
+    });
     const error = new Error(messages[response.status] || (typeof data.detail === 'string' ? data.detail : 'The request failed.'));
     error.status = response.status;
     error.timing = data.client_timing;
@@ -358,7 +368,12 @@ function renderCard(card) {
     node.append(el('p', 'Reference material, not an assessment of your values.', 'muted'));
   } else if (card.kind === 'reconciliation') node.append(el('p', card.text || 'No estimate is available.'));
   else node.append(el('p', 'This card type is not supported by this version.', 'warning'));
-  if (card.statistic) node.append(el('p', card.statistic.replaceAll('_', ' '), 'muted'));
+  if (card.statistic) {
+    const statistic = card.statistic.replaceAll('_', ' ');
+    node.append(el('p', card.kind === 'comparison'
+      ? 'Method: ' + statistic + '. Coverage counts the days used in each average. Missing days are skipped.'
+      : statistic, 'muted'));
+  }
   for (const warning of card.warning_text || []) node.append(el('p', warning, 'warning'));
   return node;
 }
@@ -663,7 +678,112 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 window.addEventListener('focus', () => refreshDemoWindow());
 window.setInterval(() => { if (!document.hidden) refreshDemoWindow(); }, 60_000);
 let journalVersion = 0;
-async function loadJournal() {
+const entryDialog = $('journal-dialog');
+const activityNames = new Map(Array.from($('entry-activity').options, option => [option.value, option.text]));
+let selectedEntry = null;
+function closeEntry() {
+  selectedEntry = null;
+  entryDialog.close();
+  $('entry-form').reset();
+  $('entry-description').textContent = '';
+}
+function entryItem(row) {
+  const item = el('li');
+  const details = el('div');
+  const activity = activityNames.get(row.activity);
+  const showActivity = activity && row.activity !== 'unknown' && !row.note.toLowerCase().includes(activity.toLowerCase());
+  const title = row.kind === 'meal' ? 'Meal' : showActivity ? 'Workout · ' + activity : 'Workout';
+  details.append(el('strong', title), el('div', journalEntryLabel(row)));
+  item.append(details);
+  if (row.id) {
+    const actions = el('div', null, 'entry-actions');
+    for (const action of ['Edit', 'Delete']) {
+      const button = el('button', action, action === 'Delete' ? 'delete-entry' : '');
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.onclick = () => openEntry(row, action === 'Delete');
+      actions.append(button);
+    }
+    item.append(actions);
+  }
+  return item;
+}
+function openEntry(row, deleting) {
+  selectedEntry = { row, deleting, activity: row.activity };
+  const workout = row.kind === 'workout';
+  $('entry-title').textContent = (deleting ? 'Delete ' : 'Edit ') + row.kind + (deleting ? '?' : '');
+  $('entry-description').textContent = deleting
+    ? row.day + ' · ' + journalEntryLabel(row) + '\nOnly this entry will be deleted. This cannot be undone.'
+    : workout ? 'Check both the activity and the note. Muscles named in the note take priority on the map.'
+      : 'Changes apply to this meal only.';
+  $('entry-fields').hidden = $('entry-fields').disabled = deleting;
+  $('entry-day').value = row.day;
+  $('entry-day').max = localDay(state.config.timezone);
+  $('workout-fields').hidden = !workout;
+  $('entry-activity').value = row.activity;
+  $('entry-duration').value = row.duration_text || '';
+  $('entry-note').value = row.note;
+  $('entry-confirm').textContent = deleting ? 'Delete entry' : 'Save changes';
+  $('entry-confirm').className = deleting ? 'delete-confirm' : 'primary';
+  $('entry-confirm').disabled = $('entry-cancel').disabled = false;
+  notice('entry-error', '');
+  entryDialog.showModal();
+  $(deleting ? 'entry-cancel' : 'entry-note').focus();
+}
+$('entry-cancel').onclick = closeEntry;
+$('entry-activity').onchange = event => {
+  // Keep a simple exercise label in sync without overwriting a user's detailed note.
+  const note = $('entry-note');
+  const previous = activityNames.get(selectedEntry.activity);
+  const activity = event.target.value;
+  if (activity !== 'unknown' && previous && note.value.trim().toLowerCase() === previous.toLowerCase()) {
+    note.value = activityNames.get(activity);
+  }
+  selectedEntry.activity = activity;
+};
+entryDialog.oncancel = event => {
+  event.preventDefault();
+  if (!$('entry-confirm').disabled) closeEntry();
+};
+$('entry-form').onsubmit = async event => {
+  event.preventDefault();
+  const choice = selectedEntry;
+  if (!choice || $('entry-confirm').disabled) return;
+  const { row, deleting } = choice;
+  const note = $('entry-note').value.trim();
+  if (!deleting && !note) {
+    notice('entry-error', 'Enter a note for this entry.');
+    $('entry-note').focus();
+    return;
+  }
+  const path = '/v1/journal/events/' + encodeURIComponent(row.id);
+  const body = { day: $('entry-day').value, kind: row.kind, note,
+    activity: $('entry-activity').value, duration_text: $('entry-duration').value.trim() || null };
+  $('entry-confirm').disabled = $('entry-cancel').disabled = $('entry-fields').disabled = true;
+  notice('entry-error', '');
+  try {
+    if (deleting) await api(path, { method: 'DELETE' });
+    else await api(path + '?timezone=' + encodeURIComponent(state.config.timezone), { method: 'PUT', body });
+    if (choice !== selectedEntry) return;
+    closeEntry();
+    $('jday').value = deleting ? row.day : body.day;
+    await loadJournal(deleting ? 'Entry deleted.' : 'Changes saved.');
+  } catch (error) {
+    if (choice !== selectedEntry) return;
+    if (error.status === 401) return clearIdentity();
+    if (error.status === 404) {
+      closeEntry();
+      return loadJournal(error.message);
+    }
+    $('entry-confirm').disabled = $('entry-cancel').disabled = false;
+    $('entry-fields').disabled = deleting;
+    notice('entry-error', error.message);
+  }
+};
+async function loadJournal(feedback = '') {
+  if (!state.user) return;
+  notice('jfeedback', feedback);
+  $('jentries').replaceChildren();
+  $('jstatus').textContent = 'Loading entries…';
   const version = ++journalVersion, token = state.token;
   const today = localDay(state.config.timezone);
   const input = $('jday');
@@ -702,7 +822,8 @@ async function loadJournal() {
     const describe = journalEntryLabel;
     const show = region => {
       const matches = matching(region);
-      $('jentries').replaceChildren(...matches.map(row=>el('li', describe(row))));
+      if (version !== journalVersion || token !== state.token) return;
+      $('jentries').replaceChildren(...matches.map(entryItem));
       $('jstatus').textContent=(region ? region+' · ' : '')+matches.length+' '+(matches.length===1?'entry':'entries');
     };
     function showPreview(target, region) {
@@ -723,5 +844,5 @@ async function loadJournal() {
     }
   }
 }
-$('jday').onchange=loadJournal;
+$('jday').onchange = () => loadJournal();
 route(); connectDemo();

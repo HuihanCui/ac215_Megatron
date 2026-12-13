@@ -17,7 +17,7 @@ COPY . .
 # Readable by the non-root appuser on every builder: Cloud Build's older BuildKit turned the
 # symbolic COPY --chmod=u=rwX,go=rX into mode 000 (observed 2026-12-02); the Actions builder
 # understood it. A plain chmod after the copy behaves the same everywhere.
-RUN chmod -R u=rwX,go=rX /app
+RUN chmod -R u=rwX,go=rX "${APP_DIR}"
 RUN extras=""; if [ "$INSTALL_SYNTHETIC" = true ]; then extras="$extras --extra synthetic"; fi; \
     if [ "$INSTALL_RECONCILE" = true ]; then extras="$extras --extra reconcile"; fi; \
     uv sync --frozen $extras && useradd --uid 10001 --create-home appuser
