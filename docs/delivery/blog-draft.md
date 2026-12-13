@@ -1,69 +1,95 @@
-# HealthOps and the Workout That Never Happened
+# HealthOps
 
-*What four words in Spanish taught us about building an AI assistant for wearable data.*
+## Problem
 
-Unpublished draft for team review · December 12, 2026. Confirm the proposed byline and model credit together. Huihan and Helena can expand “When two devices disagree” before publication. Use the title and subtitle above and the story below the divider.
+With wearables from Apple Watch and Fitbit to Oura and WHOOP, tracking your health has never been easier. But what happens when they disagree?
 
----
+![One simulated person, one week, two step counts that never match](images/problem-step-chart.png)
 
-**By Zhentian Wu, Huihan Cui, and Helena Li**
+HealthOps is a trust layer for your wearable data. It brings your wearable records together, gives one estimate with a prediction interval when they disagree, and lets you inspect the measurements behind every answer.
 
-*We used AI to help draft this article.*
+## Data
 
-“Ayer no hice sentadillas.”
+### Real data
 
-“I didn’t do squats yesterday.”
+Two public datasets ground the project:
 
-We sent those [four Spanish words](https://github.com/HuihanCui/ac215_Megatron/blob/main/src/api-service/eval/assistant_multilingual_journeys.synthetic.jsonl#L11) to HealthOps. One AI model we tested logged a squat workout anyway.
+- [NetHealth](https://zenodo.org/records/21904040) (623 Fitbit users)
+- [BIDSleep](https://physionet.org/content/bidsleep-dataset/1.0.1/) (253 Apple Watch nights).
 
-The account was fictional. But imagine asking the same assistant a week later, “How did I sleep after leg day?” It could look up the right amount of sleep for the wrong night and give you a convincing answer about a workout you never did.
+Neither records the same person on both devices next to a reference measurement, so there is no ground truth, so we built one.
 
-## What your watch can’t tell you
+### Synthetic data
 
-Your watch has a sleep chart. Your workout is buried in a note on your phone. To see how you slept after leg day, you have to find the date, switch apps, scroll back, then figure out what counts as a typical night.
+We simulated 50,000 people, 20,000 wearing Apple watch, 20,000 wearing FitBit, and 10,000 wearing both devices. Individuals have both hidden true measurements and device readings with bias and random noise. True measurements are calibrated on the two real datasets. Device bias is obtained through priors from published validation studies report ([sources](https://github.com/HuihanCui/ac215_Megatron/blob/main/docs/device-bias.md)).
 
-We built **HealthOps** for Harvard’s AC215 course so you could ask that question in your own words. Our public demo pairs simulated Apple Health and Google Health records with a journal you can edit. You can try it without connecting a watch or sharing personal health data.
+![The simulation keeps the true value, so every estimate can be scored](images/data-simulation.png)
 
-In one message, we told HealthOps we’d trained legs, had chicken salad for lunch, and eaten Hainanese chicken rice for dinner. It saved three entries under the same date and gave us an Undo button.
+## Approach
 
-![The full HealthOps journal shows the navigation menu, two centered body maps with legs highlighted, and three entries for December 2. A tooltip lists chicken salad and Hainanese chicken rice.](assets/workouts-and-meals.png)
+### The reconciliation model
 
-*The body map shows leg day. Hover over the stomach to see both meals.*
+A Transformer reads the last 14 days from whichever devices you wear and returns an estimate of the true value with a 90% prediction interval.
 
-## Should the assistant write anything down?
+### The AI assistant
 
-“I trained legs yesterday” and “When did I last train legs?” mention the same activity. Only one should change your journal.
+Google's Gemini receives the user’s question and does the following:
 
-Gemini, the language model in our demo, picks a tool based on what it thinks you mean. One tool saves an entry. Another finds workouts you’ve already logged. A mistake here can change the records behind future answers.
+1. Analyze the problem
+2. Select the appropriate tools to use
+3. Write reply and provide evidence cards
 
-![The assistant routes a message to journal operations, calculations or multi-step analysis. Each route returns a receipt, source data or findings.](assets/assistant-workflow.png)
+### Deterministic tools
 
-*The “Intent Router” sends a workout entry along the top row.*
+Language models are prone to making up numbers, so ours never does the math. Every figure is calculated by deterministic code from your stored records. That code builds the evidence card shown under each reply, and the assistant's claims are checked against it.
 
-Say you ask about last week. HealthOps finds leg day in your journal and looks up that night’s sleep. Our code compares it with your average for the 14 nights before last week.
+### Deployment
 
-Suppose you left your watch charging overnight. Counting that gap as zero hours of sleep would drag down your average. HealthOps uses only nights with readings and tells you how many it found.
+Everything runs in containers on Google Kubernetes Engine. Each release is scored on a set of test questions and blocked if it does worse than a recorded baseline or runs too slow.
 
-## When two devices disagree
+## System architecture
 
-*Reconciliation model by Huihan Cui and Helena Li.*
+The diagram below has four blocks.
 
-On one simulated day, Apple Health counted **6,417 steps** and Google Health counted **6,610**. With a gap of 193 steps, which would you trust?
+- **Users and devices.** The iOS app uploads Apple Health records, a connector pulls Fitbit records from the Google Health API. After the record upload, both the app and the browser can be used to view the overview, ask questions, and log workouts and meals.
+- **The cluster.** On Google Kubernetes Engine, a web gateway serves the page and forwards requests to one FastAPI service. That service holds the canonical schema, the deterministic tools, the reconciliation model and the assistant, which calls Gemini on Vertex AI. Records, journal entries and reference texts live in PostgreSQL with pgvector. An autoscaler grows the API from two to four pods under load.
+- **GitHub Actions.** Every push is linted, built and tested. A merge to main is released only after the live evaluation passes.
+- **Offline data and model.** In our data pipeline, the simulated people come from Synthea, an open-source patient generator. Our synthesizer adds their daily values and device readings, and DVC versions the result. A Vertex AI pipeline trains the 14-day Transformer on a GPU, a promotion gate compares each candidate with the current model on the same users, and the accepted model is used in the API image.
 
-Our model, trained on simulated data, used two weeks of readings to estimate **6,537 steps**. Google came closer to that estimate. We’d need an independent count to know which device came closer to the truth.
+![HealthOps technical architecture: users and devices, the cluster on Google Kubernetes Engine, GitHub Actions, and the offline data and model pipeline](images/system-architecture.png)
 
-![The expanded evidence card for December 1 shows both step counts, an estimate of 6,537 and a range from 5,910 to 7,462 steps.](../screenshots/web-demo/vertex-reconciliation.png)
+## Results
 
-*“Evidence and sources” shows both readings and the model’s range of 5,910 to 7,462 steps.*
+Evaluated on the held-out test set, the mean errors of our model estimates are smaller, and the prediction intervals of our model are very close to the target range.
 
-## How we caught the extra workout
+| Measurement | Averaging both devices | HealthOps model | 90% Prediction Interval |
+|---|---|---|---|
+| Sleep | 18.6 min | 12.2 min | 0.917 |
+| Steps | 1,209 | 998 | 0.900 |
+| Resting heart rate | 1.69 bpm | 1.17 bpm | 0.906 |
 
-Our test compared the journal before and after the Spanish message. **The journal had to stay untouched.** That check caught the extra workout without anyone reading the reply.
+## Demo
 
-We [compared three language models](https://github.com/HuihanCui/ac215_Megatron/blob/main/docs/evidence/model-comparison-20261206.md) on 133 simulated scenarios. Gemini 3.5 Flash-Lite, the model we deployed, passed **128 of 133**, including all 18 multilingual journal scenarios. In four of the five failures, a search turned up no source to cite. In the fifth, the assistant drew the wrong conclusion from the data.
+The [live demo](https://8-232-168-238.sslip.io) opens a simulated account with no sign-in.
 
-We rerun the tests before each release. If a previously passing multilingual journal test fails, the update stops. Once the new version goes live, we send a question through the public site. If the answer or its evidence is missing, the system restores the previous version.
+**1. See the gap.** The Overview tab draws each source as its own line.
 
-[Try the demo](https://8-232-168-238.sslip.io/) with a fictional example. Type “Yesterday I did bench presses.” Then try “I didn’t do squats yesterday.” Open **Workouts & meals** and look at yesterday’s date.
+![The Overview tab of the HealthOps web app, with one line per source in the Steps card](images/demo-1-overview.png)
 
-Only the bench presses belong there.
+**2. Ask about it.** Ask which device to trust, and the reply shows both readings, the estimate and its evidence.
+
+![The Ask your assistant tab of the HealthOps web app, with an answer and its evidence card open](images/demo-2-ask.png)
+
+## Why it matters
+
+With two devices, you no longer have to pick a favorite or average them in your head.
+
+- **One number to plan around.** A single estimate for your sleep, steps or resting heart rate, with a prediction interval that says how sure it is.
+- **Answers, not charts.** Ask how you slept this week in plain words, or log a workout or a meal in one sentence.
+- **No blind faith.** Every answer opens to the readings and calculations behind it.
+
+Even with a single device, HealthOps is still useful: every answer comes with the measurements and calculations behind it, so you can check the evidence instead of taking a number on faith.
+
+Without an answer key you cannot tell a good model from a confident one. Simulated data with known truth gave us one.
+
+With HealthOps, you are not just tracking your health. You are understanding your data, and knowing how far you can trust it. Disclaimer: HealthOps does not give medical advice. Please consult a doctor for professional questions.
