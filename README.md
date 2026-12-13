@@ -102,6 +102,25 @@ The live demo runs on GKE at a reserved static address with a Google-managed cer
 
 Every merge to `main` deploys the GKE showcase through continuous delivery. After CI passes, the [delivery workflow](.github/workflows/cd.yml) runs the 133-case live evaluation as a release gate (a paired McNemar test against the committed baseline and a p95 latency limit) while it builds the images; the release then migrates the database, rolls out the new images, verifies a live answer and restores the previous images if verification fails. The first release from `main` ran on 2026-12-06. [First release and its checks](docs/evidence/cd-first-release-20261206.md) · [Release gate](docs/evaluation.md#release-gate)
 
+## Model retraining
+
+Retraining the reconciliation model is started by hand and recorded per run. The procedure is in [docs/model-replacement.md](docs/model-replacement.md):
+
+1. Run the Vertex AI pipeline (prepare, train, compare, gate) on a registered `synthetic-v*` version.
+2. Let the gate score the candidate and the re-scored champion on the same validation users against the versioned [promotion policy](src/model-training/training/promotion-policy-v1.json).
+3. Write one evidence file per retraining.
+
+The one completed retraining trained on synthetic-v0.3 ([run of record](docs/evidence/retrain-synthetic-v0.3-20261129.md)), passed the gate and replaced the champion ([replacement record](docs/evidence/model-replacement-cloud-20261203.md)). The accepted weights are published as the GitHub release `reconciliation-v0.3-models-v1`, and the GKE API image includes it.
+
+An automated path exists but is switched off. There are two ways to trigger the workflow [retrain.yml](.github/workflows/retrain.yml):
+
+1. From "Run workflow" on `main`
+2. After a successful CI run on `main` that changed the reconciliation code or registered a new dataset.
+
+It then trains, gates, builds the candidate API image and rolls it out with the same guarded release script as continuous delivery, rolling back if the champion changes or the candidate fails a serving check. It runs only when the repository variable `MS5_ML_ENABLED` is `true`, and that variable is not set, so every run so far was skipped at the first job.
+
+We keep it off for three reasons. Our training data changes only when we publish a new synthetic version, which is a deliberate act, not a side effect of a commit. There is no stream of real user data that would make the model drift on its own. Each run costs about an hour of GPU on Vertex AI under a training identity and budget that are approved separately from the application's. A retraining that passes the gate replaces the model the showcase serves. Turning the automated path on is a configuration change, not a code change: set `MS5_ML_ENABLED` and the `MS5_ML_*` variables, then start a run from the Actions page.
+
 ## Known issues and limitations
 
 **Data and models**
