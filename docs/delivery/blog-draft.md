@@ -1,30 +1,69 @@
-# Building a health-history assistant that can show its work
+# HealthOps and the Workout That Never Happened
 
-Draft for the final course blog. Not published. The article below distinguishes local and temporary cloud
-observations available on November 26, 2026.
+*What four words in Spanish taught us about building an AI assistant for wearable data.*
+
+Unpublished draft for team review · December 12, 2026. Confirm the proposed byline and model credit together. Huihan and Helena can expand “When two devices disagree” before publication. Use the title and subtitle above and the story below the divider.
 
 ---
 
-A wearable can collect thousands of measurements without making a simple question easy to answer. “How did my resting heart rate change this week?” sounds straightforward, but answering it requires choosing a time range, identifying the right metric, handling missing days, and explaining which records support the conclusion. When two devices disagree, a fluent sentence alone is not enough.
+**By Zhentian Wu, Huihan Cui, and Helena Li**
 
-HealthOps is our attempt to make that process inspectable. The browser demonstration uses a synthetic account with activity, sleep, and heart-rate history. A separate iOS adapter supports the owner's application development workflow. Keeping those entry points separate lets us demonstrate the system without turning personal health records into classroom examples, evaluation fixtures, or screenshots.
+*We used AI to help draft this article.*
 
-The interface begins with the records. Visitors can inspect available dates, view daily measurements, and ask a question. Missing data and an observed zero remain different states. The assistant can request clarification when a question leaves the metric or date range unspecified. Once the scope is clear, it calls constrained tools that retrieve and summarize records belonging to the authenticated account.
+“Ayer no hice sentadillas.”
 
-The language model does not perform the underlying arithmetic. Tools produce structured evidence, and the answer includes cards that expose the relevant sources and values. A fine-tuned Qwen3 Writer then explains that evidence. In one observed local Kubernetes run, a question about a seven-day resting-heart-rate window returned an increase of one beat per minute, together with two source cards. The explanation and the supporting records can be inspected independently.
+“I didn’t do squats yesterday.”
 
-This separation also helped us find an interaction bug. A question about change within one date window had been treated as a comparison between two periods, causing an unnecessary follow-up question. Fixing the routing distinction improved the interaction without changing the Writer weights. It was a reminder that an apparent “model problem” can originate in application logic before generation even starts.
+We sent those [four Spanish words](https://github.com/HuihanCui/ac215_Megatron/blob/main/src/api-service/eval/assistant_multilingual_journeys.synthetic.jsonl#L11) to HealthOps. One AI model we tested logged a squat workout anyway.
 
-Performance required the same discipline. We instrumented both the application and model-serving boundaries. Application spans measure elapsed request work, while inference-server metrics describe generation stages where supported. Those measurements answer different questions: a network round trip includes more than decoding, and time to first token is not interchangeable with pure prompt processing. The same backend reporting supports both browser and iOS clients.
+The account was fictional. But imagine asking the same assistant a week later, “How did I sleep after leg day?” It could look up the right amount of sleep for the wrong night and give you a convincing answer about a workout you never did.
 
-We also tested the assumption that switching serving frameworks would automatically make the application faster. On the same L4 GPU, six measured serial questions had a median end-to-end time of 15.761 seconds with vLLM and 8.535 seconds with Ollama. Both configurations produced accepted answers. However, vLLM used a BF16 base plus LoRA, while Ollama used quantized Q4 models, including a merged Writer. Templates and context settings also differed. This comparison supports retaining our tested Ollama configuration; it does not establish a universal ranking of the frameworks.
+## What your watch can’t tell you
 
-![Measured median question latency on one L4, with min-max whiskers and configuration differences](assets/l4-serving-comparison.png)
+Your watch has a sleep chart. Your workout is buried in a note on your phone. To see how you slept after leg day, you have to find the date, switch apps, scroll back, then figure out what counts as a typical night.
 
-Deployment introduced a different class of correctness problems. A limiter held in one Python process would multiply an account's allowance when the API gained replicas. We replaced that assumption in Kubernetes with a PostgreSQL-backed sliding window. Twenty-four concurrent test requests across four limiter instances, with an allowance of three, admitted exactly three requests. Restarting an instance did not reset the shared allowance.
+We built **HealthOps** for Harvard’s AC215 course so you could ask that question in your own words. Our public demo pairs simulated Apple Health and Google Health records with a journal you can edit. You can try it without connecting a watch or sharing personal health data.
 
-A temporary GKE deployment then verified public HTTPS, a synthetic browser session, permitted service connections, and blocked database access from the frontend. Scaling from two replicas to three, one, and back to two preserved account identity and the database volume. A deliberately bad image exercised rollback. Regional L4 stockouts prevented cloud model serving, so we recorded the unavailable-model response rather than claiming successful cloud answers. Real Writer questions passed locally. We removed the temporary cloud infrastructure after testing; ongoing public availability and automatic cloud delivery remain unfinished.
+In one message, we told HealthOps we’d trained legs, had chicken salad for lunch, and eaten Hainanese chicken rice for dinner. It saved three entries under the same date and gave us an Undo button.
 
-For the machine-learning workflow, we added a versioned promotion gate after preprocessing, training, and comparison. Validation users determine whether a reconciliation candidate meets accuracy, interval-calibration, missing-data, and subgroup requirements. Missing metrics, non-finite values, unverifiable provenance, and smoke runs are rejected. Accepted output must bind model bytes to hashes and a specific data split. Test-set results remain reporting evidence rather than a way to choose the winning window.
+![The full HealthOps journal shows the navigation menu, two centered body maps with legs highlighted, and three entries for December 2. A tooltip lists chicken salad and Hainanese chicken rice.](assets/workouts-and-meals.png)
 
-The most useful lesson has been to treat every confident claim as something that needs an observable boundary. A readable answer needs evidence. A faster server needs measurements. A successful release needs a working request after deployment. A model promotion needs a recorded decision that can also say no. Building those checks has made HealthOps easier to explain, test, and improve.
+*The body map shows leg day. Hover over the stomach to see both meals.*
+
+## Should the assistant write anything down?
+
+“I trained legs yesterday” and “When did I last train legs?” mention the same activity. Only one should change your journal.
+
+Gemini, the language model in our demo, picks a tool based on what it thinks you mean. One tool saves an entry. Another finds workouts you’ve already logged. A mistake here can change the records behind future answers.
+
+![The assistant routes a message to journal operations, calculations or multi-step analysis. Each route returns a receipt, source data or findings.](assets/assistant-workflow.png)
+
+*The “Intent Router” sends a workout entry along the top row.*
+
+Say you ask about last week. HealthOps finds leg day in your journal and looks up that night’s sleep. Our code compares it with your average for the 14 nights before last week.
+
+Suppose you left your watch charging overnight. Counting that gap as zero hours of sleep would drag down your average. HealthOps uses only nights with readings and tells you how many it found.
+
+## When two devices disagree
+
+*Reconciliation model by Huihan Cui and Helena Li.*
+
+On one simulated day, Apple Health counted **6,417 steps** and Google Health counted **6,610**. With a gap of 193 steps, which would you trust?
+
+Our model, trained on simulated data, used two weeks of readings to estimate **6,537 steps**. Google came closer to that estimate. We’d need an independent count to know which device came closer to the truth.
+
+![The expanded evidence card for December 1 shows both step counts, an estimate of 6,537 and a range from 5,910 to 7,462 steps.](../screenshots/web-demo/vertex-reconciliation.png)
+
+*“Evidence and sources” shows both readings and the model’s range of 5,910 to 7,462 steps.*
+
+## How we caught the extra workout
+
+Our test compared the journal before and after the Spanish message. **The journal had to stay untouched.** That check caught the extra workout without anyone reading the reply.
+
+We [compared three language models](https://github.com/HuihanCui/ac215_Megatron/blob/main/docs/evidence/model-comparison-20261206.md) on 133 simulated scenarios. Gemini 3.5 Flash-Lite, the model we deployed, passed **128 of 133**, including all 18 multilingual journal scenarios. In four of the five failures, a search turned up no source to cite. In the fifth, the assistant drew the wrong conclusion from the data.
+
+We rerun the tests before each release. If a previously passing multilingual journal test fails, the update stops. Once the new version goes live, we send a question through the public site. If the answer or its evidence is missing, the system restores the previous version.
+
+[Try the demo](https://8-232-168-238.sslip.io/) with a fictional example. Type “Yesterday I did bench presses.” Then try “I didn’t do squats yesterday.” Open **Workouts & meals** and look at yesterday’s date.
+
+Only the bench presses belong there.
