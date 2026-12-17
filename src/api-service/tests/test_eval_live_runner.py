@@ -55,3 +55,27 @@ def test_other_backends_need_a_base_url_instead_of_a_vertex_project():
     assert "model    ollama qwen3:8b" in result.stdout
     assert "missing  HEALTHOPS_EVAL_MODEL_BASE_URL" in result.stdout
     assert "HEALTHOPS_EVAL_VERTEX_PROJECT" not in result.stdout
+
+
+def test_recorder_separates_final_writer_failure_from_repaired_draft(live_eval):
+    from unittest.mock import Mock
+
+    client = Mock()
+    response = client.post.return_value
+    response.status_code = 200
+    for status, final_reason in (("generated", None), ("fallback", "context_budget")):
+        response.json.return_value = {
+            "answer": "not needed by the recorder",
+            "narrative_status": status,
+            "narrative_reason": final_reason,
+            "narrative_check_reason": "invalid_response_shape",
+            "narrative_edit_attempted": True,
+            "timing": {"spans": [{"prompt_tokens": 9, "completion_tokens": 2}]},
+        }
+        live_eval.ask(client, {}, {})
+    assert live_eval.prompt_tokens == 18 and live_eval.completion_tokens == 4
+    assert [outcome["narrative_reason"] for outcome in live_eval.writer_outcomes] == [
+        None,
+        "context_budget",
+    ]
+    assert all("answer" not in outcome for outcome in live_eval.writer_outcomes)
