@@ -18,7 +18,7 @@ from uuid import UUID
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 
-from healthops.assistant import numeric
+from healthops.assistant import numeric, short_path
 from healthops.assistant.cards import answer_source_warnings, build_cards
 from healthops.assistant.claims import FALLBACK_EXPLANATION, FindingsParams, render_explanation
 from healthops.assistant.context import compact_messages, request_size
@@ -68,6 +68,8 @@ class AssistantSettings:
     narrative_timeout_seconds: float = 30.0
     # The model-led pipeline; resolved from settings by assistant/providers.py.
     structured_routing: bool = False
+    # A fully scoped reconciliation has exactly one data tool and one finding.
+    deterministic_reconciliation: bool = False
 
 
 class TodayOverrideNotAllowed(Exception):
@@ -271,8 +273,6 @@ class Assistant:
                 with span("execution_queue"):
                     await self._gate.acquire()
                 try:
-                    from healthops.assistant import short_path
-
                     if (
                         self.settings.structured_routing
                         and request_spec
@@ -336,11 +336,20 @@ class Assistant:
     ):
         """Build a request-local graph; authenticated identity stays outside model messages.
 
-        A model node can select any registered tool. Tool results feed back to that same
-        model, while structured findings route to deterministic verification. There is no
-        fixed data-tool-before-RAG ordering and no automatic retry of tool side effects.
+        General tool results feed back to the model. A fully resolved device question
+        can enter at tools and submit a finding directly. Both use the same scope,
+        tool budgets, verification, coverage and optional writer.
         """
         tools = self.toolbox.schemas()
+        device_call = None
+        if (
+            self.settings.structured_routing
+            and self.settings.deterministic_reconciliation
+            and not state.channel_named
+        ):
+            device_call = short_path.reconciliation_call(
+                state.request_spec, request, state.semantics.today
+            )
 
         async def model_node(graph: _GraphState):
             if graph["model_turns"] >= self.settings.max_model_turns:
@@ -423,9 +432,18 @@ class Assistant:
         async def tools_node(graph: _GraphState):
             messages = list(graph["messages"])
             turn = graph["turn"]
-            assert turn is not None
+            if device_call:
+                # Two separate tool executions, with no invented assistant messages.
+                calls = [
+                    short_path.reconciliation_finding(build_cards(state.evidence)[0])
+                    if state.evidence
+                    else device_call
+                ]
+            else:
+                assert turn is not None
+                calls = turn.tool_calls
             invalid_retry_used = graph["invalid_retry_used"]
-            for call in turn.tool_calls:
+            for call in calls:
                 if state.tool_calls_made >= self.settings.max_tool_calls:
                     state.records.append(
                         ToolCallRecord(
@@ -451,8 +469,8 @@ class Assistant:
                 if state.request_spec is not None:
                     if graph["verification_retry_used"] and call.name not in graph["repair_tools"]:
                         violation = "Only the requested repair tools are allowed during correction."
-                    elif len(turn.tool_calls) > 1 and any(
-                        c.name in {"state_findings", "decline_request"} for c in turn.tool_calls
+                    elif len(calls) > 1 and any(
+                        c.name in {"state_findings", "decline_request"} for c in calls
                     ):
                         violation = (
                             "Finalization must be a standalone tool call, after reading results."
@@ -492,12 +510,17 @@ class Assistant:
                         ToolCallRecord(
                             name=call.name,
                             arguments={},
-                            model_arguments=raw if isinstance(raw, dict) else {},
+                            model_arguments=raw
+                            if not device_call and isinstance(raw, dict)
+                            else {},
                             status="rejected",
                             error=violation,
                             warnings=["scope_guard_rejected"],
                         )
                     )
+                    if device_call:
+                        state.finish("tool_error", "The requested scope could not be verified.")
+                        return {"route": "end"}
                     messages.append(
                         {
                             "role": "tool",
@@ -533,6 +556,24 @@ class Assistant:
                         "Source quotations are rendered by the server."
                     }
                 state.records.append(outcome.record)
+                if device_call:
+                    # Retain the actual arguments without attributing them to a model.
+                    outcome.record.model_arguments = {}
+                    if outcome.record.status != "ok":
+                        state.finish("tool_error", "A tool failed while reading the history.")
+                        return {"route": "end"}
+                    if outcome.findings is not None:
+                        return {"findings": outcome.findings, "route": "verify"}
+                    result = outcome.result or {}
+                    expected = json.loads(device_call.arguments_json)
+                    if (
+                        call.name != "reconcile_devices"
+                        or result.get("date") != expected["date"]
+                        or result.get("metric") != expected["metric"]
+                        or (result.get("window") or {}).get("timezone") != state.semantics.timezone
+                    ):
+                        state.finish("tool_error", "The returned data did not match the request.")
+                        return {"route": "end"}
                 if outcome.findings is not None:
                     messages.append(
                         {
@@ -586,6 +627,8 @@ class Assistant:
                     state.usable_data.append(outcome.has_usable_data)
                     new_cards = build_cards(state.evidence)[state.card_count :]
                     state.card_count += len(new_cards)
+                    if device_call:
+                        return {"route": "tools"}
                     if (
                         call.name == "lookup_reference"
                         and outcome.result.get("references") == []
@@ -684,6 +727,7 @@ class Assistant:
             state.answer = text if accepted else FALLBACK_EXPLANATION
             if (
                 state.request_spec is not None
+                and not device_call
                 and not accepted
                 and not graph["verification_retry_used"]
             ):
@@ -802,14 +846,14 @@ class Assistant:
         builder.add_node("verify", verify_node)
         builder.add_node("narrate", narrate_node)
         builder.add_edge("narrate", END)
-        builder.add_edge(START, "model")
+        builder.add_edge(START, "tools" if device_call else "model")
         builder.add_conditional_edges(
             "model", lambda graph: graph["route"], {"tools": "tools", "end": END}
         )
         builder.add_conditional_edges(
             "tools",
             lambda graph: graph["route"],
-            {"model": "model", "verify": "verify", "end": END},
+            {"model": "model", "tools": "tools", "verify": "verify", "end": END},
         )
         builder.add_conditional_edges(
             "verify",

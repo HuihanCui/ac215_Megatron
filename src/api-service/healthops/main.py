@@ -123,6 +123,7 @@ def build_assistant(
         build_toolbox(settings, session_factory, predictor),
         AssistantSettings(
             structured_routing=providers.structured_routing(settings),
+            deterministic_reconciliation=providers.deterministic_reconciliation(settings),
             max_tool_calls=settings.assistant_max_tool_calls,
             max_model_turns=settings.assistant_max_model_turns,
             deadline_seconds=settings.assistant_deadline_seconds,

@@ -3,12 +3,59 @@
 import json
 import re
 from decimal import Decimal
+from typing import get_args
 
 from healthops.assistant.cards import build_cards
 from healthops.assistant.claims import Claim, verify_claim
 from healthops.assistant.guards import scope_error
+from healthops.assistant.model import ToolCallRequest
 from healthops.assistant.presentation import provider_name
+from healthops.assistant.routing import _requests_reconciliation
 from healthops.timing import span
+from healthops.tools.contracts import ReconcileMetric
+
+
+def reconciliation_call(spec, request, today):
+    """Only a fully resolved, standalone, all-source request has a fixed tool plan."""
+    if (
+        not spec
+        or spec.intent != "device_reconciliation"
+        or spec.unresolved_fields
+        or spec.public_topic
+        or spec.condition_metric
+        or spec.condition_direction
+        or spec.baseline
+        or request.provider is not None
+        or len(spec.metrics) != 1
+        or spec.metrics[0] not in get_args(ReconcileMetric)
+        or not spec.window
+        or spec.window.start_date != spec.window.end_date
+        or spec.window.end_date > today
+        or not _requests_reconciliation([{"role": "user", "content": request.question}])
+    ):
+        return None
+    return ToolCallRequest(
+        id="server-reconcile",
+        name="reconcile_devices",
+        arguments_json=json.dumps({"metric": spec.metrics[0], "date": str(spec.window.start_date)}),
+    )
+
+
+def reconciliation_finding(card):
+    """Submit one evidence handle. The verifier renders the values and all warnings."""
+    result = card.reconciliation
+    if result["q50"] is None:
+        finding = f"missing_data {card.evidence_id}"
+    elif result["attribution"] is not None:
+        finding = f"device_attribution {card.evidence_id}"
+    else:
+        # A single usable channel or an exact tie supports no device attribution.
+        finding = f"value_on_date {card.evidence_id} {card.start_date}"
+    return ToolCallRequest(
+        id="server-finding",
+        name="state_findings",
+        arguments_json=json.dumps({"findings": [finding]}),
+    )
 
 
 def next_day(question):
