@@ -71,3 +71,13 @@ def structured_routing(settings: Settings) -> bool:
         return settings.assistant_structured_routing
     found = PROVIDERS.get(settings.assistant_model_backend)
     return configured(settings) and found is not None and found.structured_by_default
+
+
+def deterministic_reconciliation(settings: Settings) -> bool:
+    """Use the server's verified plan for eligible synthetic device comparisons."""
+    return (
+        settings.data_mode == "synthetic"
+        and settings.assistant_model_backend == "vertex"
+        and settings.assistant_model_name.startswith("google/gemini-")
+        and structured_routing(settings)
+    )

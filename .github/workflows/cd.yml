@@ -88,6 +88,7 @@ jobs:
             ${{ runner.temp }}/eval/summary.json
             ${{ runner.temp }}/eval/summary.md
             ${{ runner.temp }}/eval/gate.json
+            ${{ runner.temp }}/eval/stages.json
           if-no-files-found: ignore
           retention-days: 30
 

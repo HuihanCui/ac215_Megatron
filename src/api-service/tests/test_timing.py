@@ -3,6 +3,7 @@
 import asyncio
 import json
 
+import httpx
 import pytest
 
 from healthops.assistant.model import ModelTurn, ScriptedChatModel, parse_ollama_chat
@@ -50,6 +51,41 @@ def test_cancelled_model_call_retains_elapsed_time_and_resets_context():
     assert report.spans[0].outcome == "cancelled"
     assert report.spans[0].duration_ms > 0
     assert current.get() is None
+
+
+def test_conditional_deadline_is_distinct_from_cancellation_and_other_failures():
+    from unittest.mock import Mock
+
+    from healthops.assistant.conditional import AnalysisTools
+
+    async def slow_model(request):
+        await asyncio.sleep(1)
+
+    async def run():
+        with request_timing() as recorder:
+            with pytest.raises(TimeoutError), span("conditional_agent"):
+                async with asyncio.timeout(0):
+                    await AnalysisTools(set()).awrap_model_call(Mock(tools=[]), slow_model)
+            with pytest.raises(ValueError), span("conditional_agent"):
+                raise ValueError("private synthetic data")
+            return recorder.report()
+
+    report = asyncio.run(run())
+    assert [(s.stage, s.outcome) for s in report.spans] == [
+        ("conditional_model", "cancelled"),
+        ("conditional_agent", "timeout"),
+        ("conditional_agent", "error"),
+    ]
+    assert "private" not in report.model_dump_json()
+
+
+def test_adapter_timeout_uses_explicit_cause_without_recording_exception_text():
+    with request_timing() as recorder:
+        with pytest.raises(RuntimeError), span("router"):
+            raise RuntimeError("private") from httpx.ReadTimeout("private")
+        report = recorder.report()
+    assert report.spans[0].outcome == "timeout"
+    assert "private" not in report.model_dump_json()
 
 
 def test_ollama_nanoseconds_are_converted_without_inventing_missing_metrics():

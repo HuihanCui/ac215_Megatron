@@ -282,3 +282,19 @@ def test_vertex_thinking_off_sends_minimal_reasoning_to_both_paths(monkeypatch):
             prompt_version="t",
             thinking=True,
         )
+
+
+def test_device_plan_only_for_structured_hosted_gemini_synthetic_data():
+    config = settings(
+        assistant_model_backend="vertex",
+        assistant_model_name="google/gemini-test",
+        vertex_project="p",
+    )
+    assert providers.deterministic_reconciliation(config)
+    for changes in (
+        {"assistant_structured_routing": False},
+        {"assistant_model_name": "openai/gpt-oss-120b-maas"},
+        {"assistant_model_backend": "ollama", "assistant_structured_routing": True},
+        {"data_mode": "personal"},
+    ):
+        assert not providers.deterministic_reconciliation(config.model_copy(update=changes))

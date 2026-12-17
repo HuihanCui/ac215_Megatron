@@ -4,11 +4,13 @@
 
 HealthOps brings wearable readings from Apple Health and Google Health together with the workouts and meals you record. Ask about two devices that disagree, inspect the readings behind an answer, or use the body map to revisit a workout.
 
-**[Open the live demo](https://8-232-168-238.sslip.io)** · [Application design](docs/application-design.md) · [Testing guide](docs/testing.md)
+**[Open the live demo](https://8-232-168-238.sslip.io)** · **[Watch the video walkthrough](https://drive.google.com/file/d/1lvL4tVNYstzsY74v0zY8PC1pWatL5XzX/view?usp=sharing)** · **[Read the blog post](https://medium.com/@zackwuzack/healthops-2137e68a559c)**
+
+[Application design](docs/application-design.md) · [Testing guide](docs/testing.md) · [Assistant reliability](#assistant-reliability-over-five-runs)
 
 <a href="https://8-232-168-238.sslip.io"><img src="docs/screenshots/web-demo/showcase-qr.png" width="128" height="128" alt="Scan to open the HealthOps live demo"></a>
 
-The demo runs on Google Kubernetes Engine and is updated by every merge to `main`. It opens with synthetic wearable history. No sign-in or cloud credentials are required to visit. Workouts and meals you add are saved under your browser's visitor identity.
+The demo runs on Google Kubernetes Engine and opens with synthetic wearable history. No sign-in or cloud credentials are required to visit. Workouts and meals you add are saved under your browser's visitor identity.
 
 ## Try HealthOps in two minutes
 
@@ -33,7 +35,7 @@ Compose starts PostgreSQL, runs migrations, initializes the synthetic demo histo
 
 After input checks, Gemini selects a function. Journal operations can save, read or correct entries, undo a save, or use logged workout dates to look up wearable measurements. For a general question, Gemini selects `classify_journal_turn` with intent `other`. If no supported journal command matches, Python passes the question to Question Scope. A request can also combine a journal lookup with a follow-up question. The backend keeps the journal result and scopes the remaining question.
 
-The outer LangGraph routes questions and executes the confirmed scope. Within that scope, summaries, coverage checks and ordinary comparisons use deterministic tools. Deep Agents handles conditional analyses, where the next step depends on an earlier result: it checks the trigger metric, then decides which follow-up associations to compute, only for sources that met the trigger. Its tools enforce that order and the confirmed scope, and a dedicated evaluation bank measures this path. Other scoped tasks, including device reconciliation, can enter the bounded LangGraph tool loop. The backend checks claims against tool evidence and checks any optional writer draft before display. Dedicated reference paths can add project or public sources.
+The outer LangGraph routes questions and executes the confirmed scope. Within that scope, summaries, coverage checks and ordinary comparisons use deterministic tools. Deep Agents handles conditional analyses, where the next step depends on an earlier result: it checks the trigger metric, then decides which follow-up associations to compute, only for sources that met the trigger. Its tools enforce that order and the confirmed scope, and a dedicated evaluation bank measures this path. For an explicit single-day, single-metric device comparison across all sources, the synthetic Gemini workflow runs a fixed tool plan through the same scope checks and verifier. Other scoped tasks can enter the bounded LangGraph tool loop. The backend checks claims against tool evidence and checks any optional writer draft before display. Dedicated reference paths can add project or public sources.
 
 External agents can use the same record tools through an MCP server at `/mcp`. Hosted agents such as ChatGPT connect with OAuth 2.1 (dynamic registration, a consent page, PKCE) to the synthetic demo account and a private journal per connection; header-based clients use a HealthOps token. `verify_claim` and `verify_trend` let the agent check a number or a change against the records before stating it, and two write tools log or delete reported workouts and meals. [MCP server](docs/mcp.md)
 
@@ -43,7 +45,23 @@ External agents can use the same record tools through an MCP server at `/mcp`. H
 
 On pushes and pull requests, CI builds the service images, runs lint checks, exercises FastAPI against PostgreSQL, and tests the web gateway and Chromium user journeys. Every service enforces a **70%** line-coverage gate; on the latest inventory each service is between **80% and 99.6%**. Each run publishes test results and coverage artifacts. [Test commands and reports](docs/testing.md) · [Coverage inventory and untested functions](docs/evidence/ms5-coverage-20261210.md)
 
-Live model evaluation runs separately from CI, and every release to the GKE showcase must pass it as a gate. The 133 synthetic live cases cover tool selection, compound journal questions, multilingual journal journeys, workout-date lookups and 10 conditional analyses on the Deep Agents path. The harness is model-agnostic: on December 6 the same cases ran on three models through the same pipeline.
+Live model evaluation runs separately from CI. Each release to the GKE showcase must pass a [single-run evaluation gate](docs/evaluation.md#release-gate). The 133 synthetic cases cover tool selection, compound journal questions, multilingual journal journeys, workout-date lookups and 10 conditional analyses on the Deep Agents path.
+
+### Assistant reliability over five runs
+
+On December 17, 2026, we evaluated [`e72bf04`](https://github.com/HuihanCui/ac215_Megatron/commit/e72bf04b2f550ec5c0e62f20b710149c241b6fa6) with Gemini 3.5 Flash-Lite on Vertex AI and the optional answer writer enabled. Five staggered runs used separate synthetic databases. Each task received one verdict per run, including tasks with multiple turns.
+
+| Measure | What counted as a pass | Result |
+|---|---|---:|
+| **pass@5** | The task succeeded at least once in five runs | **128/133 (96.24%)** |
+| **pass^5** | The task succeeded in all five runs | **118/133 (88.72%)** |
+| Mean pass rate | Successful trials across all tasks and runs | **623/665 (93.68%)** |
+
+Ten tasks had mixed outcomes and five failed every time. The graders measure task completion. For example, all 50 device comparisons passed, including one where the writer fell back to a verified summary. [Repeated trial method](docs/evaluation.md#repeated-trials) · [Scoring code](src/api-service/scripts/pass_at_k.py)
+
+### Single-run model comparison
+
+On December 6, 2026, we ran the same 133 cases once per model configuration through the same pipeline.
 
 | Model | Pass rate (Wilson 95%) | p50 | p95 | Cost per 1,000 requests |
 |---|---:|---:|---:|---:|
@@ -100,7 +118,7 @@ then repeat with one replica. Rerunning the bootstrap restores the configured mi
 
 The live demo runs on GKE at a reserved static address with a Google-managed certificate: two API and two web Pods on one e2-standard-2 node, PostgreSQL on a persistent volume, and Vertex AI access through Workload Identity with no key file. The API image bundles the same checksum-pinned [v0.3 reconciliation model](docs/evidence/model-replacement-cloud-20261203.md) that the release gate evaluates. An earlier GKE run verified migrations, persistent storage and visitor isolation. During a two-minute readiness load test, the Horizontal Pod Autoscaler increased the API from **two to four ready Pods**. This exercise measured API CPU scaling; concurrent Gemini requests and database writes need separate load tests. [GKE run and observed scaling events](docs/evidence/gke-vertex-20261202.md)
 
-Every merge to `main` deploys the GKE showcase through continuous delivery. After CI passes, the [delivery workflow](.github/workflows/cd.yml) runs the 133-case live evaluation as a release gate (a paired McNemar test against the committed baseline and a p95 latency limit) while it builds the images; the release then migrates the database, rolls out the new images, verifies a live answer and restores the previous images if verification fails. The first release from `main` ran on 2026-12-06. [First release and its checks](docs/evidence/cd-first-release-20261206.md) · [Release gate](docs/evaluation.md#release-gate)
+After CI passes on `main`, the [delivery workflow](.github/workflows/cd.yml) builds the images and runs the 133-case live evaluation in parallel. If the evaluation gate blocks a release, the previous version stays live. If it passes, the workflow migrates the database, rolls out the new images, verifies a live answer and restores the previous images if verification fails. The first release from `main` ran on 2026-12-06. [First release and its checks](docs/evidence/cd-first-release-20261206.md) · [Release gate](docs/evaluation.md#release-gate)
 
 ## Model retraining
 

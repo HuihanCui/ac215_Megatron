@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from functools import wraps
 from uuid import uuid4
 
+import httpx
 from pydantic import BaseModel, Field
 
 from healthops import tracing
@@ -64,7 +65,16 @@ def span(stage):
         try:
             yield item
         except BaseException as exc:
-            item.outcome = "cancelled" if isinstance(exc, asyncio.CancelledError) else "error"
+            # A deadline inside the span raises TimeoutError. An outer deadline only
+            # cancels this stage. Model adapters wrap HTTPX failures with an explicit cause.
+            if isinstance(exc, asyncio.CancelledError):
+                item.outcome = "cancelled"
+            elif isinstance(exc, (TimeoutError, httpx.TimeoutException)) or isinstance(
+                exc.__cause__, httpx.TimeoutException
+            ):
+                item.outcome = "timeout"
+            else:
+                item.outcome = "error"
             raise
         finally:
             item.duration_ms = round((time.perf_counter() - started) * 1000, 3)

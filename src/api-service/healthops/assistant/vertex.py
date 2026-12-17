@@ -6,7 +6,9 @@ request shape, structured-output subset and authentication.
 """
 
 import asyncio
+import os
 import re
+from functools import lru_cache
 from threading import Lock
 
 import google.auth
@@ -14,6 +16,33 @@ from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import Request
 
 from healthops.assistant.model import ModelCapabilities, ModelError, OpenAICompatibleChatModel
+from healthops.timing import span
+
+
+class _ApplicationIdentity:
+    """Share ADC discovery and refresh within a worker, never request headers or model data."""
+
+    def __init__(self):
+        self.credentials = None
+        self.lock = Lock()
+
+    def headers(self, url):
+        headers = {}
+        with self.lock:
+            if self.credentials is None:
+                self.credentials, _ = google.auth.default(
+                    scopes=["https://www.googleapis.com/auth/cloud-platform"]
+                )
+            # The auth library refreshes expiring credentials and applies fresh headers.
+            self.credentials.before_request(Request(), "POST", url, headers)
+        return headers
+
+
+@lru_cache(maxsize=8)
+def _application_identity(pid, project, adc_path, cloud_config):
+    # Application credentials belong to the service process, not an end-user account.
+    # Do not share an inherited lock across workers or pool different credential sources.
+    return _ApplicationIdentity()
 
 
 class VertexChatModel(OpenAICompatibleChatModel):
@@ -47,24 +76,22 @@ class VertexChatModel(OpenAICompatibleChatModel):
         self.capabilities = ModelCapabilities(
             required_tool_choice=model.startswith("google/gemini-"), schema_subset=True
         )
-        self._credentials = None
-        self._lock = Lock()
+        self._identity = _application_identity(
+            os.getpid(),
+            project,
+            os.getenv("GOOGLE_APPLICATION_CREDENTIALS"),
+            os.getenv("CLOUDSDK_CONFIG"),
+        )
 
     def _auth_headers(self):
-        headers = {}
         try:
-            with self._lock:
-                if self._credentials is None:
-                    self._credentials, _ = google.auth.default(
-                        scopes=["https://www.googleapis.com/auth/cloud-platform"]
-                    )
-                self._credentials.before_request(Request(), "POST", self._completion_url, headers)
+            return self._identity.headers(self._completion_url)
         except GoogleAuthError as exc:
             raise ModelError("Vertex application default credentials unavailable") from exc
-        return headers
 
     async def request_headers(self):
-        return await asyncio.to_thread(self._auth_headers)
+        with span("vertex_auth"):
+            return await asyncio.to_thread(self._auth_headers)
 
     async def langchain_model(self, *, max_tokens: int):
         if not self._model.startswith("google/gemini-"):
@@ -74,6 +101,10 @@ class VertexChatModel(OpenAICompatibleChatModel):
         from langchain_google_genai import ChatGoogleGenerativeAI
 
         effort = {"reasoning_effort": self._reasoning_effort} if self._reasoning_effort else {}
+        # Routing already authenticated in the normal path. Avoid repeating discovery
+        # and a second cold token exchange inside the Deep Agents deadline.
+        if self._identity.credentials is not None:
+            effort["credentials"] = self._identity.credentials
         return ChatGoogleGenerativeAI(
             model=self._model.removeprefix("google/"),
             vertexai=True,
