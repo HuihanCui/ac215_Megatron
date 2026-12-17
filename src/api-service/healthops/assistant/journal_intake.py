@@ -317,11 +317,13 @@ def offline_workout_metric(question):
     if not re.search(r"[?？]|^\u770b\u770b|^\u67e5\u770b|^check|^compare", question, re.I):
         return None
     names = [(alias, activity) for activity, aliases in EXERCISES.items() for alias in aliases]
+    # "Three days in a row" describes a streak, not a rowing exercise.
+    exercise_text = re.sub(r"\bin a row\b", "", question, flags=re.I)
     exercise = next(
         (
             (alias, activity)
             for alias, activity in sorted(names, key=lambda x: -len(x[0]))
-            if re.search(r"(?<![a-z])" + re.escape(alias) + r"(?![a-z])", question, re.I)
+            if re.search(r"(?<![a-z])" + re.escape(alias) + r"(?![a-z])", exercise_text, re.I)
         ),
         None,
     )

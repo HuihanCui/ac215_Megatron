@@ -45,10 +45,16 @@ duration.
 
 The day must be on or before today in the request's IANA timezone (default UTC). A nonblank
 note and the original kind (`meal` or `workout`) are required. `activity` defaults to
-`unknown` and must be a catalog ID. Meals use `unknown`. For a workout, an exact exercise
-name can resolve an unspecified activity. Omitting `duration_text` or sending `null`
-clears the saved duration. A successful edit returns HTTP 200 with the saved fields and the
-same ID. Invalid fields return 422 and changing the entry's kind returns 409.
+`unknown` and must be a catalog ID. Meals use `unknown`. Omitting `duration_text` or sending
+`null` clears the saved duration. A successful edit returns HTTP 200 with the saved fields
+and the same ID. Invalid fields return 422 and changing the entry's kind returns 409.
+
+When replacing a workout note, send `activity: "unknown"` to detect the activity again.
+For example, `three squats` resolves to `squat` and `squats and pull-ups` resolves to
+`mixed_workout`. A recognized note supersedes the previous activity even if an older
+client resubmits it. A conflicting **new** selection returns 422 without changing the
+entry. For a custom note with no match, an explicit activity supplies the mapping.
+Reading the journal also resolves older mismatched entries without writing to the database.
 
 DELETE takes no body and returns HTTP 200 with `{"id":"<entry UUID>","deleted":1}`.
 Both operations return 404 for a missing entry or one belonging to another owner, including

@@ -16,6 +16,12 @@ from healthops.tools.local_days import ToolInputError
 router = APIRouter(prefix="/v1/journal")
 REGIONS = {
     "general_workout": [],
+    "mixed_workout": [],
+    "chest_training": ["chest"],
+    "shoulder_training": ["shoulders"],
+    "pullup": ["lats", "biceps"],
+    "lunge": ["quads", "glutes"],
+    "lateral_raise": ["shoulders"],
     "core_training": ["core"],
     "bench_press": ["chest", "triceps", "shoulders"],
     "squat": ["quads", "glutes"],
@@ -64,32 +70,19 @@ MUSCLE_NAMES = {
 }
 
 
-def workout_regions(activity, note):
+def _named_muscles(note):
     # Match standalone Latin names and adjacent CJK names in the saved source excerpt.
     named = []
     excluded = set()
     for region, aliases in MUSCLE_NAMES.items():
         pattern = r"(?<![a-z])(?:" + aliases + r")(?![a-z])"
         for match in re.finditer(pattern, note, re.I):
-            prefix = note[: match.start()]
-            if re.search(
-                r"(?:\b(?:not|except|sans|sin|senza)\s+|\u6ca1\u7ec3|\u6ca1\u505a|\u4e0d\u7ec3|\u9664\u4e86)$",
-                prefix,
-                re.I,
-            ):
+            if _negated(note[: match.start()]):
                 excluded.add(region)
                 continue
             named.append(region)
             break
-    if named:
-        return named
-    if activity in {"leg_training", "back_training", "general_workout"} and not excluded:
-        # Older records can carry a broad catalog ID alongside an exact movement name.
-        activity = EXACT_EXERCISES.get(note.strip().casefold(), activity)
-    regions = REGIONS[activity]
-    if excluded and len(regions) == 1 and regions[0] in BROAD_REGIONS:
-        regions = BROAD_REGIONS[regions[0]]
-    return [region for region in regions if region not in excluded]
+    return named, excluded
 
 
 class EntryFields(BaseModel, extra="forbid"):
@@ -107,13 +100,18 @@ class EntryFields(BaseModel, extra="forbid"):
             or (self.kind == "meal" and self.activity != "unknown")
         ):
             raise ValueError("Check the entry and exercise selection")
-        if self.kind == "workout" and self.activity in {"unknown", "general_workout"}:
-            self.activity = EXACT_EXERCISES.get(self.note.strip().casefold(), self.activity)
         return self
 
 
 class Entry(EntryFields, extra="ignore"):
     id: UUID
+
+    @model_validator(mode="after")
+    def normalize_workout(self):
+        # Run on both writes and reads so previously mismatched rows also display correctly.
+        if self.kind == "workout":
+            self.activity = resolve_exercise(self.note, self.activity)
+        return self
 
 
 def check_journal_day(day: date, timezone: str):
@@ -154,14 +152,23 @@ def edit_event(
     check_write_mode(request)
     check_journal_day(entry.day, timezone)
     key = {"uid": visitor_owner(request, session, user), "id": entry_id}
-    kind = session.scalar(
-        text("SELECT kind FROM journal_events WHERE user_id=:uid AND id=:id FOR UPDATE"), key
-    )
-    if kind is None:
+    saved = session.execute(
+        text("SELECT kind, activity FROM journal_events WHERE user_id=:uid AND id=:id FOR UPDATE"),
+        key,
+    ).one_or_none()
+    if saved is None:
         raise HTTPException(404, "Journal entry not found.")
-    if kind != entry.kind:
+    if saved.kind != entry.kind:
         raise HTTPException(409, "The kind of a saved journal entry cannot be changed.")
-    values = entry.model_dump()
+    updated = Entry(id=entry_id, **entry.model_dump())
+    # Older clients submit the previous dropdown value when replacing the note.
+    # If the user actually picked a conflicting new activity, let them resolve it.
+    if entry.activity not in {"unknown", saved.activity, updated.activity}:
+        raise HTTPException(
+            422,
+            "The note describes a different workout. Update the note or select Detect from note.",
+        )
+    values = updated.model_dump(exclude={"id"})
     session.execute(
         text(
             "UPDATE journal_events SET day=:day, note=:note, activity=:activity, "
@@ -170,7 +177,7 @@ def edit_event(
         key | values,
     )
     session.commit()
-    return Entry(id=entry_id, **values)
+    return updated
 
 
 @router.delete("/events/{entry_id}")
@@ -379,17 +386,51 @@ VOCAB = {
     ),
     "es": ("ayer|hoy", "hice", "comí", "la semana pasada", "pierna"),
 }
+
+
+def _forms(*names):
+    """English movement names in the singular and plural, also used by offline queries."""
+    return tuple(
+        form for name in names for form in (name, name + ("es" if name.endswith("press") else "s"))
+    )
+
+
 EXERCISES = {
+    "chest_training": (
+        "upper chest",
+        "chest day",
+        "chest training",
+        "chest workout",
+        "trained chest",
+        "\u7ec3\u80f8",
+        "\u80f8\u90e8\u8bad\u7ec3",
+    ),
+    "shoulder_training": (
+        "shoulder day",
+        "shoulder training",
+        "shoulder workout",
+        "trained shoulders",
+        "trained shoulder",
+        "\u7ec3\u80a9",
+        "\u80a9\u90e8\u8bad\u7ec3",
+    ),
+    "pullup": (
+        *_forms("pull-up", "pull up", "pullup", "chin-up", "chin up", "chinup"),
+        "\u5f15\u4f53\u5411\u4e0a",
+    ),
+    "lunge": (*_forms("lunge"), "\u5f13\u6b65"),
+    "lateral_raise": (*_forms("lateral raise"), "\u4fa7\u5e73\u4e3e"),
     "core_training": (
         "\u8179\u808c",
         "\u6838\u5fc3\u8bad\u7ec3",
         "ab workout",
         "abdominal workout",
         "core workout",
+        "core training",
     ),
     "bench_press": (
         "\u5367\u63a8",
-        "bench press",
+        *_forms("bench press"),
         "press de banca",
         "panca piana",
         "développé couché",
@@ -397,37 +438,46 @@ EXERCISES = {
     "general_workout": ("\u5065\u8eab",),
     "seated_calf_raise": (
         "\u5750\u59ff\u63d0\u8e35",
-        "seated calf raise",
+        *_forms("seated calf raise"),
         "elevaciones de talones sentado",
         "calf raise da seduto",
         "mollets assis",
     ),
     "calf_raise": (
         "\u63d0\u8e35",
-        "calf raise",
+        *_forms("calf raise"),
         "elevaciones de talones",
-        "calf raise",
         "extensions des mollets",
     ),
-    "squat": ("\u6df1\u8e72", "squat", "sentadilla", "accosciata"),
-    "pushup": ("\u4fef\u5367\u6491", "push-up", "pushup", "flexiones", "piegamenti", "pompes"),
-    "row": ("\u5212\u8239", "rows", "rematore", "remo", "rowing"),
-    "plank": ("\u5e73\u677f\u652f\u6491", "plank", "plancha", "gainage"),
-    "leg_curl": ("\u817f\u5f2f\u4e3e", "leg curl", "curl femoral", "curl des jambes"),
+    "squat": ("\u6df1\u8e72", *_forms("squat"), "sentadilla", "sentadillas", "accosciata"),
+    "pushup": (
+        "\u4fef\u5367\u6491",
+        *_forms("push-up", "push up", "pushup"),
+        "flexiones",
+        "piegamenti",
+        "pompes",
+    ),
+    "row": ("\u5212\u8239", "row", "rows", "rematore", "remo", "rowing"),
+    "plank": ("\u5e73\u677f\u652f\u6491", *_forms("plank"), "plancha", "gainage"),
+    "leg_curl": ("\u817f\u5f2f\u4e3e", *_forms("leg curl"), "curl femoral", "curl des jambes"),
     "shoulder_press": (
         "\u80a9\u63a8",
         "\u63a8\u80a9",
-        "shoulder press",
+        *_forms("shoulder press", "overhead press", "military press"),
         "press de hombro",
         "développé épaules",
     ),
-    "deadlift": ("\u786c\u62c9", "deadlift", "peso muerto", "stacco da terra", "soulevé de terre"),
-    "shrug": ("\u8038\u80a9", "shrug", "haussement d’épaules"),
-    "curl": ("\u5f2f\u4e3e", "curl"),
+    "deadlift": (
+        "\u786c\u62c9",
+        *_forms("deadlift"),
+        "peso muerto",
+        "stacco da terra",
+        "soulevé de terre",
+    ),
+    "shrug": ("\u8038\u80a9", *_forms("shrug"), "haussement d’épaules"),
+    "curl": ("\u5f2f\u4e3e", *_forms("curl")),
     "lat_pulldown": (
-        "lat pulldown",
-        "lat pull-down",
-        "lat pull down",
+        *_forms("lat pulldown", "lat pull-down", "lat pull down"),
         "\u9ad8\u4f4d\u4e0b\u62c9",
         "jalón al pecho",
         "lat machine",
@@ -448,6 +498,9 @@ EXERCISES = {
         "\u817f\u90e8\u8bad\u7ec3",
         "\u817f",
         "leg day",
+        "leg training",
+        "leg workout",
+        "trained legs",
         "legs",
         "piernas",
         "gambe",
@@ -456,24 +509,121 @@ EXERCISES = {
 }
 
 
-# Historical entries can carry a bare exercise name with no specific activity ID.
-# Only a whole catalog alias is sufficient to refine such a record on read or write.
-EXACT_EXERCISES = {
-    alias.casefold(): name for name, aliases in EXERCISES.items() for alias in aliases
+def _phrase(text):
+    return re.sub(r"[\s\u2010-\u2015-]+", " ", text.casefold()).strip()
+
+
+# Longest match first, so a seated calf raise is not also a standing calf raise.
+_ALIASES = {_phrase(alias): name for name, aliases in EXERCISES.items() for alias in aliases}
+
+
+def _catalog_pattern(broad):
+    names = [
+        alias
+        for alias, name in _ALIASES.items()
+        if name.endswith(("_training", "_workout")) == broad
+    ]
+    return re.compile(
+        r"(?<![a-z])(?:"
+        + "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
+        + r")(?![a-z])"
+    )
+
+
+_MOVEMENTS = _catalog_pattern(broad=False)
+_SESSIONS = _catalog_pattern(broad=True)
+# Only interpret a bare "back" as a workout in a label or an explicit training phrase.
+_AREAS = {
+    "chest": "chest_training",
+    "shoulder": "shoulder_training",
+    "shoulders": "shoulder_training",
+    "back": "back_training",
+    "leg": "leg_training",
+    "legs": "leg_training",
+    "core": "core_training",
+    "\u80cc": "back_training",
+    "\u80f8": "chest_training",
+    "\u80a9": "shoulder_training",
+    "\u80a9\u8180": "shoulder_training",
 }
 
 
-def resolve_exercise(description):
-    phrase = description.casefold()
-    if phrase.strip() in {"back", "\u80cc"}:
-        return "back_training"
-    matches = [
-        (name not in {"back_training", "leg_training", "general_workout"}, len(alias), name)
-        for name, aliases in EXERCISES.items()
-        for alias in aliases
-        if alias in phrase
-    ]
-    return max(matches)[-1] if matches else "unknown"
+def _negated(prefix):
+    return re.search(
+        r"(?:\b(?:no|not|never|didn['’]t|except|without|skipped|sans|sin|senza)\s+"
+        r"(?:(?:do|train|work|my|any)\s+)*|\u6ca1\u7ec3|\u6ca1\u505a|\u4e0d\u7ec3|\u9664\u4e86)$",
+        prefix,
+        re.I,
+    )
+
+
+def workout_activities(note):
+    # Prefer a precise movement to a body area in the same clause ("back squats",
+    # "trained shoulder press"). Separate clauses can describe several movements.
+    phrase = re.sub(r"\bin a row\b", "", _phrase(note))
+    found = []
+    for part in re.split(r"\s*(?:[,;/&+]|、|\band\b)\s*", phrase):
+        part = part.strip(".! ")
+        for pattern in (_MOVEMENTS, _SESSIONS):
+            matches = [
+                _ALIASES[m[0]] for m in pattern.finditer(part) if not _negated(part[: m.start()])
+            ]
+            if matches:
+                found.extend(matches)
+                break
+        else:
+            area = re.sub(r"^(?:\u6211)?\u7ec3\u4e86", "", part)
+            trained = re.search(
+                r"\b(?:trained|train|training|worked(?: on)?|did) (?:my )?([a-z]+)\b", part
+            )
+            if trained and not _negated(part[: trained.start()]):
+                area = trained[1]
+            if area in _AREAS:
+                found.append(_AREAS[area])
+    return list(dict.fromkeys(found))
+
+
+def _workout(note, fallback):
+    """Use the same evidence for the persisted activity, workout queries and the SVG."""
+    matches = workout_activities(note)
+    named, excluded = _named_muscles(note)
+    if not matches and named and not set(named).intersection(REGIONS[fallback]):
+        fallback = "general_workout"
+        for activity, areas in (
+            ("leg_training", LEG_REGIONS),
+            ("back_training", BROAD_REGIONS["whole_back"]),
+            ("chest_training", ("chest",)),
+            ("shoulder_training", ("shoulders",)),
+            ("core_training", ("core",)),
+        ):
+            if set(named).issubset(areas):
+                fallback = activity
+                break
+    activity = matches[0] if matches else fallback
+    if len(matches) > 1:
+        activity = "mixed_workout"
+    regions = list(dict.fromkeys(r for name in matches or [activity] for r in REGIONS[name]))
+    # A named muscle refines a broad session. Keep unrelated movements on the same line.
+    if named:
+        if not matches:
+            return activity, named
+        regions = [r for r in regions if set(BROAD_REGIONS.get(r, (r,))).isdisjoint(named)] + named
+    display = []
+    for region in regions:
+        members = BROAD_REGIONS.get(region, ())
+        if excluded.intersection(members):
+            display.extend(r for r in members if r not in excluded)
+        elif region not in excluded:
+            display.append(region)
+    return activity, display
+
+
+def resolve_exercise(description, fallback="unknown"):
+    return _workout(description, fallback)[0]
+
+
+def workout_regions(activity, note):
+    return _workout(note, activity)[1]
 
 
 def parse_report(question, clock, message_id):

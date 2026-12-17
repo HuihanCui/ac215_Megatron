@@ -93,6 +93,116 @@ def test_edit_and_delete_individual_visitor_entries_preserve_batch_undo(
         assert client.get(events, headers=owner, params={"day": fields["day"]}).json() == []
 
 
+@pytest.mark.parametrize(
+    "note, activity, regions",
+    [
+        ("trained chest", "chest_training", {"chest"}),
+        ("trained my chest for 30 minutes", "chest_training", {"chest"}),
+        ("Yesterday I worked on my shoulders", "shoulder_training", {"shoulders"}),
+        ("I did not train my chest", "unknown", set()),
+        ("trained back", "back_training", {"whole_back"}),
+        ("trained shoulder", "shoulder_training", {"shoulders"}),
+        ("trained shoulders", "shoulder_training", {"shoulders"}),
+        ("trained shoulder presses", "shoulder_press", {"shoulders", "triceps"}),
+        ("three squats", "squat", {"quads", "glutes"}),
+        ("3x8 barbell back squats", "squat", {"quads", "glutes"}),
+        ("I did ten push-ups in a row", "pushup", {"chest", "triceps"}),
+        ("3 sets of push ups", "pushup", {"chest", "triceps"}),
+        ("I did not do squats; I did pushups", "pushup", {"chest", "triceps"}),
+        ("5 wide-grip PULL\u2011UPS", "pullup", {"lats", "biceps"}),
+        ("weighted pullups", "pullup", {"lats", "biceps"}),
+        ("three sets of dumbbell lateral raises", "lateral_raise", {"shoulders"}),
+        ("leg curls", "leg_curl", {"hamstrings"}),
+        ("seated calf raises", "seated_calf_raise", {"soleus", "gastrocnemius"}),
+        ("trained back and biceps", "back_training", {"whole_back", "biceps"}),
+        ("squats and pull-ups", "mixed_workout", {"quads", "glutes", "lats", "biceps"}),
+        ("push-ups and biceps curls", "mixed_workout", {"chest", "triceps", "biceps"}),
+        ("\u7ec3\u4e86\u80f8", "chest_training", {"chest"}),
+        ("\u7ec3\u4e86\u80a9\u8180", "shoulder_training", {"shoulders"}),
+        ("\u5f15\u4f53\u5411\u4e0a", "pullup", {"lats", "biceps"}),
+        ("went back to the gym", "unknown", set()),
+        ("squatter browsed a book", "unknown", set()),
+    ],
+)
+def test_workout_note_resolution(note, activity, regions):
+    from healthops.journal import resolve_exercise, workout_regions
+
+    assert resolve_exercise(note) == activity
+    assert set(workout_regions(activity, note)) == regions
+
+
+def test_offline_workout_query_distinguishes_rows_from_streaks():
+    from healthops.assistant.journal_intake import offline_workout_metric
+
+    assert offline_workout_metric("Did I sleep well three days in a row last week?") is None
+    query = offline_workout_metric("How was my sleep after barbell rows last week?")
+    assert query.activity == "row"
+
+
+def test_workout_edit_repairs_stale_activity_and_changes_workout_days(client, credentials, engine):
+    from datetime import date
+
+    from sqlalchemy import text
+    from sqlalchemy.orm import Session
+
+    from healthops.assistant.workout_metrics import workout_rows
+    from healthops.tools.local_days import LocalDayWindow
+
+    headers = credentials[0]
+    path = "/v1/journal/events"
+    entry_id = str(uuid4())
+    fields = dict(kind="workout", day="2026-11-29", note="trained legs", activity="leg_training")
+    client.post(path, headers=headers, json=fields | {"id": entry_id}).raise_for_status()
+    # Simulate a row saved by the old editor, without a migration or a new PUT.
+    with engine.begin() as conn:
+        owner = conn.scalar(
+            text("UPDATE journal_events SET note='trained chest' WHERE id=:id RETURNING user_id"),
+            {"id": entry_id},
+        )
+
+    def read():
+        (row,) = client.get(path, params={"day": fields["day"]}, headers=headers).json()
+        return row
+
+    assert read()["activity"] == "chest_training"
+    window = LocalDayWindow.from_dates("UTC", date(2026, 11, 29), date(2026, 11, 29), 1)
+    with Session(engine) as session:
+        assert not workout_rows(session, owner, window, "leg_training", "legs")
+        assert len(workout_rows(session, owner, window, "chest_training", "chest")) == 1
+
+    # An older client still sends the original dropdown value when it changes the note.
+    url = f"{path}/{entry_id}"
+    changed = fields | {"note": "trained shoulder", "duration_text": "20 minutes"}
+    result = client.put(url, headers=headers, json=changed)
+    assert result.json()["activity"] == "shoulder_training"
+    assert read()["regions"] == ["shoulders"]
+    with engine.connect() as conn:
+        assert (
+            conn.scalar(text("SELECT activity FROM journal_events WHERE id=:id"), {"id": entry_id})
+            == "shoulder_training"
+        )
+
+    # A conflict must leave the original record intact.
+    conflict = changed | {"activity": "plank"}
+    assert client.put(url, headers=headers, json=conflict).status_code == 422
+    assert read()["activity"] == "shoulder_training"
+
+    custom = changed | {"note": "Custom movement", "activity": "unknown"}
+    client.put(url, headers=headers, json=custom).raise_for_status()
+    assert read() == custom | {"id": entry_id, "regions": []}
+    client.put(url, headers=headers, json=custom | {"activity": "squat"}).raise_for_status()
+    assert read() == custom | {"id": entry_id, "activity": "squat", "regions": ["quads", "glutes"]}
+
+    # Mixed entries count once for each matching movement and broad training area.
+    mixed = custom | {"note": "10 push-ups and 5 pull-ups"}
+    client.put(url, headers=headers, json=mixed).raise_for_status()
+    assert read()["activity"] == "mixed_workout"
+    with Session(engine) as session:
+        for activity in ("pushup", "pullup", "chest_training", "back_training"):
+            assert len(workout_rows(session, owner, window, activity, "")) == 1
+        assert not workout_rows(session, owner, window, "squat", "squat")
+
+
 def test_entry_update_rejects_invalid_edits_without_changing_the_saved_row(client, credentials):
     events = "/v1/journal/events"
     headers = credentials[0]

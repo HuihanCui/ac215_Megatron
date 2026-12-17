@@ -154,13 +154,11 @@ def test_google_health_hrv_comparison_uses_recorded_daily_summaries(page):
     expect(card).to_contain_text("Difference: 2.59 ms (higher)")
 
 
-def log_workout_and_meal(page):
+def log_workout_and_meal(page, question="Today I did bench press and I ate noodles."):
     from playwright.sync_api import expect
 
     page.goto(BASE + "/#ask")
-    page.get_by_label("Ask a question or add a detail").fill(
-        "Today I did bench press and I ate noodles."
-    )
+    page.get_by_label("Ask a question or add a detail").fill(question)
     page.get_by_role("button", name="Send question", exact=True).click()
     expect(page.locator(".answer-text")).to_contain_text("Saved")
     expect(page.get_by_role("button", name="Undo", exact=True)).to_be_visible()
@@ -244,6 +242,127 @@ def test_edit_and_delete_individual_journal_entries_after_reload(page):
     expect(entries).to_have_count(0)
     expect(page.locator(".body-stage .logged")).to_have_count(0)
     expect(page.locator("#jweek .has-entry[aria-pressed=true]")).to_have_count(0)
+
+
+def remove_workout_and_meal(page):
+    """The local test server shares one synthetic account across browser contexts."""
+    from playwright.sync_api import expect
+
+    entries = page.locator("#jentries li")
+    for label in ("Workout", "Meal"):
+        entry = entries.filter(has_text=label)
+        entry.get_by_role("button", name="Delete").click()
+        page.get_by_role("dialog").get_by_role("button", name="Delete entry").click()
+        expect(entry).to_have_count(0)
+    expect(page.locator("#jstatus")).to_have_text("0 entries")
+
+
+def test_workout_note_edits_update_title_and_body_map_together(page):
+    """Repeatedly correct one workout without touching Activity or the meal."""
+    from playwright.sync_api import expect
+
+    log_workout_and_meal(page, "Yesterday I trained legs and I ate noodles.")
+    page.locator(".answer a[href='#journal']").click()
+    entries = page.locator("#jentries li")
+    workout = entries.filter(has_text="Workout")
+    dialog = page.get_by_role("dialog")
+    note = dialog.get_by_label("Note")
+    save = dialog.get_by_role("button", name="Save changes")
+
+    def check_workout(title, *regions):
+        expect(workout.locator("strong")).to_have_text(f"Workout · {title}")
+        expect(entries).to_have_count(2)
+        expect(entries.filter(has_text="noodles")).to_be_visible()
+        # Check the entire set so a highlight left over from an earlier edit also fails.
+        active = page.locator(".body-stage .logged").all()
+        assert {path.get_attribute("data-region") for path in active} == {"digestive", *regions}
+
+    check_workout("Leg training", "quads", "glutes", "hamstrings", "gastrocnemius", "soleus")
+    day = page.locator("#jday").input_value()
+    # Replacing just the note must switch both the title and all active regions.
+    workout.get_by_role("button", name="Edit").click()
+    note.fill("train back")
+    save.click()
+    check_workout("Back training", "lats", "traps", "lower_back")
+    # A subsequent change via the dropdown can replace that simple label, too.
+    workout.get_by_role("button", name="Edit").click()
+    dialog.get_by_label("Activity").select_option("leg_training")
+    expect(note).to_have_value("Leg training")
+    save.click()
+    check_workout("Leg training", "quads", "glutes", "hamstrings", "gastrocnemius", "soleus")
+    for text, title, regions in [
+        ("trained chest", "Chest training", ("chest",)),
+        ("trained back", "Back training", ("lats", "traps", "lower_back")),
+        ("trained shoulder", "Shoulder training", ("shoulders",)),
+        ("three squats", "Squat", ("quads", "glutes")),
+        ("push-ups", "Push-up", ("chest", "triceps")),
+        ("pull-ups", "Pull-up", ("lats", "biceps")),
+    ]:
+        workout.get_by_role("button", name="Edit").click()
+        note.fill(text)
+        save.click()
+        expect(workout.get_by_text(text, exact=True)).to_be_visible()
+        check_workout(title, *regions)
+        if text in {"trained chest", "trained back", "trained shoulder"}:
+            screenshot(page, text.replace(" ", "-"))
+
+    page.reload()
+    expect(page.locator("#jweek button")).to_have_count(7)
+    page.locator("#jday").fill(day)
+    check_workout("Pull-up", "lats", "biceps")
+    workout.get_by_role("button", name="Edit").click()
+    expect(note).to_have_value("pull-ups")
+    activity = dialog.get_by_label("Activity")
+    expect(activity.locator("option:checked")).to_have_text("Pull-up")
+    activity.select_option(label="Plank")
+    expect(note).to_have_value("Plank")
+    save.click()
+    check_workout("Plank", "core")
+    remove_workout_and_meal(page)
+
+
+def test_workout_unrecognized_note_and_manual_selection(page):
+    """A replacement note must not silently keep the old exercise."""
+    from playwright.sync_api import expect
+
+    log_workout_and_meal(page)
+    page.locator(".answer a[href='#journal']").click()
+    workout = page.locator("#jentries li").filter(has_text="Workout")
+    edit = workout.get_by_role("button", name="Edit")
+    dialog = page.get_by_role("dialog")
+    note = dialog.get_by_label("Note")
+    activity = dialog.get_by_label("Activity")
+    save = dialog.get_by_role("button", name="Save changes")
+    edit.click()
+    note.fill("My custom drill 3x8")
+    expect(activity).to_have_value("unknown")
+    save.click()
+    expect(workout).to_contain_text("No muscle match")
+    expect(page.locator(".body-stage .logged")).to_have_count(1)
+    expect(page.locator('[data-region="digestive"].logged')).to_be_visible()
+    edit.click()
+    activity.select_option("shoulder_training")
+    expect(note).to_have_value("My custom drill 3x8")
+    save.click()
+    expect(workout.locator("strong")).to_have_text("Workout · Shoulder training")
+    expect(page.locator('[data-region="shoulders"].logged')).to_have_count(4)
+    page.reload()
+    expect(workout).to_contain_text("My custom drill 3x8")
+    expect(workout.locator("strong")).to_have_text("Workout · Shoulder training")
+
+    edit.click()
+    note.fill("3 sets of squats and pull-ups")
+    activity.select_option("plank")
+    save.click()
+    expect(dialog.get_by_role("alert")).to_contain_text("different workout")
+    expect(note).to_have_value("3 sets of squats and pull-ups")
+    activity.select_option(label="Detect from note")
+    save.click()
+    expect(workout.locator("strong")).to_have_text("Workout · Mixed workout")
+    expect(page.locator('[data-region="shoulders"].logged')).to_have_count(0)
+    for region in ("quads", "glutes", "lats", "biceps"):
+        expect(page.locator(f'[data-region="{region}"].logged')).to_have_count(2)
+    remove_workout_and_meal(page)
 
 
 def test_assistant_undo_still_removes_the_whole_submission(page):
