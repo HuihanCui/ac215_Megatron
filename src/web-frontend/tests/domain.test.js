@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { seriesFrom, segments, formatValue, formatNumber, shiftDate, explanationLabel,
-  clarificationReply, requestTimeoutMs } from '../web/static/domain.js';
+  clarificationReply, requestTimeoutMs, fallbackReason, comparisonPreview } from '../web/static/domain.js';
 
 test('daily totals take priority; zero, missing and unusable remain distinct', () => {
   const [series] = seriesFrom({ metric_class: 'cumulative', unit: 'count', providers: [{ provider: 'healthkit', days: [
@@ -34,6 +35,54 @@ test('generated, fallback and unknown results never claim verified prose', () =>
   assert.match(explanationLabel({ status: 'answered', explanation_status: 'verified', narrative_status: 'fallback' }), /data summary/);
   assert.match(explanationLabel({ status: 'future_status', explanation_status: 'verified' }), /not verified/);
   assert.equal(explanationLabel({ status: 'model_error', explanation_status: 'not_applicable' }), 'No explanation step');
+});
+
+const fallback = { status: 'answered', completion_status: 'complete', narrative_status: 'fallback',
+  explanation_status: 'verified', narrative_reason: 'model_unavailable_or_timeout',
+  narrative_check_reason: 'unsupported_number' };
+test('only known final writer failures appear in verified answer details', () => {
+  assert.equal(fallbackReason(fallback), 'The writer was unavailable or ran out of time.');
+  assert.equal(fallbackReason({ ...fallback, narrative_reason: 'invalid_response_shape' }),
+    'The final response had an invalid format.');
+  for (const narrative_reason of [null, undefined, 'internal error', '__proto__', 'toString'])
+    assert.equal(fallbackReason({ ...fallback, narrative_reason }), '');
+  for (const change of [{ status: 'refused' }, { narrative_status: 'generated' },
+    { explanation_status: 'unverified' }, { narrative_status: 'not_eligible' }])
+    assert.equal(fallbackReason({ ...fallback, ...change }), '');
+});
+
+const checked = JSON.parse(readFileSync(new URL('./verified-comparison.json', import.meta.url), 'utf8'));
+const { request_spec: spec, cards: [card], claims: [finding] } = checked;
+const result = card.reconciliation;
+
+test('attribution identifies the farther channel, even when channel order changes', () => {
+  const preview = comparisonPreview(checked);
+  assert.match(preview, /2026-12-14.*Google Health.*closer.*Apple Health/);
+  assert.match(preview, /which device is more accurate/);
+  assert.match(preview, /synthetic data.*clinically validated/);
+  const opposite = { ...result, attribution: 'google_health',
+    providers: [{ ...result.providers[1], value: '13000', deviation: '2360' }, result.providers[0]] };
+  assert.match(comparisonPreview({ ...checked, cards: [{ ...card, reconciliation: opposite }] }),
+    /Apple Health.*closer.*Google Health/);
+});
+
+test('never shorten mixed, incomplete, unsupported or uncertain comparisons', () => {
+  for (const change of [{ status: 'insufficient_data' }, { completion_status: 'incomplete' },
+    { narrative_status: 'generated' }, { explanation_status: 'unverified' },
+    { answer: 'Journal entry plus the device answer' }, { cards: [card, card] }, { claims: [] },
+    { claims: [{ ...finding, valid: false }] }, { cards: [{ ...card, evidence_id: 'other' }] },
+    { request_spec: { ...spec, language: 'fr' } }, { request_spec: { ...spec, intent: 'summary' } },
+    { request_spec: { ...spec, metrics: ['sleep_duration'] } },
+    { cards: [{ ...card, warnings: ['synthetic_model', 'wide_interval'] }] }])
+    assert.equal(comparisonPreview({ ...checked, ...change }), '');
+  for (const change of [{ date: '2026-12-13' }, { attribution: null }, { attribution: 'other' },
+    { q50: null }, { providers: [result.providers[0]] }, { providers: [] },
+    { providers: [result.providers[0], result.providers[0]] },
+    { providers: [result.providers[0], { ...result.providers[1], deviation: null }] },
+    { providers: [result.providers[0], { ...result.providers[1], deviation: '1608' }] },
+    { providers: [result.providers[0], { ...result.providers[1], deviation: '2400' }] },
+    { providers: [{ ...result.providers[0], value: null }, result.providers[1]] }])
+    assert.equal(comparisonPreview({ ...checked, cards: [{ ...card, reconciliation: { ...result, ...change } }] }), '');
 });
 test('clarification sends only explicit selections and preserves server reply text', () => {
   const form = { fields: [{ id: 'metrics', options: [{ id: 'steps', label: 'Steps', reply_text: 'steps' }, { id: 'sleep', label: 'Sleep', reply_text: 'sleep duration' }] }] };

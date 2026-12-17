@@ -1,7 +1,7 @@
 import { displaySourceNames, journalEntryLabel } from './domain.js';
 import { drawBody } from './body-map.js';
 import { METRICS, providerLabel, shiftDate, seriesFrom, segments, formatValue, formatNumber,
-  explanationLabel, clarificationReply, requestTimeoutMs } from './domain.js';
+  explanationLabel, fallbackReason, comparisonPreview, clarificationReply, requestTimeoutMs } from './domain.js';
 
 // Only the bundled iOS account workspace installs this handler. The bearer stays in Keychain.
 const account = window.webkit?.messageHandlers?.healthopsAccount;
@@ -555,7 +555,8 @@ function pairedPlot(series) {
 }
 
 function renderAnswer(response, target) {
-  target.replaceChildren(el('p', response.answer || 'No answer was returned.', 'answer-text'));
+  const preview = comparisonPreview(response);
+  target.replaceChildren(el('p', preview || response.answer || 'No answer was returned.', 'answer-text'));
   for (const day of new Set((response.journal_evidence || []).map(row => row.day))) {
     const link = el('a', day + ' · Workouts & meals'); link.href = '#journal';
     link.onclick = () => { $('jday').value = day; };
@@ -608,7 +609,10 @@ function renderAnswer(response, target) {
       : response.narrative_status.replaceAll('_', ' ');
     const label = response.narrative_status === 'not_eligible' ? 'Writer' : 'Writer status';
     details.append(el('p', `${label}: ${status}`, 'muted'));
+    const reason = fallbackReason(response);
+    if (reason) details.append(el('p', reason, 'muted'));
   }
+  if (preview) details.append(el('h4', 'Full checked summary'), el('p', response.answer));
   if (response.disclaimer) details.append(el('p', response.disclaimer, 'muted'));
   target.append(details);
 }

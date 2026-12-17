@@ -587,6 +587,31 @@ def test_answer_details_distinguish_writer_from_router(page, status, label):
     expect(page.get_by_text(f"Writer status: {status}", exact=True)).to_be_visible()
 
 
+def test_verified_comparison_shows_preview_and_keeps_checked_summary(page):
+    from playwright.sync_api import expect
+
+    connect(page)
+    response = json.loads(Path(__file__).with_name("verified-comparison.json").read_text())
+    page.route("**/api/v1/assistant/ask", lambda route: route.fulfill(json=response))
+    page.get_by_role("link", name="Ask your assistant", exact=True).first.click()
+    page.get_by_label("Ask a question or add a detail").fill(
+        "For my step counts yesterday, which device should I trust?"
+    )
+    page.get_by_role("button", name="Send question", exact=True).click()
+    expect(page.locator(".answer-text")).to_contain_text("Google Health was closer")
+    expect(page.locator(".answer-meta")).to_contain_text("checked data summary shown")
+    full = page.get_by_text(response["answer"], exact=True)
+    expect(full).to_be_hidden()
+    page.get_by_text("Answer details", exact=True).click()
+    expect(page.get_by_text("The writer was unavailable or ran out of time.")).to_be_visible()
+    expect(full).to_be_visible()
+    page.get_by_text("Evidence and sources (1)", exact=True).click()
+    evidence = page.locator(".evidence-card")
+    expect(evidence).to_contain_text(response["cards"][0]["text"])
+    for warning in response["cards"][0]["warning_text"]:
+        expect(evidence).to_contain_text(warning)
+
+
 def test_vllm_timings_display_without_ollama_prefill(page):
     from playwright.sync_api import expect
 

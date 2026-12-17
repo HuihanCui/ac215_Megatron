@@ -58,9 +58,13 @@ export function formatValue(raw, unit) {
   if (unit === 's') return `${Math.floor(n / 3600)} h ${Math.floor(n % 3600 / 60)} min`;
   return `${formatNumber(raw)} ${unit === 'count' ? 'steps' : unit}`;
 }
+function checkedFallback(response) {
+  return ['answered', 'insufficient_data'].includes(response.status) &&
+    response.narrative_status === 'fallback' && response.explanation_status === 'verified';
+}
 export function explanationLabel(response) {
   const eligible = ['answered', 'insufficient_data'].includes(response.status);
-  if (eligible && response.narrative_status === 'fallback' && response.explanation_status === 'verified')
+  if (checkedFallback(response))
     return 'AI explanation unavailable · checked data summary shown';
   if (response.status === 'answered' && response.explanation_status === 'verified')
     return response.cards?.some(c => c.kind === 'reference')
@@ -70,6 +74,54 @@ export function explanationLabel(response) {
   if (known.includes(response.status) && response.explanation_status === 'not_applicable') return 'No explanation step';
   return 'Explanation not verified · read the evidence cards';
 }
+
+// A rejected first draft may have been repaired. Only translate known final outcomes.
+export function fallbackReason(response) {
+  if (!checkedFallback(response)) return '';
+  switch (response.narrative_reason) {
+    case 'model_unavailable_or_timeout': return 'The writer was unavailable or ran out of time.';
+    case 'invalid_response_shape': return 'The final response had an invalid format.';
+    case 'model_turn_budget': return 'The request reached its model call limit.';
+    case 'context_budget': return 'The request reached its context limit.';
+    case 'unexpected_tool_call': return 'The writer requested an unavailable tool.';
+    case 'secret_extraction':
+    case 'credential_like_output':
+    case 'prompt_disclosure': return 'The final response failed a safety check.';
+    default: return '';
+  }
+}
+
+// Only condense a single verified attribution. Leave mixed answers and quality warnings in place.
+export function comparisonPreview(response) {
+  const spec = response.request_spec;
+  if (!checkedFallback(response) || response.status !== 'answered' || response.completion_status !== 'complete' ||
+      spec?.intent !== 'device_reconciliation' || spec.language !== 'en' || spec.metrics?.length !== 1 ||
+      response.cards?.length !== 1 || response.claims?.length !== 1) return '';
+  const card = response.cards[0], finding = response.claims[0], result = card?.reconciliation;
+  if (finding?.valid !== true || !response.answer || finding.sentence !== response.answer ||
+      finding.claim?.type !== 'device_attribution' ||
+      card?.kind !== 'reconciliation' || !card.evidence_id || finding.claim.evidence_id !== card.evidence_id ||
+      !Array.isArray(card.warnings) || !card.warnings.includes('synthetic_model') ||
+      card.warnings.some(w => !['synthetic_model', 'context_defaulted', 'sleep_alignment_differs'].includes(w))) return '';
+  const metric = METRICS.find(m => m.id === card.metric)?.label.toLowerCase();
+  if (!metric || result?.metric !== card.metric || result.metric !== spec.metrics[0] ||
+      !result.date || result.date !== spec.window?.start_date || result.date !== spec.window.end_date ||
+      !isReading(result.q50) || !Array.isArray(result.providers) || result.providers.length !== 2 ||
+      !result.providers.every(p => ['healthkit', 'google_health'].includes(p?.provider) &&
+        isReading(p.value) && isReading(p.deviation))) return '';
+  // The API names the farther source. Never infer accuracy or recompute from rounded display text.
+  const farther = result.providers.find(p => p.provider === result.attribution);
+  const closer = result.providers.find(p => p.provider !== result.attribution);
+  if (!closer || !farther || Math.abs(closer.deviation) >= Math.abs(farther.deviation)) return '';
+  return `On ${result.date}, ${providerLabel(closer.provider)} was closer to the model estimate for ${metric} ` +
+    `than ${providerLabel(farther.provider)}. This does not establish which device is more accurate. ` +
+    'The model was trained on synthetic data and has not been clinically validated.';
+}
+
+function isReading(value) {
+  return Number.isFinite(value) || (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)));
+}
+
 export function clarificationReply(form, selected, custom) {
   const parts = form.fields.map(field => (field.options || [])
     .filter(option => selected[field.id]?.has(option.id)).map(option => option.reply_text).join(', ')).filter(Boolean);

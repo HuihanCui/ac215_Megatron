@@ -1,0 +1,67 @@
+{
+  "status": "answered",
+  "completion_status": "complete",
+  "explanation_status": "verified",
+  "narrative_status": "fallback",
+  "narrative_reason": "model_unavailable_or_timeout",
+  "answer": "On 2026-12-14, the model estimate for steps is 10,640 count; nominal 90% prediction interval 9,689 count to 11,794 count. Apple Health: 9,032 count. Google Health: 12,021 count. Apple Health is farther from the model estimate; this does not establish which device is more accurate. Context window: 14 days ending on 2026-12-14. Stress, workout, travel, illness and fatigue were not collected; generator defaults were used, not inferred facts about you. Training groups sleep by latent bedtime; this API groups by local start date. Sleep features can differ across midnight, affecting all model outputs. This model was trained on synthetic data and is not clinically validated. Its nominal 90% interval is not a validated guarantee for real users.",
+  "request_spec": {
+    "intent": "device_reconciliation",
+    "metrics": [
+      "steps"
+    ],
+    "language": "en",
+    "window": {
+      "start_date": "2026-12-14",
+      "end_date": "2026-12-14"
+    }
+  },
+  "cards": [
+    {
+      "evidence_id": "e1",
+      "kind": "reconciliation",
+      "title": "Cross-device model estimate",
+      "metric": "steps",
+      "text": "Model estimate: 10,640 count. Nominal 90% interval: 9,689 count to 11,794 count. Apple Health: 9,032 count. Google Health: 12,021 count. Apple Health is farther from the estimate.",
+      "warnings": [
+        "context_defaulted",
+        "sleep_alignment_differs",
+        "synthetic_model"
+      ],
+      "warning_text": [
+        "Stress, workout, travel, illness and fatigue were not collected; generator defaults were used, not inferred facts about you.",
+        "Training groups sleep by latent bedtime; this API groups by local start date. Sleep features can differ across midnight, affecting all model outputs.",
+        "This model was trained on synthetic data and is not clinically validated. Its nominal 90% interval is not a validated guarantee for real users."
+      ],
+      "reconciliation": {
+        "metric": "steps",
+        "date": "2026-12-14",
+        "q50": "10640.000000",
+        "providers": [
+          {
+            "provider": "healthkit",
+            "value": "9032",
+            "deviation": "-1608.000000"
+          },
+          {
+            "provider": "google_health",
+            "value": "12021",
+            "deviation": "1381.000000"
+          }
+        ],
+        "attribution": "healthkit"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "valid": true,
+      "sentence": "On 2026-12-14, the model estimate for steps is 10,640 count; nominal 90% prediction interval 9,689 count to 11,794 count. Apple Health: 9,032 count. Google Health: 12,021 count. Apple Health is farther from the model estimate; this does not establish which device is more accurate. Context window: 14 days ending on 2026-12-14. Stress, workout, travel, illness and fatigue were not collected; generator defaults were used, not inferred facts about you. Training groups sleep by latent bedtime; this API groups by local start date. Sleep features can differ across midnight, affecting all model outputs. This model was trained on synthetic data and is not clinically validated. Its nominal 90% interval is not a validated guarantee for real users.",
+      "claim": {
+        "type": "device_attribution",
+        "evidence_id": "e1",
+        "date": null
+      }
+    }
+  ]
+}

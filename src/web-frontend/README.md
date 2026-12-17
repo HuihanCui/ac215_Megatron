@@ -278,6 +278,12 @@ Reference answers deliberately quote evidence directly. Their API `not_eligible`
 now includes `reference_extracts`; the browser explains that Writer was not used because the
 answer quotes source material. This does not imply a disconnected or failed Step 32 model.
 Generated/fallback Writer states for numerical answers keep their existing labels.
+For a verified fallback, **Answer details** explains known final Writer failures in plain
+language. An earlier draft warning can be repaired and does not diagnose a final failure.
+For a complete, standalone English device comparison with two readings and no additional
+quality alerts, the browser shows a concise comparison with the accuracy and model limitations.
+**Answer details** retains the full checked summary. **Evidence and sources** retains the
+readings, prediction interval and warnings. The API answer and evaluation records stay unchanged.
 
 User message bubbles fit their content, remain right-aligned, and wrap at the previous desktop
 maximum width (92% of the turn); mobile bubbles can use the available width.
