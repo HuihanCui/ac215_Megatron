@@ -7,7 +7,7 @@ from datetime import timedelta
 from statistics import mean
 
 from healthops.assistant.presentation import provider_name
-from healthops.journal import BROAD_REGIONS, query_journal
+from healthops.journal import BROAD_REGIONS, query_journal, workout_activities
 from healthops.schemas import UNITS, Metric
 from healthops.tools.daily_summary import summarize_days
 from healthops.tools.local_days import LocalDayWindow
@@ -155,6 +155,8 @@ def workout_rows(session, owner, window, activity, phrase):
     broad = {
         "leg_training": {"legs", *BROAD_REGIONS["legs"]},
         "back_training": {"whole_back", "back", *BROAD_REGIONS["whole_back"]},
+        "chest_training": {"chest"},
+        "shoulder_training": {"shoulders"},
     }
     # Unknown exercises use the quoted name, ignoring generic English cohort suffixes.
     name = re.sub(r"\s+(?:days?|sessions?|workouts?)$", "", phrase.casefold()).strip()
@@ -166,6 +168,7 @@ def workout_rows(session, owner, window, activity, phrase):
         and (
             activity == "general_workout"
             or (activity != "unknown" and row["activity"] == activity)
+            or (row["activity"] == "mixed_workout" and activity in workout_activities(row["note"]))
             or activity in row["regions"]
             or broad.get(activity, set()).intersection(row["regions"])
             or (activity == "unknown" and name and name in row["note"].casefold())

@@ -45,6 +45,14 @@ After a reload, open Workouts & meals in the same browser profile and select the
 Edit or confirm deletion of one entry via PUT or DELETE on `/api/v1/journal/events/{id}`.
 This works without the original chat receipt. Clearing the visitor cookie loses access to
 that visitor's journal. A confirmed deletion is permanent.
+
+Changing the workout note resets Activity to **Detect from note**. On save, the API
+uses the note to update the title and muscle highlights together. For example,
+`trained chest` highlights the chest, while `push-ups` highlights the chest and triceps.
+A note with multiple recognized exercises shows **Mixed workout**. For an unfamiliar
+exercise, choose an activity manually. The editor keeps detailed notes intact and
+asks you to resolve a conflict if your new selection contradicts a recognized exercise.
+
 The gateway also permits read-only `/api/v1/tools/availability`. All other API paths, including
 uploads and account administration, are blocked. API identity and arithmetic remain server-owned.
 The historical CPU profile fixes both model endpoints to `http://demo-ollama:11434` and mounts
@@ -153,6 +161,8 @@ bash scripts/test_web_browser.sh
 The script uses ports 8002 and 3001 and refuses an already running service on either port.
 The browser logs a workout and a meal together, reloads, and edits and deletes individual
 entries using the visible controls. It checks the saved list and body map across reloads.
+It also edits the same workout repeatedly, checks the title and all highlighted regions
+after each save, and covers custom notes, conflicting selections and mixed workouts.
 Separate tests exercise batch Undo and compare two weeks of Google Health RMSSD, including
 days without records. These journeys run in CI, independently of the live model gate in CD.
 `tests/serve_web_fixture.py` in the API service supplies deterministic LLM turns; authentication,
@@ -268,6 +278,12 @@ Reference answers deliberately quote evidence directly. Their API `not_eligible`
 now includes `reference_extracts`; the browser explains that Writer was not used because the
 answer quotes source material. This does not imply a disconnected or failed Step 32 model.
 Generated/fallback Writer states for numerical answers keep their existing labels.
+For a verified fallback, **Answer details** explains known final Writer failures in plain
+language. An earlier draft warning can be repaired and does not diagnose a final failure.
+For a complete, standalone English device comparison with two readings and no additional
+quality alerts, the browser shows a concise comparison with the accuracy and model limitations.
+**Answer details** retains the full checked summary. **Evidence and sources** retains the
+readings, prediction interval and warnings. The API answer and evaluation records stay unchanged.
 
 User message bubbles fit their content, remain right-aligned, and wrap at the previous desktop
 maximum width (92% of the turn); mobile bubbles can use the available width.

@@ -118,6 +118,7 @@ class LiveEvaluation:
         self.case_id = self.group = None
         self.latencies = []
         self.http_errors = []
+        self.writer_outcomes = []
         self.prompt_tokens = self.completion_tokens = 0
 
     def case(self, case_id, group):
@@ -128,7 +129,20 @@ class LiveEvaluation:
         response = client.post("/v1/assistant/ask", headers=headers, json=payload)
         self.latencies.append(round(time.perf_counter() - started, 4))
         if response.status_code == 200:
-            for span in response.json().get("timing", {}).get("spans", []):
+            body = response.json()
+            # A passing task can still have a failed writer or a repaired first draft.
+            self.writer_outcomes.append(
+                {
+                    key: body.get(key)
+                    for key in (
+                        "narrative_status",
+                        "narrative_reason",
+                        "narrative_check_reason",
+                        "narrative_edit_attempted",
+                    )
+                }
+            )
+            for span in (body.get("timing") or {}).get("spans", []):
                 self.prompt_tokens += span.get("prompt_tokens") or 0
                 self.completion_tokens += span.get("completion_tokens") or 0
         else:
@@ -156,6 +170,7 @@ def pytest_runtest_makereport(item, call):
         group=recorder.group,
         passed=report.passed,
         latency_s=recorder.latencies,
+        writer_outcomes=recorder.writer_outcomes,
         prompt_tokens=recorder.prompt_tokens,
         completion_tokens=recorder.completion_tokens,
         http_errors=recorder.http_errors or None,

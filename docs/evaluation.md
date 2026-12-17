@@ -56,6 +56,36 @@ The runner writes one JSON line per case, `summary.json` and `summary.md` to
 `src/api-service/.local/eval/live-<timestamp>/`, which Git ignores. The summary names the
 revision, model, prompt version and router version.
 
+## Repeated trials
+
+Run five full trials from the same clean checkout and model configuration. Use synthetic
+test data and a fresh output directory. Each trial uses the live model and incurs its cost.
+Start in `src/api-service/` with the settings described above. Enable the optional writer
+to observe explanation failures alongside task outcomes.
+
+```bash
+export HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED=true
+mkdir -p .local/eval
+out="$(mktemp -d .local/eval/repeat-XXXXXXXX)"
+for i in 1 2 3 4 5; do
+  uv run python scripts/eval_live.py --out "$out/run-$i" || break
+done
+uv run python scripts/pass_at_k.py "$out"/run-* > "$out/reliability.json"
+```
+
+The [aggregator](../src/api-service/scripts/pass_at_k.py) joins verdicts by case ID.
+It rejects missing or duplicate cases, filtered runs, repeated timestamps, dirty revisions
+and mismatched recorded configurations. Keep the same data, external services and credentials
+throughout. For exactly five trials per case, **pass@5** is the fraction of the 133 cases
+that passed at least once. **pass^5** is the fraction that passed all five times. A case that
+passes four times contributes to pass@5 and to the mixed count. A multi-turn journey has
+one verdict per trial. The mean pass rate across 665 verdicts is a separate statistic.
+
+For each successful HTTP response the local case row records `writer_outcomes` separately.
+A draft issue (`narrative_check_reason`) can be repaired. Count final fallbacks using
+`narrative_status` and `narrative_reason`. Neither metric grades identical wording or the
+browser presentation. The single-run release gate and its thresholds stay unchanged.
+
 ## How results are summarized
 
 Each case row holds pass or fail, the latency of every request it sent and its token counts.

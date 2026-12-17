@@ -11,6 +11,7 @@ The model comes from the environment (tests/conftest.py): HEALTHOPS_EVAL_MODEL_B
 HEALTHOPS_EVAL_VERTEX_PROJECT with Application Default Credentials (vertex; Vertex AI bills
 every run) or HEALTHOPS_EVAL_MODEL_BASE_URL (ollama, vllm, openai_compatible).
 HEALTHOPS_EVAL_MODEL_THINKING=false turns reasoning off where the backend supports it.
+HEALTHOPS_ASSISTANT_NARRATIVE_ENABLED=true enables the optional writer on eligible answers.
 Requires HEALTHOPS_TEST_DATABASE_URL (database healthops_test). Project-reference cases also
 need HEALTHOPS_KNOWLEDGE_EMBEDDING_BASE_URL (the Ollama embedder) and reconciliation cases
 HEALTHOPS_RECONCILE_MODEL_DIR.
@@ -79,11 +80,26 @@ def model_name() -> str:
     return os.environ.get("HEALTHOPS_EVAL_MODEL_NAME", "google/gemini-3.5-flash-lite")
 
 
+def writer_settings() -> dict:
+    """Mirror the live fixtures' Settings and build_assistant's writer fallback, without URLs."""
+    from healthops.config import Settings
+
+    settings = Settings(_env_file=ROOT / ".env")
+    writer = settings.assistant_writer_model_name
+    return {
+        "narrative_enabled": settings.assistant_narrative_enabled,
+        "writer_backend": (settings.assistant_writer_model_backend if writer else None)
+        or model_backend(),
+        "writer_model": writer or model_name(),
+        "narrative_timeout_seconds": settings.assistant_narrative_timeout_seconds,
+    }
+
+
 def revision() -> str:
     result = subprocess.run(
         ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT
     )
-    dirty = subprocess.run(["git", "diff", "--quiet"], cwd=ROOT).returncode != 0
+    dirty = subprocess.run(["git", "diff", "--quiet", "HEAD"], cwd=ROOT).returncode != 0
     return result.stdout.strip() + ("+uncommitted" if dirty else "")
 
 
@@ -100,6 +116,14 @@ def main() -> int:
     args = parser.parse_args()
     missing, skipped = check()
     print(f"model    {model_backend()} {model_name()}")
+    writer = writer_settings()
+    if writer["narrative_enabled"]:
+        print(
+            f"writer   {writer['writer_backend']} {writer['writer_model']} "
+            f"({writer['narrative_timeout_seconds']}s)"
+        )
+    else:
+        print("writer   disabled")
     for name in missing:
         print(f"missing  {name}")
     for keyword in skipped:
@@ -153,6 +177,7 @@ def main() -> int:
         "backend": model_backend(),
         "model": model_name(),
         "thinking": os.environ.get("HEALTHOPS_EVAL_MODEL_THINKING"),
+        **writer,
         "prompt_version": PROMPT_VERSION,
         "router_version": RequestSpec.model_fields["router_version"].default,
         "cases_in_banks": sum(size for _, size in LIVE_TESTS.values()),

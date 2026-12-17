@@ -1,7 +1,7 @@
 import { displaySourceNames, journalEntryLabel } from './domain.js';
 import { drawBody } from './body-map.js';
 import { METRICS, providerLabel, shiftDate, seriesFrom, segments, formatValue, formatNumber,
-  explanationLabel, clarificationReply, requestTimeoutMs } from './domain.js';
+  explanationLabel, fallbackReason, comparisonPreview, clarificationReply, requestTimeoutMs } from './domain.js';
 
 // Only the bundled iOS account workspace installs this handler. The bearer stays in Keychain.
 const account = window.webkit?.messageHandlers?.healthopsAccount;
@@ -79,7 +79,7 @@ async function api(path, { body, method = body ? 'POST' : 'GET', signal, token =
     if (path.startsWith('/v1/journal/')) Object.assign(messages, {
       404: 'This entry is no longer available. The list has been refreshed.',
       409: 'The entry changed. Close this window and reopen the entry.',
-      422: 'Check the date, activity and note. Future dates are not allowed.',
+      422: typeof data.detail === 'string' ? data.detail : 'Check the date, activity and note. Future dates are not allowed.',
       429: 'Too many requests. Please wait before trying again.',
       504: 'The request timed out. Check the journal before trying again.',
     });
@@ -555,7 +555,8 @@ function pairedPlot(series) {
 }
 
 function renderAnswer(response, target) {
-  target.replaceChildren(el('p', response.answer || 'No answer was returned.', 'answer-text'));
+  const preview = comparisonPreview(response);
+  target.replaceChildren(el('p', preview || response.answer || 'No answer was returned.', 'answer-text'));
   for (const day of new Set((response.journal_evidence || []).map(row => row.day))) {
     const link = el('a', day + ' · Workouts & meals'); link.href = '#journal';
     link.onclick = () => { $('jday').value = day; };
@@ -608,7 +609,10 @@ function renderAnswer(response, target) {
       : response.narrative_status.replaceAll('_', ' ');
     const label = response.narrative_status === 'not_eligible' ? 'Writer' : 'Writer status';
     details.append(el('p', `${label}: ${status}`, 'muted'));
+    const reason = fallbackReason(response);
+    if (reason) details.append(el('p', reason, 'muted'));
   }
+  if (preview) details.append(el('h4', 'Full checked summary'), el('p', response.answer));
   if (response.disclaimer) details.append(el('p', response.disclaimer, 'muted'));
   target.append(details);
 }
@@ -691,9 +695,12 @@ function entryItem(row) {
   const item = el('li');
   const details = el('div');
   const activity = activityNames.get(row.activity);
-  const showActivity = activity && row.activity !== 'unknown' && !row.note.toLowerCase().includes(activity.toLowerCase());
-  const title = row.kind === 'meal' ? 'Meal' : showActivity ? 'Workout · ' + activity : 'Workout';
+  const known = activity && row.activity !== 'unknown';
+  const title = row.kind === 'meal' ? 'Meal' : known ? 'Workout · ' + activity : 'Workout';
   details.append(el('strong', title), el('div', journalEntryLabel(row)));
+  if (row.kind === 'workout' && !known && !row.regions?.length) {
+    details.append(el('small', 'No muscle match. Edit the activity to highlight a region.'));
+  }
   item.append(details);
   if (row.id) {
     const actions = el('div', null, 'entry-actions');
@@ -713,7 +720,7 @@ function openEntry(row, deleting) {
   $('entry-title').textContent = (deleting ? 'Delete ' : 'Edit ') + row.kind + (deleting ? '?' : '');
   $('entry-description').textContent = deleting
     ? row.day + ' · ' + journalEntryLabel(row) + '\nOnly this entry will be deleted. This cannot be undone.'
-    : workout ? 'Check both the activity and the note. Muscles named in the note take priority on the map.'
+    : workout ? 'Change the note to detect a new activity on save. You can also choose an activity for a custom exercise.'
       : 'Changes apply to this meal only.';
   $('entry-fields').hidden = $('entry-fields').disabled = deleting;
   $('entry-day').value = row.day;
@@ -730,12 +737,23 @@ function openEntry(row, deleting) {
   $(deleting ? 'entry-cancel' : 'entry-note').focus();
 }
 $('entry-cancel').onclick = closeEntry;
+$('entry-note').oninput = event => {
+  if (!selectedEntry || selectedEntry.row.kind !== 'workout' || selectedEntry.manual) return;
+  const { row } = selectedEntry;
+  $('entry-activity').value = event.target.value.trim() === row.note.trim() ? row.activity : 'unknown';
+};
+function simpleActivityLabel(value) {
+  return value.trim().toLowerCase().replace(/[-\s\u2010-\u2015]+/g, ' ')
+    .replace(/^(?:i )?train(?:ed)? (?:my )?| (?:training|day|workout)$/g, '')
+    .replaceAll(' ', '').replace(/presses$/, 'press').replace(/s$/, '');
+}
 $('entry-activity').onchange = event => {
   // Keep a simple exercise label in sync without overwriting a user's detailed note.
   const note = $('entry-note');
   const previous = activityNames.get(selectedEntry.activity);
   const activity = event.target.value;
-  if (activity !== 'unknown' && previous && note.value.trim().toLowerCase() === previous.toLowerCase()) {
+  selectedEntry.manual = activity !== 'unknown';
+  if (selectedEntry.manual && previous && simpleActivityLabel(note.value) === simpleActivityLabel(previous)) {
     note.value = activityNames.get(activity);
   }
   selectedEntry.activity = activity;
