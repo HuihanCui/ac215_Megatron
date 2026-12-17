@@ -47,6 +47,12 @@ On pushes and pull requests, CI builds the service images, runs lint checks, exe
 
 Live model evaluation runs separately from CI. Each release to the GKE showcase must pass a [single-run evaluation gate](docs/evaluation.md#release-gate). The 133 synthetic cases cover tool selection, compound journal questions, multilingual journal journeys, workout-date lookups and 10 conditional analyses on the Deep Agents path.
 
+### Release latency
+
+The [December 17 release check](https://github.com/HuihanCui/ac215_Megatron/actions/runs/49996963454) for [`260d2b0`](https://github.com/HuihanCui/ac215_Megatron/commit/260d2b036e2557c02fb381125ef07b65687bbd80) passed **126/133 tasks**. Across 150 in-process API requests to the synthetic application with real Vertex AI calls and the optional writer off, **p50 was 1.90 s** and **p95 was 5.56 s**. All ten conditional analyses finished within the agent deadline. Nine met every task requirement.
+
+With the writer on, three requests through the deployed gateway for the step-count question above took 3.03 s, 9.74 s and 2.69 s. All three returned complete answers with evidence. These spot checks include network time and illustrate the variation a visitor can experience.
+
 ### Assistant reliability over five runs
 
 On December 17, 2026, we evaluated [`e72bf04`](https://github.com/HuihanCui/ac215_Megatron/commit/e72bf04b2f550ec5c0e62f20b710149c241b6fa6) with Gemini 3.5 Flash-Lite on Vertex AI and the optional answer writer enabled. Five staggered runs used separate synthetic databases. Each task received one verdict per run, including tasks with multiple turns.
