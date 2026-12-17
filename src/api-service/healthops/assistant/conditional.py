@@ -50,9 +50,10 @@ class AnalysisTools(AgentMiddleware):
         self.names = names
 
     async def awrap_model_call(self, request, handler):
-        return await handler(
-            request.override(tools=[tool for tool in request.tools if tool.name in self.names])
-        )
+        scoped = request.override(tools=[tool for tool in request.tools if tool.name in self.names])
+        # Each model turn is nested inside conditional_agent, which owns token accounting.
+        with span("conditional_model"):
+            return await handler(scoped)
 
     async def awrap_tool_call(self, request, handler):
         if request.tool_call["name"] not in self.names:

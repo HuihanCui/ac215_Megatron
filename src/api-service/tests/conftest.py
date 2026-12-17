@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
+from eval.stage_timings import stage_timings
 from healthops.auth import hash_token
 from healthops.config import Settings
 from healthops.db import build_engine
@@ -117,6 +118,7 @@ class LiveEvaluation:
     def __init__(self):
         self.case_id = self.group = None
         self.latencies = []
+        self.stage_timings = []
         self.http_errors = []
         self.writer_outcomes = []
         self.prompt_tokens = self.completion_tokens = 0
@@ -128,8 +130,9 @@ class LiveEvaluation:
         started = time.perf_counter()
         response = client.post("/v1/assistant/ask", headers=headers, json=payload)
         self.latencies.append(round(time.perf_counter() - started, 4))
+        body = response.json() if response.status_code == 200 else {}
+        self.stage_timings.append(stage_timings(response.status_code, body))
         if response.status_code == 200:
-            body = response.json()
             # A passing task can still have a failed writer or a repaired first draft.
             self.writer_outcomes.append(
                 {
@@ -170,6 +173,7 @@ def pytest_runtest_makereport(item, call):
         group=recorder.group,
         passed=report.passed,
         latency_s=recorder.latencies,
+        stage_timings=recorder.stage_timings,
         writer_outcomes=recorder.writer_outcomes,
         prompt_tokens=recorder.prompt_tokens,
         completion_tokens=recorder.completion_tokens,

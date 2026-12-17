@@ -1,5 +1,6 @@
 """The live evaluation runner refuses to start, and calls nothing, without its settings."""
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -79,3 +80,88 @@ def test_recorder_separates_final_writer_failure_from_repaired_draft(live_eval):
         "context_budget",
     ]
     assert all("answer" not in outcome for outcome in live_eval.writer_outcomes)
+
+
+def test_stage_timings_keep_retries_and_failed_turns_but_exclude_free_text(live_eval):
+    from unittest.mock import Mock
+
+    client = Mock()
+    response = client.post.return_value
+    response.status_code = 503
+    response.text = "private"
+    live_eval.ask(client, {}, {})
+
+    spans = [
+        {"stage": "journal_intake", "duration_ms": 120.5, "outcome": "ok"},
+        {"stage": "router", "duration_ms": 401, "outcome": "ok"},
+        {"stage": "router", "duration_ms": 132, "outcome": "ok"},
+        {"stage": "conditional_agent", "duration_ms": 15_001, "outcome": "timeout"},
+    ]
+    response.status_code = 200
+    response.json.return_value = {
+        "paired_analysis": {"agent_status": "partial", "series": ["private"]},
+        "timing": {
+            "request_id": "private",
+            "spans": [
+                *(s | {"model": "private", "detail": "private"} for s in spans),
+                {"stage": "private", "duration_ms": 10, "outcome": "ok"},
+                {"stage": "editor", "duration_ms": 10, "outcome": "private"},
+                {"stage": "writer", "duration_ms": "private", "outcome": "error"},
+            ],
+        },
+    }
+    live_eval.ask(client, {}, {"question": "private"})
+    response.json.return_value = {"paired_analysis": {"agent_status": "private"}}
+    live_eval.ask(client, {}, {})
+    assert len(live_eval.latencies) == 3
+    assert live_eval.stage_timings == [
+        {"http_status": 503, "agent_status": None, "spans": []},
+        {"http_status": 200, "agent_status": "partial", "spans": spans},
+        {"http_status": 200, "agent_status": None, "spans": []},
+    ]
+
+
+def test_live_runner_writes_content_free_stage_aggregates(tmp_path, monkeypatch):
+    from scripts import eval_live
+
+    # Include an edited input row to check that the export itself enforces the allowlist.
+    spans = [
+        {"stage": "conditional_model", "duration_ms": 100, "outcome": "ok", "detail": "private"},
+        {"stage": "conditional_model", "duration_ms": 300, "outcome": "cancelled"},
+        {"stage": "conditional_agent", "duration_ms": 401, "outcome": "timeout"},
+        {"stage": "router", "duration_ms": 12, "outcome": "error"},
+        {"stage": "private", "duration_ms": 50, "outcome": "ok"},
+        {"stage": "writer", "duration_ms": 9, "outcome": "private"},
+    ]
+    row = {
+        "id": "private",
+        "passed": False,
+        "failure": "private",
+        "stage_timings": [
+            {"agent_status": "partial", "spans": spans},
+            {"agent_status": "private", "spans": []},
+        ],
+    }
+    (tmp_path / "cases.jsonl").write_text(json.dumps(row) + "\n")
+    monkeypatch.setenv("HEALTHOPS_TEST_DATABASE_URL", "postgresql://localhost/healthops_test")
+    monkeypatch.setattr(eval_live, "check", lambda: ([], []))
+    monkeypatch.setattr(eval_live, "revision", lambda: "offline")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess([], 0))
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--out", str(tmp_path), "-k", "conditional"])
+    assert eval_live.main() == 0
+    raw = (tmp_path / "stages.json").read_text()
+    assert "private" not in raw
+    data = json.loads(raw)
+    assert data["agent_status"] == {"partial": 1}
+    assert set(data["stages"]) == {"conditional_model", "conditional_agent", "router"}
+    assert data["stages"]["conditional_model"] == {
+        "count": 2,
+        "p50_ms": 200,
+        "p95_ms": 290,
+        "timeout": 0,
+        "cancelled": 1,
+        "error": 0,
+    }
+    assert data["stages"]["conditional_agent"]["timeout"] == 1
+    assert data["stages"]["router"]["error"] == 1
+    assert json.loads((tmp_path / "summary.json").read_text())["passed"] == 0

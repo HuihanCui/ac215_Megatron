@@ -296,6 +296,10 @@ def test_agent_pairs_each_follow_up_only_for_the_qualifying_source(
     # Three agent turns: the comparison, both associations together, the final evidence IDs.
     (agent,) = [s for s in response["timing"]["spans"] if s["stage"] == "conditional_agent"]
     assert (agent["prompt_tokens"], agent["completion_tokens"]) == (300, 15)
+    turns = [s for s in response["timing"]["spans"] if s["stage"] == "conditional_model"]
+    assert len(turns) == 3
+    assert all(turn["outcome"] == "ok" for turn in turns)
+    assert all(turn.get("prompt_tokens") is turn.get("completion_tokens") is None for turn in turns)
 
 
 def test_tool_refuses_an_association_before_the_comparison(

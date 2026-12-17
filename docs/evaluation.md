@@ -52,9 +52,17 @@ test database) and the reconciliation model for reconciliation cases
 `--allow-missing` is given, which excludes those cases and records the exclusion. Public
 definition and guidance cases fetch public sources over the network.
 
-The runner writes one JSON line per case, `summary.json` and `summary.md` to
+The runner writes one JSON line per case, `summary.json`, `summary.md` and `stages.json` to
 `src/api-service/.local/eval/live-<timestamp>/`, which Git ignores. The summary names the
 revision, model, prompt version and router version.
+
+The release workflow retains only aggregate stage statistics, summaries and the gate decision.
+Local `stage_timings` entries align with the request order in `latency_s`. Use them to distinguish
+an intake delay from a stalled analysis. The `conditional_agent` span contains the model turns
+(`conditional_model`) and tool calls. Likewise `vertex_auth` is part of the surrounding model
+call. Do not add nested spans to request time. A timed-out parent can cancel its inner turn.
+The parent reports the timeout, and the interrupted turn reports cancellation. Latency alone
+cannot distinguish network delay from provider queueing or computation.
 
 ## Repeated trials
 

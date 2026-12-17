@@ -3,8 +3,8 @@
 Every live case (90 tool questions, 5 compound questions, 18 multilingual journeys, 10
 workout-date journeys and 10 conditional analyses) goes through the authenticated API with
 the model under evaluation, each on its own synthetic account in the dedicated test database.
-Per-case rows, a summary and a Markdown table are written to .local/eval/live-<timestamp>/,
-never committed.
+Per-case rows, a summary, a Markdown table and aggregate stage timings (stages.json)
+are written to .local/eval/live-<timestamp>/, never committed.
 
 The model comes from the environment (tests/conftest.py): HEALTHOPS_EVAL_MODEL_BACKEND
 (default vertex), HEALTHOPS_EVAL_MODEL_NAME (default google/gemini-3.5-flash-lite) and either
@@ -38,9 +38,9 @@ from sqlalchemy.engine import make_url
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "eval"))
 
-from stats import markdown, summarize  # noqa: E402
+from eval.stage_timings import summarize_stages  # noqa: E402
+from eval.stats import markdown, summarize  # noqa: E402
 
 LIVE_TESTS = {
     "journal_tool_questions": ("tests/test_journal_banks_live.py::test_live_tool_question", 90),
@@ -185,6 +185,7 @@ def main() -> int:
         "selection": args.select,
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    (out / "stages.json").write_text(json.dumps(summarize_stages(rows), indent=2) + "\n")
     table = markdown(summary)
     (out / "summary.md").write_text(table + "\n")
     print(table)
