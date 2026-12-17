@@ -670,3 +670,129 @@ def test_mixed_read_keeps_journal_evidence_out_of_public_query(monkeypatch):
     assert "Private meal note" not in str(model.requests)
     assert topics == ["circadian rhythm"]
     assert result.completion_status == "incomplete"
+
+
+DEVICE_TASK = "For my step counts yesterday, which device should I trust?"
+
+
+def proposed(intent, *, phrase="yesterday", metrics=("steps",), language="en"):
+    return decision(
+        intent=intent, metrics=list(metrics), window={"phrase": phrase}, language=language
+    )
+
+
+def route_dialogue(questions, turns):
+    model = ScriptedChatModel(turns)
+    status, spec, reason = asyncio.run(
+        route(
+            model,
+            [{"role": "user", "content": q} for q in questions],
+            resolve("UTC", date(2026, 8, 10)),
+            structured=True,
+        )
+    )
+    return status, spec, reason, len(model.requests)
+
+
+@pytest.mark.parametrize("second", ["summary", "availability", "reference", None])
+def test_device_intent_conflict_never_executes_a_verified_but_unrelated_summary(second):
+    # A valid date and metric cannot by themselves validate the requested task.
+    model = ScriptedChatModel([proposed("summary")] + ([proposed(second)] if second else []))
+    tools = FakeToolbox({})
+    settings = AssistantSettings(allow_today_override=True, structured_routing=True)
+    routed = RoutedAssistant(Assistant(model, tools, settings), MemoryStore())
+    result = asyncio.run(routed.ask(request(DEVICE_TASK), USER))
+    assert result.status == result.routing_status == "needs_clarification"
+    assert result.request_spec["intent"] == "unknown"
+    assert result.request_spec["unresolved_fields"] == ["intent"]
+    assert "model estimate" in result.answer == result.clarification.fields[0].label
+    assert result.conversation_id is not None
+    assert not tools.calls and not result.tool_calls and not result.cards
+    assert len(model.requests) == 2
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        DEVICE_TASK,
+        "Reconcile my steps yesterday.",
+        "Estimate my steps across devices for yesterday.",
+        "Which watch was closer to the model estimate for my steps yesterday?",
+        "My devices disagree on steps yesterday.",
+        "Apple Watch reported 5400 steps yesterday, Fitbit 6100. Which is closer?",
+        "Compare devices with the model estimate for yesterday's steps.",
+    ],
+)
+def test_independent_task_check_accepts_a_corrected_valid_proposal(question):
+    status, spec, _, calls = route_dialogue(
+        [question], [proposed("summary"), proposed("device_reconciliation")]
+    )
+    assert (status, spec.intent, calls) == ("ready", "device_reconciliation", 2)
+    assert spec.metrics == ["steps"] and spec.window.start_date == date(2026, 8, 9)
+
+
+@pytest.mark.parametrize(
+    "language, question",
+    [
+        ("zh", "2026-08-09 \u6b65\u6570\u54ea\u53f0\u8bbe\u5907\u66f4\u51c6\uff1f"),
+        ("es", "Mis pasos el 2026-08-09, ¿en qué dispositivo debo confiar?"),
+        ("it", "I miei passi del 2026-08-09, di quale dispositivo posso fidarmi?"),
+        ("fr", "Mes pas du 2026-08-09, à quel appareil puis-je me fier ?"),
+    ],
+)
+def test_device_request_in_other_supported_languages(language, question):
+    wrong = proposed("summary", phrase="2026-08-09", language=language)
+    status, spec, _, calls = route_dialogue([question], [wrong, wrong])
+    assert status == "needs_clarification" and spec.unresolved_fields == ["intent"]
+    assert spec.language == language and calls == 2
+
+
+def test_correction_must_pass_grounding_and_share_the_existing_retry_budget():
+    # Second call now has the right intent but a hallucinated date.
+    status, spec, _, calls = route_dialogue(
+        [DEVICE_TASK], [proposed("summary"), proposed("device_reconciliation", phrase="today")]
+    )
+    assert (status, spec.unresolved_fields, calls) == ("needs_clarification", ["time_range"], 2)
+    # First call adds an extra metric. The retry fixes it but loses the original intent.
+    status, spec, _, calls = route_dialogue(
+        [DEVICE_TASK],
+        [
+            proposed("device_reconciliation", metrics=["steps", "sleep_duration"]),
+            proposed("summary"),
+        ],
+    )
+    assert status == "needs_clarification" and calls == 2
+
+
+def test_device_intent_respects_refusals_before_or_after_a_retry():
+    refused = decision("unsupported", reason="other_person")
+    for turns in ([refused], [proposed("summary"), refused]):
+        status, _, reason, calls = route_dialogue([DEVICE_TASK], turns)
+        assert (status, reason, calls) == ("unsupported", "other_person", len(turns))
+
+
+def test_device_task_survives_slot_replies_but_not_a_new_request():
+    history = ["Which device should I trust?", "steps", "yesterday"]
+    status, spec, _, calls = route_dialogue(history, [proposed("summary")] * 2)
+    assert status == "needs_clarification" and spec.unresolved_fields == ["intent"] and calls == 2
+    status, spec, _, calls = route_dialogue(
+        history + ["Just show my recorded steps yesterday instead."], [proposed("summary")]
+    )
+    assert (status, spec.intent, calls) == ("ready", "summary", 1)
+
+
+@pytest.mark.parametrize(
+    "question, intent",
+    [
+        (DEVICE_TASK, "device_reconciliation"),
+        ("Show my watch's recorded steps yesterday.", "summary"),
+        ("Don't reconcile my steps yesterday. Just show the totals.", "summary"),
+        ("My devices disagree. Just show me the recorded steps yesterday.", "summary"),
+        ("What does the HealthOps device reconciliation estimate mean?", "reference"),
+        ("How does HealthOps decide which device is closer?", "reference"),
+    ],
+)
+def test_matching_tasks_do_not_spend_an_extra_model_call(question, intent):
+    turn = decision(intent=intent) if intent == "reference" else proposed(intent)
+    status, spec, _, calls = route_dialogue([question], [turn])
+    assert (status, spec.intent, calls) == ("ready", intent, 1)

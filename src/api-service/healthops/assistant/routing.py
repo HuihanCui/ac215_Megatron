@@ -194,7 +194,9 @@ class RequestSpec(BaseModel):
     public_kind: Literal["definition", "guidance"] = "definition"
     language: Literal["en", "zh", "es", "it", "fr"]
     unresolved_fields: list[str]
-    router_version: str = "2026-12-05.2"
+    router_version: str = "2026-12-17.1"
+    # Used only to phrase an intent clarification, never part of the model/API payload.
+    device_intent_conflict: bool = Field(default=False, exclude=True)
 
 
 ALIASES = {
@@ -546,32 +548,104 @@ def structured_summary(messages, semantics):
     )
 
 
+# Positive, high-precision task cues. A device name, a request for recorded values, or
+# an explanation of the estimator alone is insufficient to require reconciliation.
+_RECONCILIATION_REQUEST = re.compile(
+    r"(?:^|[.,:?!;]\s*|\b(?:tell me|show me|explain) )"
+    r"which (?:device|watch|wearable|channel|reading|tracker) "
+    r"(?:(?:should|can|do) i (?:trust|believe)|(?:is|was) (?:more accurate|more reliable|"
+    r"closer|nearer))\b|"
+    r"(?:^|[.?!;]\s*)(?:please |can you |could you )?reconcile\b|"
+    r"\bestimate my [^?.!]{1,60}\b(?:across|between) (?:my )?(?:devices|channels)\b|"
+    r"^(?:my )?(?:devices|watches|wearables|trackers|readings) disagree\b[^.?!;]*$|"
+    r"\bcompare (?:my |the )?(?:devices|readings) (?:with|to|against) "
+    r"(?:a |the )?(?:model )?estimate\b|"
+    r"\b(?:en )?qu[eé] (?:dispositivo|reloj) (?:debo confiar|es m[aá]s preciso)\b|"
+    r"\b(?:quel (?:appareil|capteur) est (?:le )?plus pr[eé]cis|"
+    r"(?:à|a) quel appareil (?:puis-je|dois-je) me fier)\b|"
+    r"\b(?:di quale dispositivo (?:devo |posso )?fidarmi|quale dispositivo è più preciso)\b|"
+    r"\u54ea(?:\u53f0|\u4e2a|\u5757)?(?:\u8bbe\u5907|\u624b\u8868|\u624b\u73af)"
+    r"(?:\u66f4\u51c6|\u66f4\u53ef\u9760|\u66f4\u63a5\u8fd1)|"
+    r"(?:\u76f8\u4fe1|\u4fe1)\u54ea(?:\u53f0|\u4e2a|\u5757)?(?:\u8bbe\u5907|\u624b\u8868)",
+    re.I,
+)
+_SOURCE = re.compile(r"\b(?:apple|fitbit|google|garmin|oura|watch|tracker|wearable)\b")
+
+
+def _requests_reconciliation(messages: list[dict]) -> bool:
+    """Read the latest user task, skipping only metric/day clarification replies."""
+    users = [m["content"] for m in messages if m["role"] == "user"]
+    for index in reversed(range(len(users))):
+        text = " ".join(users[index].lower().split()).rstrip(".!?。！？")
+        if _RECONCILIATION_REQUEST.search(text):
+            return True
+        if re.search(r"\bwhich (?:one )?is (?:closer|nearer)\b", text) and _SOURCE.search(text):
+            return True
+        # Do not let an earlier device question override a new, self-contained request.
+        if not index:
+            break
+        if quoted_window(text):
+            continue
+        for key in ("steps", "sleep_duration", "resting_heart_rate"):
+            text = re.sub(rf"(?<![a-z_])(?:{key}|{METRIC_ALIASES[key]})(?![a-z_])", "", text)
+        remainder = text.strip(" ,;，；")
+        if remainder and not quoted_window(remainder):
+            break
+    return False
+
+
 async def route(
     model: ChatModel, messages: list[dict], semantics: TimeSemantics, *, structured=False
 ):
     """``structured``: the model-led pipeline (AssistantSettings.structured_routing).
 
-    A proposal that adds a metric the user never named beside ones they did name is sampled
-    once more. Only a second proposal that passes every check replaces the clarification; a
-    guess the router repeats, or a failed second call, still asks the user. Without this, a
-    single stray metric (observed live: resting heart rate, sleep or exercise duration added
-    to a plain heart-rate question) turns a clear question into a clarification.
+    A stray metric or a conflicting device task shares one retry. A matching intent
+    still has to pass grounding and date checks. No guard authorizes a data read.
     """
     decision, spec, reason, guessed = await _route_once(
         model, messages, semantics, structured=structured
     )
-    if decision == "needs_clarification" and guessed and spec.unresolved_fields == ["metrics"]:
+    if decision == "unsupported":
+        return decision, spec, reason
+    device_request = _requests_reconciliation(messages)
+    conflict = device_request and spec.intent != "device_reconciliation"
+    stray = decision == "needs_clarification" and guessed and spec.unresolved_fields == ["metrics"]
+    if (conflict and decision == "ready") or stray:
         try:
-            second = await _route_once(model, messages, semantics, structured=structured)
+            second = await _route_once(
+                model, messages, semantics, structured=structured, review_device=conflict
+            )
         except ModelError:
-            return decision, spec, reason
-        if second[0] == "ready":
-            return second[:3]
+            pass  # Keep the safe clarification below.
+        else:
+            if second[0] == "unsupported":
+                return second[:3]
+            if device_request and second[1].intent == "device_reconciliation":
+                return second[:3]
+            if not device_request and second[0] == "ready":
+                return second[:3]
+    if conflict:
+        # Discard the rejected scope, including public_topic (which could trigger a lookup).
+        spec = RequestSpec(
+            intent="unknown",
+            metrics=[],
+            window=None,
+            baseline=None,
+            language=spec.language,
+            unresolved_fields=["intent"],
+            device_intent_conflict=True,
+        )
+        return "needs_clarification", spec, reason
     return decision, spec, reason
 
 
 async def _route_once(
-    model: ChatModel, messages: list[dict], semantics: TimeSemantics, *, structured
+    model: ChatModel,
+    messages: list[dict],
+    semantics: TimeSemantics,
+    *,
+    structured,
+    review_device=False,
 ):
     """One router call and its server-side checks; also reports an ungrounded extra metric."""
     schema = router_tool_schema()
@@ -599,6 +673,12 @@ async def _route_once(
             "Leave condition fields absent for unconditional requests. "
             "Standalone associations between two named metrics are summaries. "
             "Do not diagnose a condition or determine individual causality."
+        )
+    if review_device:
+        prompt += (
+            " Recheck the user's requested action. Comparing devices with a model estimate "
+            "is device_reconciliation; listing recorded values alone is a summary. "
+            "Preserve refusal rules and ask for clarification if the intent is ambiguous."
         )
     options = {}
     declared = capabilities(model)
@@ -738,6 +818,17 @@ async def _route_once(
 
 def clarification(spec: RequestSpec) -> str:
     # Unicode escapes keep public source English while providing localized UI strings.
+    if spec.device_intent_conflict:
+        return {
+            "en": "Compare devices with the model estimate, or just show the recorded values?",
+            "zh": (
+                "\u4f60\u60f3\u5bf9\u7167\u6a21\u578b\u4f30\u8ba1\u6bd4\u8f83\u8bbe\u5907"
+                "\uff0c\u8fd8\u662f\u53ea\u67e5\u770b\u8bb0\u5f55\u503c\uff1f"
+            ),
+            "es": "¿Comparar dispositivos con la estimación o solo ver los valores registrados?",
+            "fr": "Comparer les appareils à l’estimation ou voir seulement les valeurs mesurées ?",
+            "it": "Confrontare i dispositivi con la stima o vedere solo i valori registrati?",
+        }[spec.language]
     en = {
         "condition": (
             "Which metric should I compare first? Continue if it is lower, higher, or unchanged?"
